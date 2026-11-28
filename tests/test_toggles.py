@@ -332,7 +332,34 @@ def test_radio_arrows_move_selection_and_focus_within_the_current_group(
     assert [event.data["checked"] for event in changes] == [True, False, True]
     assert changes[0].data["input_event"].source is first
     _key(window, PlatformEventKind.KEY_DOWN, 0x09)
-    assert window.focused_component is last
+    assert window.focused_component is other
+
+
+def test_tab_enters_the_checked_radio_at_the_group_position_and_skips_the_other_members():
+    window = Window()
+    rect = Rect(0, 0, 120, 32)
+    first = RadioButton("Low", bounds=rect)
+    selected = RadioButton("High", bounds=rect, checked=True)
+    between = Switch("Preview", bounds=rect)
+    independent = RadioButton("Local", bounds=rect)
+    root = Component().add(first, between, selected, Component().add(independent))
+    mount(window, root)
+    changes = []
+    selected.on("changed", changes.append)
+    assert window.focus_next() is selected
+    assert window.focus_next() is between
+    assert window.focus_next(reverse=True) is selected
+    assert window.focus_next(reverse=True) is independent
+    window.focus_component(first)
+    assert window.focus_next() is between
+    selected.enabled = False
+    assert window.focus_next(reverse=True) is first
+    assert window.focus_next() is between
+    assert selected.checked and not first.checked and not changes
+    selected.enabled = True
+    selected.checked = False
+    assert window.focus_next(reverse=True) is first
+    assert not first.checked and not selected.checked
 
 
 def test_radio_arrow_respects_cancelled_keys_and_focus_redirects():

@@ -1,4 +1,4 @@
-from swirui import Button, Component, Dialog, Window, mount
+from swirui import Button, Component, Dialog, RadioButton, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
 
@@ -43,6 +43,27 @@ def test_modal_tab_wraps_skips_unavailable_descendants_and_respects_prevention()
         assert window.focused_component is dialog
     finally:
         runtime.unmount()
+
+
+def test_modal_traversal_returns_to_the_checked_radio_without_changing_the_selection():
+    bounds = Rect(0, 0, 120, 40)
+    outside = RadioButton("Outside", bounds=bounds, checked=True)
+    first = RadioButton("Low", bounds=bounds)
+    selected = RadioButton("High", bounds=bounds, checked=True)
+    done = Button("Done", bounds=bounds)
+    dialog = Dialog(bounds=Rect(0, 0, 500, 400), dialog_bounds=Rect(40, 40, 400, 300),
+                    content=Component().add(first, selected, done))
+    window = Window()
+    mount(window, Component().add(outside, dialog))
+    window.focus_component(done)
+    tab(window)
+    assert window.focused_component is selected
+    tab(window, reverse=True)
+    assert window.focused_component is done
+    first.visible = False
+    tab(window, reverse=True)
+    assert window.focused_component is selected
+    assert outside.checked and selected.checked and not first.checked
 
 
 def test_nested_dialog_owns_tab_without_outer_dialog_moving_focus_again():

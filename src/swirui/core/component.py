@@ -164,6 +164,10 @@ class Component(EventEmitter):
 
         del window
 
+    def _keyboard_tab_stop(self) -> tuple[object, bool]:
+        """Return the traversal slot and whether this component is its preferred entry."""
+        return id(self), False
+
     def _step_keyboard_focus(self, *, reverse: bool, entering: bool) -> bool:
         """Choose an internal Tab stop. Return true when focus moved within this component."""
         return False
