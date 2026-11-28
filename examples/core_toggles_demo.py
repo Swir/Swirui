@@ -1,5 +1,6 @@
-"""Try locked radio, switch and checkbox settings in two authored palettes."""
+"""Try themed selection controls. Pass --detailed to show longer captions."""
 
+import argparse
 from dataclasses import replace
 
 from swirui import (
@@ -20,6 +21,10 @@ from swirui import (
 )
 from swirui.rendering import Rect
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--detailed", action="store_true", help="show full setting descriptions")
+args = parser.parse_args()
+
 app = App("SwirUI retained toggles")
 window = app.add_window(Window(title="SwirUI — Rendering preferences", width=640, height=374,
                                min_width=640, min_height=374))
@@ -36,6 +41,12 @@ quality_balanced = RadioButton("Balanced", key="balanced", bounds=Rect(52, 150, 
 quality_ultra = RadioButton("Ultra", key="ultra", bounds=Rect(52, 204, 210, 40), group="quality")
 high_refresh = Switch("High refresh rate", key="high-refresh", bounds=Rect(305, 204, 275, 40),
                       checked=True)
+if args.detailed:
+    quality_balanced.text = "Balanced rendering for everyday work"
+    quality_ultra.text = "Ultra detail for\nproduction previews"
+    telemetry.text = "Record frame timings for performance reports"
+    high_refresh.text = "Use the display’s highest refresh rate"
+
 locked = Checkbox("Lock settings", key="lock", bounds=Rect(32, 278, 204, 40))
 appearance = Switch("Light appearance", key="appearance", bounds=Rect(305, 278, 275, 40))
 status = Label("Tab to a setting. Use arrows for quality or Space to toggle.",
