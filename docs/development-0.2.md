@@ -730,6 +730,19 @@ restores the text and caret or selection in one step.
 
 ![The word notes selected in the paper variant beside the ink variant, captured without a cursor on Windows using AMD Radeon graphics and DX12](screenshots/saved-theme-preview.png)
 
+### Page through a text area
+
+From the development checkout after beta 4, run `python examples/text_editing_gallery.py`.
+In **Notes**, press Shift+Page Down to select the next screenful of text.
+Shift+Page Up contracts the selection back to its anchor. Without Shift, either
+key moves the caret by the number of full rows that fit the field. The caret
+keeps its horizontal position when the destination line is long enough.
+
+The same shortcuts work in an editable or read-only `TextArea`. Tab out of
+Notes and the passage stays in view. Click a visible line to resume there.
+
+![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
+
 ### Reload your theme while editing
 
 Keep the preview window open. Save another version of the same JSON file

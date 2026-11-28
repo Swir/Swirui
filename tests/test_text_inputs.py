@@ -169,6 +169,49 @@ def test_textarea_accepts_newlines_scrolls_to_caret_and_renders_selection() -> N
     assert area.caret_index < len(area.value)
 
 
+def test_textarea_pages_by_visible_rows_and_keeps_the_selected_passage() -> None:
+    window = Window(width=420, height=220)
+    lines = ["abcd", "abcd", "abcd", "abcd", "x", "abcd", "abcd", "abcd", "abcd"]
+    area = TextArea("\n".join(lines), key="notes", bounds=Rect(0, 0, 240, 50),
+                    padding=5, font_size=10, read_only=True)
+    field = Input(bounds=Rect(0, 100, 240, 40))
+    root = Component("root")
+    root.add(area, field)
+    mount(window, root)
+    window.focus_component(area)
+    _send(window, PlatformEventKind.KEY_DOWN, key_code=0x24, ctrl=True)
+    area.select(8, 8)  # Second line, column three.
+
+    def visible_rows() -> list[int]:
+        assert window.scene is not None
+        return [int(node.key.rsplit(":", 1)[1]) for node in window.scene.walk()
+                if node.key.startswith("notes:text:")]
+
+    assert visible_rows() == [0, 1, 2]
+    _send(window, PlatformEventKind.KEY_DOWN, key_code=0x22, shift=True)
+    assert (area.selection_start, area.caret_index) == (8, 21)
+    assert visible_rows() == [3, 4, 5]
+    _send(window, PlatformEventKind.KEY_DOWN, key_code=0x22, shift=True)
+    assert area.caret_index == 35  # Original shaped column after a short line.
+    assert visible_rows() == [6, 7, 8]
+    _send(window, PlatformEventKind.KEY_DOWN, key_code=0x21, shift=True)
+    assert area.selected_text == area.value[8:21]
+    assert visible_rows() == [3, 4, 5]
+    window.focus_component(field)
+    assert visible_rows() == [3, 4, 5]
+    window.focus_component(area)
+    area.bounds = Rect(0, 0, 240, 23)  # One complete row now fits.
+    _send(window, PlatformEventKind.KEY_DOWN, key_code=0x21)
+    assert visible_rows() == [3] and area.caret_index == 18
+    assert area.selected_text == "" and area.value == "\n".join(lines)
+    _send(window, PlatformEventKind.KEY_DOWN, key_code=0x22, ctrl=True)
+    assert visible_rows() == [3] and area.caret_index == 18
+    area.value = "x"
+    for key in (0x21, 0x22):
+        _send(window, PlatformEventKind.KEY_DOWN, key_code=key)
+        assert visible_rows() == [0] and area.caret_index == 1
+
+
 def test_read_only_input_allows_focus_and_selection_but_rejects_mutation() -> None:
     window = Window(width=360, height=180)
     root = Component("root")

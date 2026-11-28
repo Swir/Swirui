@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 _VK_BACK = 0x08
 _VK_RETURN = 0x0D
+_VK_PAGE_UP = 0x21
+_VK_PAGE_DOWN = 0x22
 _VK_HOME = 0x24
 _VK_LEFT = 0x25
 _VK_UP = 0x26
@@ -145,6 +147,7 @@ class _TextInputBase(Widget):
         self._selection_pointer: tuple[float, float] | None = None
         self._focused = False
         self._horizontal_offset = 0.0
+        self._first_text_line = 0
         self._preferred_caret_x: float | None = None
         self._document_cache_value: str | None = None
         self._document_lines: list[str] = []
@@ -498,7 +501,7 @@ class _TextInputBase(Widget):
             self._normalize_value(self._placeholder).split("\n") if placeholder else self._lines()
         )
         line_height = self._line_height()
-        visible_lines = max(1, int(content.height / line_height))
+        visible_lines = self._visible_line_capacity(content)
         start = 0 if placeholder else self._multiline_view_start(visible_lines)
         offset = 0.0 if placeholder else self._multiline_horizontal_offset(content)
         starts = self._line_starts()
@@ -567,12 +570,18 @@ class _TextInputBase(Widget):
                     )
                 )
 
+    def _visible_line_capacity(self, content: Rect | None = None) -> int:
+        height = (self._content_bounds() if content is None else content).height
+        return max(1, int(height / self._line_height()))
+
     def _multiline_view_start(self, visible_lines: int) -> int:
-        if not self._focused:
-            return 0
         line_starts = self._line_starts()
-        caret_line = self._line_index_for_position(self._caret, line_starts)
-        return max(0, min(caret_line - visible_lines + 1, len(line_starts) - visible_lines))
+        first = self._first_text_line
+        if self._focused:
+            caret_line = self._line_index_for_position(self._caret, line_starts)
+            first = min(caret_line, max(first, caret_line - visible_lines + 1))
+        self._first_text_line = max(0, min(first, len(line_starts) - visible_lines))
+        return self._first_text_line
 
     def _current_text_color(self, *, placeholder: bool) -> Color:
         attribute = "_placeholder_color" if placeholder else "_foreground"
@@ -664,6 +673,8 @@ class _TextInputBase(Widget):
                                         input_event=event)
         elif ctrl:
             return
+        elif self._multiline and key in (_VK_PAGE_UP, _VK_PAGE_DOWN):
+            self._move_page(-1 if key == _VK_PAGE_UP else 1, extend=platform_event.shift)
         elif self._multiline and key == _VK_UP:
             self._move_vertical(-1, extend=platform_event.shift)
         elif self._multiline and key == _VK_DOWN:
@@ -778,6 +789,12 @@ class _TextInputBase(Widget):
             target = self._horizontal_target(delta, by_word=by_word)
         self._move_caret(target, extend=extend)
 
+    def _move_page(self, direction: int, *, extend: bool) -> None:
+        capacity = self._visible_line_capacity()
+        delta = direction * capacity
+        self._first_text_line = self._multiline_view_start(capacity) + delta
+        self._move_vertical(delta, extend=extend)
+
     def _move_vertical(self, delta: int, *, extend: bool) -> None:
         starts = self._line_starts()
         lines = self._lines()
@@ -833,7 +850,7 @@ class _TextInputBase(Widget):
             return layout.hit_test(x - content.x + offset)
 
         line_starts = self._line_starts()
-        visible_lines = max(1, int(content.height / self._line_height()))
+        visible_lines = self._visible_line_capacity(content)
         view_start = self._multiline_view_start(visible_lines)
         line = view_start + int(max(0.0, y - content.y) / self._line_height())
         line = max(0, min(line, len(line_starts) - 1))
