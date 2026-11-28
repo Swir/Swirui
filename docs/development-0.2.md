@@ -58,6 +58,39 @@ Set `save.text_align` to `"left"`, `"center"` or `"right"` to position the
 caption inside the button's padding. The default `"auto"` on regular buttons
 uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
+## Compare variants with long names
+
+In the development checkout after beta 4, the saved-theme preview fits each
+variant label to its pane. Narrow the window to stack the two appearances.
+Keys with a common prefix keep their distinguishing ending when it fits.
+The picker arrow stays visible. Widen the window to see the full keys again.
+
+![A narrow Pressroom preview with midnight and daylight visible at the ends of the two variant buttons](screenshots/compact-variant-names.png)
+
+The following Python snippet writes the package used in the preview.
+
+```python
+from swirui import FUTURE_DARK, FUTURE_LIGHT, ThemePackage
+
+prefix = "pressroom-proof-production-coastal-"
+themes = {
+    prefix + "midnight": FUTURE_DARK.with_accent("#76DCC7"),
+    prefix + "daylight": FUTURE_LIGHT.with_accent("#386350"),
+    prefix + "copper": FUTURE_DARK.with_accent("#E2A37F"),
+}
+ThemePackage("Pressroom", themes, prefix + "midnight").save("pressroom.json")
+```
+
+Open the two variants from the folder containing the saved package.
+
+```shell
+python -m swirui preview-theme pressroom.json --variant pressroom-proof-production-coastal-midnight --variant pressroom-proof-production-coastal-daylight
+```
+
+At 360 × 500 logical pixels, click either variant button, type `copper` and
+press Enter. The project-name draft stays in its pane. Searches and accessible
+names use the full variant key.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and

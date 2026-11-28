@@ -316,6 +316,44 @@ def test_disabled_preview_is_local_and_focus_survives_package_changes():
     assert window.focus_next() is ink.field
 
 
+def test_long_variant_names_keep_their_ends_and_picker_when_the_preview_narrows():
+    prefix = "pressroom-proof-production-coastal-"
+    night, day, copper = (prefix + end for end in ("midnight", "daylight", "copper"))
+    package = ThemePackage("Pressroom", {night: NEON_BLUE, day: FUTURE_LIGHT, copper: NEON_BLUE},
+                           night)
+    root = comparison_module.AppearanceComparison(package, "Cover proof", variants=(night, day))
+    window = Window(width=1200, height=460)
+    mount(window, root)
+    dark, light = root.panes
+    assert dark.mode_label.text == night + "  ▾"
+    dark.field.value = "Unsubmitted proof"
+    window.focus_component(dark.field)
+
+    window.resize(360, 460)
+    for pane, ending in ((dark, "midnight"), (light, "daylight")):
+        assert "…" in pane.mode_label.text
+        assert pane.mode_label.text.startswith("press")
+        assert pane.mode_label.text.endswith(ending + "  ▾")
+        assert pane.mode_label.accessible_name == f"Choose variant, current {pane.mode}"
+        assert pane.title.bounds.right < pane.mode_label.bounds.x
+    assert window.focused_component is dark.field
+    dark.mode_label.emit("click")
+    dialog = root._variant_dialog
+    dialog.search.set_query("copper")
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                                               key_code=0x0D))
+    assert dark.mode == copper and "…" in dark.mode_label.text
+    assert window.focused_component is dark.mode_label
+    window.resize(1200, 460)
+    assert dark.mode_label.text == copper + "  ▾" and dark.field.value == "Unsubmitted proof"
+
+    root._reload_package(ThemePackage("Pressroom", {night: NEON_BLUE, day: FUTURE_LIGHT}, night),
+                         pane_limit=2)
+    window.resize(360, 460)
+    assert dark.mode_label is dark.badge and "…" in dark.badge.text
+    assert dark.badge.accessible_name == night and not dark.badge.text.endswith("▾")
+
+
 def test_variant_search_reaches_last_of_32_and_escape_restores_focus():
     package = ThemePackage("Library", {f"finish-{i}": NEON_BLUE for i in range(32)}, "finish-0")
     root = comparison_module.AppearanceComparison(package, "Settings", variants=("finish-0",))
