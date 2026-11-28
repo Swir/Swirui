@@ -47,6 +47,10 @@ keeps the selected value visible. [Compare locked settings in both appearances](
 Use the arrow keys to move focus and selection together within a radio
 button group. [Try keyboard selection in the rendering preferences demo](https://github.com/Swir/Swirui/blob/v0.2.0b3/docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
 
+In the development checkout, checkbox, radio and switch captions wrap when
+their row has room. Clicking any visible line activates the control.
+[See the two-line settings example](docs/development-0.2.md#wrap-a-setting-label).
+
 Project names and card headings now adjust their type size to the width of
 each appearance pane. Use `Label(..., font_size=31, min_font_size=16)` for
 the same behavior in your own app. [See a narrow preview with long names](https://github.com/Swir/Swirui/blob/v0.2.0b3/docs/development-0.2.md#fit-a-heading-to-its-panel).

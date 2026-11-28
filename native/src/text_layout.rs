@@ -9,6 +9,20 @@ type SelectionSegment = (usize, usize, f32, f32);
 type LineGeometry = (f32, Vec<f32>, Vec<SelectionSegment>);
 const MAX_LINE_BYTES: usize = 1_048_576;
 
+fn validate_font(font_size: f32, family: &str) -> PyResult<()> {
+    if family.trim().is_empty() || family.len() > 1024 {
+        return Err(PyValueError::new_err(
+            "Font family must contain 1 to 1024 bytes.",
+        ));
+    }
+    if !font_size.is_finite() || font_size <= 0.0 || font_size > 16_384.0 {
+        return Err(PyValueError::new_err(
+            "Font size must be finite and between 0 and 16384.",
+        ));
+    }
+    Ok(())
+}
+
 #[pyclass(name = "TextShaper")]
 pub(crate) struct PyTextShaper {
     fonts: FontSystem,
@@ -41,16 +55,7 @@ impl PyTextShaper {
                 "shape_line requires a single text line.",
             ));
         }
-        if family.trim().is_empty() || family.len() > 1024 {
-            return Err(PyValueError::new_err(
-                "Font family must contain 1 to 1024 bytes.",
-            ));
-        }
-        if !font_size.is_finite() || font_size <= 0.0 || font_size > 16_384.0 {
-            return Err(PyValueError::new_err(
-                "Font size must be finite and between 0 and 16384.",
-            ));
-        }
+        validate_font(font_size, family)?;
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font_size, font_size * 1.25));
         buffer.set_size(None, Some(font_size * 1.25));
         buffer.set_text(
@@ -131,11 +136,70 @@ impl PyTextShaper {
             .collect();
         Ok((width, positions, segments))
     }
+
+    /// Count visible lines using the renderer's font, wrapping and line metrics.
+    fn wrapped_line_count(
+        &mut self,
+        content: &str,
+        font_size: f32,
+        family: &str,
+        width: f32,
+        height: f32,
+    ) -> PyResult<usize> {
+        validate_font(font_size, family)?;
+        if content.len() > MAX_LINE_BYTES {
+            return Err(PyValueError::new_err(
+                "Text exceeds the 1 MiB shaping limit.",
+            ));
+        }
+        if !width.is_finite() || width <= 0.0 || !height.is_finite() || height <= 0.0 {
+            return Err(PyValueError::new_err(
+                "Text bounds must be positive and finite.",
+            ));
+        }
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font_size, font_size * 1.25));
+        buffer.set_size(Some(width), Some(height));
+        buffer.set_text(
+            content,
+            &Attrs::new().family(Family::Name(family)),
+            Shaping::Advanced,
+            None,
+        );
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        Ok(buffer.layout_runs().count().max(1))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapped_lines_follow_font_scale_and_paragraph_breaks() {
+        let mut shaper = PyTextShaper::new();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let size = 16.0 * scale;
+            let line = 20.0 * scale;
+            let width = 400.0 * scale;
+            assert_eq!(
+                shaper
+                    .wrapped_line_count("First\r\n\r\nLast", size, "Segoe UI", width, line * 4.0)
+                    .unwrap(),
+                3
+            );
+            assert_eq!(
+                shaper
+                    .wrapped_line_count("Short", size, "Segoe UI", width, line * 3.0)
+                    .unwrap(),
+                1
+            );
+        }
+        assert!(
+            shaper
+                .wrapped_line_count("x", 16.0, "Segoe UI", 0.0, 20.0)
+                .is_err()
+        );
+    }
 
     #[test]
     fn proportional_advances_and_unicode_scalar_indices() {

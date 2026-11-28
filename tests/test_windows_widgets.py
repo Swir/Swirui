@@ -80,6 +80,50 @@ def _dispatch_sent_messages(app):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 capture and wgpu readback required")
+def test_wrapped_checkbox_matches_centered_text_after_resize_and_accepts_clicks() -> None:
+    app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())
+    window = app.add_window(Window(width=360, height=240))
+    root = Component(theme=FUTURE_DARK)
+    check = Checkbox("Archive completed exports", bounds=Rect(20, 30, 184, 80))
+    reference = Label(check.text, bounds=check.bounds)
+    reference.visible = False
+    root.add(check, reference)
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        hwnd = window.native_handle.value
+
+        def caption_pixels():
+            app.renderer.render(window, root)
+            width, _, frame = app.renderer._contexts[hwnd].read_scene_rgba()
+            region = (52, check.bounds.right, 30, 110)
+            left, right, top, bottom = (round(v * window.scale) for v in region)
+            return b"".join(frame[4 * (y * width + left):4 * (y * width + right)]
+                            for y in range(top, bottom))
+
+        # At 120 DIPs the word boundaries require three lines in Segoe UI,
+        # even though a character-width estimate would suggest two.
+        for width, rows in ((240, 1), (152, 2), (120, 3)):
+            check.bounds = Rect(20, 30, 32 + width, 80)
+            reference.bounds = Rect(52, 70 - rows * 10, width, rows * 20)
+            actual = caption_pixels()
+            check.visible = False
+            empty = caption_pixels()
+            reference.visible = True
+            expected = caption_pixels()
+            assert expected[len(expected) // 2:] != empty[len(empty) // 2:]
+            assert actual == expected
+            reference.visible = False
+            check.visible = True
+        _send_click(_user32(), hwnd, round(64 * window.scale), round(90 * window.scale))
+        _dispatch_sent_messages(app)
+        assert check.checked and window.focused_component is check
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 capture and wgpu readback required")
 def test_tab_distinguishes_coincident_range_handles_on_the_gpu() -> None:
     app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())
     window = app.add_window(Window(width=420, height=240))

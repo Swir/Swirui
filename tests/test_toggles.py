@@ -77,6 +77,28 @@ def test_checkbox_compiles_retained_visuals_and_checked_semantics() -> None:
     assert semantics.checked is True
 
 
+@pytest.mark.parametrize("control_type", [Checkbox, RadioButton, Switch])
+def test_toggle_caption_uses_complete_lines_and_recenters_after_resize(control_type):
+    control = control_type("Keep\r\nlocal copies", key="setting", bounds=Rect(8, 10, 240, 66))
+
+    def caption():
+        return next(n for n in control.build_scene_node().children if n.key == "setting:label")
+
+    assert (caption().bounds.y, caption().bounds.height) == (23, 40)
+    control.text = "Keep local copies of completed exports"
+    control.bounds = Rect(8, 10, 145, 66)
+    assert caption().bounds.height > 20
+    assert caption().bounds.bottom <= control.bounds.bottom
+    assert control.accessible_name == control.text
+    control.bounds = Rect(8, 10, 520, 66)
+    assert (caption().bounds.y, caption().bounds.height) == (33, 20)
+    control.bounds = Rect(8, 10, 145, 32)
+    assert (caption().bounds.y, caption().bounds.height) == (16, 20)
+    control.text = "One\nTwo\nThree"
+    control.bounds = Rect(8, 10, 240, 54)
+    assert (caption().bounds.y, caption().bounds.height) == (17, 40)
+
+
 @pytest.mark.parametrize("size", [(22, 22), (22, 12), (12, 22)])
 def test_checkmark_fits_face_and_follows_inherited_palette(size):
     w, h = size

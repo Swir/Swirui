@@ -47,6 +47,16 @@ class NativeTextShaper:
             tuple((a, b, left / scale, right / scale) for a, b, left, right in segments),
         )
 
+    def wrapped_line_count(self, text: str, size: float, family: str, scale: float,
+                           width: float, height: float) -> int | None:
+        count = getattr(self._native, "wrapped_line_count", None)
+        if count is None:
+            return None
+        try:
+            return int(count(text, size * scale, family, width * scale, height * scale))
+        except ValueError:
+            return None
+
 
 def estimated_line(text: str, size: float) -> TextLineLayout:
     """Deterministic fallback for headless/portable renderers without a font shaper."""

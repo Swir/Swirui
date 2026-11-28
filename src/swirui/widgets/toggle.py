@@ -21,6 +21,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, Theme
 
 from .base import Widget
+from .measurement import measure_text_block
 
 if TYPE_CHECKING:
     from swirui.window import Window
@@ -86,6 +87,8 @@ class _ToggleControl(Widget):
         self._mark_surface = theme.surface_color("on_accent") if theme else _MARK
         self._knob_surface = theme.surface_color("text") if theme else _MARK
         self._text = str(text)
+        self._caption_key: tuple[object, ...] | None = None
+        self._caption_height = 0.0
         self._checked = bool(checked)
         self._font_size = float(font_size)
         if self._font_size <= 0.0:
@@ -215,9 +218,38 @@ class _ToggleControl(Widget):
     def _label_bounds(self, indicator: Rect) -> Rect:
         x = indicator.right + (self.indicator_gap if indicator.width > 0.0 else 0.0)
         width = max(0.0, self.bounds.right - x)
-        height = min(self.bounds.height, self._font_size * 1.25)
+        line = self._font_size * 1.25
+        height = min(self.bounds.height, line)
+        if self._text and width > 0 and self.bounds.height >= 2 * line:
+            height = self._wrapped_caption_height(width, line)
         y = self.bounds.y + max(0.0, (self.bounds.height - height) * 0.5)
         return Rect(x, y, width, height)
+
+    def _wrapped_caption_height(self, width: float, line: float) -> float:
+        window = self.mounted_window
+        shaper = window._text_shaper if window else None
+        scale = window.scale if window else 1.0
+        available = self.bounds.height
+        key = (self._text, self._font_size, self._font_family, width, available, scale, shaper)
+        if key != self._caption_key:
+            count = getattr(shaper, "wrapped_line_count", None)
+            rows = None
+            if count is not None:
+                rows = count(self._text, self._font_size, self._font_family,
+                             scale, width, available)
+            if rows is None:
+                height = measure_text_block(self._text, font_size=self._font_size,
+                                            available_width=width).height
+            else:
+                height = rows * line
+            # Clip an overflowing paragraph at a whole line.
+            self._caption_height = height if height <= available else int(available / line) * line
+            self._caption_key = key
+        return self._caption_height
+
+    def on_unmount(self, window: Window) -> None:
+        self._caption_key = None
+        super().on_unmount(window)
 
     def _build_indicator(self, root: SceneNode, bounds: Rect) -> None:
         raise NotImplementedError
