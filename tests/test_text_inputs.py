@@ -365,6 +365,43 @@ def _pointer(window, kind, x, y, *, shift=False):
     ))
 
 
+@pytest.mark.parametrize("shift", [False, True])
+def test_first_click_in_long_textarea_uses_the_row_shown_before_focus(shift):
+    window = Window(width=300, height=160)
+    notes = TextArea("Title\n\nFirst draft\nReview\nRevise\nProof\nArchive",
+                     key="notes", bounds=Rect(20, 20, 220, 50), padding=5, font_size=10)
+    name = Input(bounds=Rect(20, 90, 180, 36))
+    root = Component("form")
+    root.add(name, notes)
+    mount(window, root)
+    window.focus_component(name)
+    assert window.scene is not None
+    assert _node(window.scene, "notes:text:0").text == "Title"
+    end = len(notes.value)
+    assert notes.caret_index == end
+    # The blank second row is visible even though it has no text scene node.
+    for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+        _pointer(window, kind, 25, 44, shift=shift)
+
+    assert window.focused_component is notes and window.pointer_capture_component is None
+    assert notes.caret_index == len("Title\n")
+    assert notes.selected_text == (notes.value[notes.caret_index:end] if shift else "")
+    assert _node(window.scene, "notes:text:0").text == "Title"
+
+
+def test_offscreen_long_last_line_does_not_hide_the_start_of_an_unfocused_textarea():
+    window = Window(width=300, height=160)
+    notes = TextArea("Title\nFirst draft\n\nReview\n" + "W" * 100, key="notes",
+                     bounds=Rect(20, 20, 110, 50), padding=5, font_size=10, read_only=True)
+    mount(window, notes)
+    assert window.scene is not None
+    assert _node(window.scene, "notes:text:0").bounds.x == 25
+    for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+        _pointer(window, kind, 25, 44)
+    assert notes.caret_index == len("Title\n")
+    assert _node(window.scene, "notes:text:1").bounds.x == 25
+
+
 def test_drag_selects_backwards_outside_read_only_input_and_keeps_shift_anchor():
     window = Window(width=400, height=180)
     field = Input("abcdef", bounds=Rect(20, 20, 150, 44), read_only=True)

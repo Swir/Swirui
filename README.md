@@ -527,6 +527,8 @@ This interactive showcase is not the future visual application editor.
 showcase with an idea-completion popup and live light/dark appearance switching.
 In the development checkout, Page Up and Page Down move through multiline notes.
 Hold Shift to select a passage by the page. [Try it in Compose](docs/development-0.2.md#page-through-a-text-area).
+You can also click straight into a prefilled note and replace a word on the
+visible line. [Try the handoff form](docs/development-0.2.md#edit-a-prefilled-note-on-the-first-click).
 `CodeEditor` inherits its gutter, current-line, minimap and syntax colors; partial
 `syntax_colors` overrides remain fixed while other token colors follow the theme.
 Selected code uses the input foreground so syntax colors do not reduce selection

@@ -81,6 +81,45 @@ def _dispatch_sent_messages(app):
         app._dispatch_platform_event(events.popleft())
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 input and wgpu readback required")
+def test_first_click_types_at_the_visible_glyph_in_a_prefilled_textarea() -> None:
+    renderer = WgpuRenderer()
+    app = App(platform_backend=_isolated_backend(), renderer=renderer)
+    window = app.add_window(Window(width=320, height=180))
+    text = "Title\niii WWW\n\nReview\n" + "W" * 100
+    field = TextArea(text, bounds=Rect(20, 20, 150, 62), padding=6, font_size=16,
+                     background=Color(0, 0, 0), focused_background=Color(0, 0, 0),
+                     foreground=Color(1, 1, 1))
+    mount(window, field)
+    try:
+        app.start()
+        app.process_events()
+        hwnd = window.native_handle.value
+        scale = window.scale
+        renderer.render(window, field)
+        width, _, before = renderer._contexts[hwnd].read_scene_rgba()
+        layout = window._text_shaper.shape_line("iii WWW", 16, "Segoe UI", scale)
+        user32 = _user32()
+        _send_click(user32, hwnd, round((26 + layout.carets[4]) * scale), round(55 * scale))
+        _dispatch_sent_messages(app)
+        assert field.caret_index == len("Title\niii ")
+        renderer.render(window, field)
+        _, _, after = renderer._contexts[hwnd].read_scene_rgba()
+        # The first row stays on screen as focus and the insertion caret appear below it.
+        first_row = bytearray()
+        for y in range(round(26 * scale), round(45 * scale)):
+            left = (width * y + round(26 * scale)) * 4
+            right = (width * y + round(80 * scale)) * 4
+            assert before[left:right] == after[left:right]
+            first_row.extend(before[left:right:4])
+        assert max(first_row) > 200
+        user32.SendMessageW(hwnd, 0x0102, ord("!"), 1)
+        _dispatch_sent_messages(app)
+        assert field.value == text.replace("iii WWW", "iii !WWW")
+    finally:
+        app.stop()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 capture and wgpu readback required")
 def test_wrapped_checkbox_matches_centered_text_after_resize_and_accepts_clicks() -> None:
     app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())

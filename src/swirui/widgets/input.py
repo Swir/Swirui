@@ -6,6 +6,7 @@ import math
 import unicodedata
 from bisect import bisect_right
 from collections import OrderedDict
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from swirui.clipboard import ClipboardError
@@ -63,6 +64,14 @@ def _starts_word_run(text: str, index: int) -> bool:
         index -= 1
         left = text[index]
     return (left.isalnum() or left == "_") != (right.isalnum() or right == "_")
+
+
+@dataclass(slots=True)
+class _TextInputNode(SceneNode):
+    """The text viewport that was on screen when this field was hit."""
+
+    first_visible_line: int = 0
+    horizontal_offset: float = 0.0
 
 
 class _TextInputBase(Widget):
@@ -316,7 +325,7 @@ class _TextInputBase(Widget):
         self.select(0, len(self._value))
 
     def build_scene_node(self) -> SceneNode:
-        root = SceneNode(
+        root = _TextInputNode(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
@@ -488,14 +497,12 @@ class _TextInputBase(Widget):
         caret_x = layout.carets[self._caret - starts[index]]
         available = max(0.0, content.width - 1.5)
         offset = min(self._horizontal_offset, max(0.0, layout.width - available))
-        if caret_x < offset:
-            offset = caret_x
-        elif caret_x > offset + available:
-            offset = caret_x - available
+        if self._focused:
+            offset = min(caret_x, max(offset, caret_x - available))
         self._horizontal_offset = max(0.0, offset)
         return self._horizontal_offset
 
-    def _build_multiline_content(self, root: SceneNode, content: Rect) -> None:
+    def _build_multiline_content(self, root: _TextInputNode, content: Rect) -> None:
         placeholder = not self._value and bool(self._placeholder)
         lines = (
             self._normalize_value(self._placeholder).split("\n") if placeholder else self._lines()
@@ -504,6 +511,8 @@ class _TextInputBase(Widget):
         visible_lines = self._visible_line_capacity(content)
         start = 0 if placeholder else self._multiline_view_start(visible_lines)
         offset = 0.0 if placeholder else self._multiline_horizontal_offset(content)
+        root.first_visible_line = start
+        root.horizontal_offset = offset
         starts = self._line_starts()
         caret_line = self._line_index_for_position(self._caret, starts)
         viewport = SceneNode(
@@ -622,7 +631,8 @@ class _TextInputBase(Widget):
             or platform_event.y is None
         ):
             return
-        index = self._index_from_point(platform_event.x, platform_event.y)
+        index = self._index_from_point(platform_event.x, platform_event.y,
+                                       hit=event.data.get("scene_target"))
         window = self.mounted_window
         if window is not None and window.focused_component is self:
             self._selection_pointer = (platform_event.x, platform_event.y)
@@ -842,7 +852,7 @@ class _TextInputBase(Widget):
         newline = self._value.find("\n", line_start)
         return len(self._value) if newline < 0 else newline
 
-    def _index_from_point(self, x: float, y: float) -> int:
+    def _index_from_point(self, x: float, y: float, *, hit: SceneNode | None = None) -> int:
         content = self._content_bounds()
         if not self._multiline:
             layout = self._single_line_layout(self._display_value())
@@ -850,13 +860,17 @@ class _TextInputBase(Widget):
             return layout.hit_test(x - content.x + offset)
 
         line_starts = self._line_starts()
-        visible_lines = self._visible_line_capacity(content)
-        view_start = self._multiline_view_start(visible_lines)
-        line = view_start + int(max(0.0, y - content.y) / self._line_height())
+        if isinstance(hit, _TextInputNode) and hit.key == self.key:
+            # Focusing the field may already have scrolled a new scene to the old caret.
+            first_line = self._first_text_line = hit.first_visible_line
+            offset = self._horizontal_offset = hit.horizontal_offset
+        else:
+            first_line = self._multiline_view_start(self._visible_line_capacity(content))
+            offset = self._multiline_horizontal_offset(content)
+        line = first_line + int(max(0.0, y - content.y) / self._line_height())
         line = max(0, min(line, len(line_starts) - 1))
         start = line_starts[line]
         layout = self._multiline_layout(self._lines()[line])
-        offset = self._multiline_horizontal_offset(content)
         return start + layout.hit_test(x - content.x + offset)
 
     def _normalize_value(self, value: str) -> str:
