@@ -26,7 +26,17 @@ def main() -> int:
         "Zażółć gęślą jaźń. Café, déjà vu.\n\n"
         "Narrow letters: iiiii   Wide letters: WWWWW\n"
         "A longer line stays intact as the caret moves across the page, "
-        "keeping every word in the right place.",
+        "keeping every word in the right place.\n\n"
+        "Type study\n"
+        "Check the spacing in a short heading.\n"
+        "Try the same heading in sentence case.\n"
+        "Compare small labels in both appearances.\n\n"
+        "Color study\n"
+        "Use violet for the primary action.\n"
+        "Reserve mint for a confirmed change.\n"
+        "Read the selected passage in light and dark.\n\n"
+        "Review\n"
+        "Keep the version with the clearest labels.",
         bounds=Rect(32, 190, 548, 480),
         font_size=21,
         padding=18,
@@ -78,7 +88,8 @@ def main() -> int:
         ideas,
         appearance,
         Label(
-            "Click to write. Shift + arrows to select. Ctrl + Z to undo in code.",
+            "Page Up / Page Down to move through notes. Hold Shift to select. "
+            "Ctrl + Z to undo in code.",
             bounds=Rect(32, 700, 1100, 32),
             font_size=15,
         ),

@@ -21,8 +21,6 @@ from .input import TextArea
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 _VK_TAB = 0x09
-_VK_PAGE_UP = 0x21
-_VK_PAGE_DOWN = 0x22
 _VK_Y = 0x59
 _VK_Z = 0x5A
 
@@ -1015,10 +1013,6 @@ class CodeEditor(TextArea):
         natural = self._multiline_layout("9" * digits).width + (2.0 * self._gutter_padding)
         return max(self._min_gutter_width, natural)
 
-    def _visible_line_capacity(self) -> int:
-        content = self._content_bounds()
-        return max(1, int(content.height / self._line_height()))
-
     def _first_visible_line_index(self, capacity: int | None = None) -> int:
         visible_lines = self._visible_line_capacity() if capacity is None else max(1, capacity)
         max_start = max(0, self.line_count - visible_lines)
@@ -1116,20 +1110,16 @@ class CodeEditor(TextArea):
             event.prevent_default()
             return
 
-        if not platform_event.ctrl and not platform_event.alt and not platform_event.meta:
-            if key == _VK_TAB:
-                if not self._read_only:
-                    if platform_event.shift:
-                        self._unindent(event)
-                    else:
-                        self._indent(event)
-                event.prevent_default()
-                return
-            if key in (_VK_PAGE_UP, _VK_PAGE_DOWN):
-                direction = -1 if key == _VK_PAGE_UP else 1
-                self._move_page(direction, extend=platform_event.shift)
-                event.prevent_default()
-                return
+        if key == _VK_TAB and not (
+            platform_event.ctrl or platform_event.alt or platform_event.meta
+        ):
+            if not self._read_only:
+                if platform_event.shift:
+                    self._unindent(event)
+                else:
+                    self._indent(event)
+            event.prevent_default()
+            return
 
         super()._on_key_down(event)
 
