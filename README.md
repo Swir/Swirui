@@ -63,6 +63,8 @@ JSON file. To try them outside
 Studio, run `python -m swirui preview-theme studio-theme.json` from the
 folder where you saved it. If your package contains more variants than are
 on screen, select a variant name above a preview and type to find another.
+In the development checkout, a narrow preview abbreviates long variant keys in the
+middle so you can still tell the finishes apart. [Compare long variant names](docs/development-0.2.md#compare-variants-with-long-names).
 Your other preview and any draft text stay in place. After saving a new
 color, font or material to the same JSON file, press **F5** in the preview
 to see the change with your draft and text selection still in place.

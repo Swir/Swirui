@@ -29,7 +29,7 @@ from .core.state import schedule_reactive_update
 from .platforms import PlatformEvent
 from .rendering import Rect, WgpuRenderer
 from .widgets import mount
-from .widgets.measurement import measure_text_block
+from .widgets.measurement import measure_line_width
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 
 
 _MIN_PANE_WIDTH = 320
+_VARIANT_FONT_SIZE = 13
+_BADGE_PADDING = 8
+_PICKER_PADDING = 5
 # The native backends report Win32 virtual keys, X11 keysyms and Cocoa key codes.
 _F5 = {"win32": 0x74, "x11": 0xFFC2, "cocoa": 0x60}
 
@@ -47,9 +50,11 @@ class _AppearancePane(Panel):
     def __init__(self, mode: str, *, selectable: bool) -> None:
         empty = Rect(0, 0, 0, 0)
         super().__init__(bounds=empty, clip_to_bounds=True)
-        self.badge = Badge("", bounds=empty, accessible_name="Appearance")
+        self.badge = Badge("", bounds=empty, font_size=_VARIANT_FONT_SIZE, padding=_BADGE_PADDING,
+                           accessible_name="Appearance")
         self.variant_button = Button("", bounds=empty, variant=ButtonVariant.SECONDARY,
-                                     text_align="center", padding=5, font_size=13,
+                                     text_align="center", padding=_PICKER_PADDING,
+                                     font_size=_VARIANT_FONT_SIZE,
                                      accessible_name="Choose variant")
         self.title = Label("", bounds=empty, font_size=31, min_font_size=16, clip_to_bounds=True)
         self.ribbon = SilkRibbon(bounds=empty)
@@ -62,11 +67,17 @@ class _AppearancePane(Panel):
         self.disable_form.on("changed", self._change_form_state)
         self.card.add(self.headline, self.caption, self.field, self.apply, self.disable_form)
         self.add(self.ribbon, self.badge, self.variant_button, self.title, self.card)
+        self._fit_key: tuple[object, ...] | None = None
+        self._fit_width = 0.0
         self.set_mode(mode, selectable=selectable)
 
     @property
     def mode_label(self) -> Badge | Button:
         return self.variant_button if self.variant_button.visible else self.badge
+
+    def on_unmount(self, window: Window) -> None:
+        self._fit_key = None
+        super().on_unmount(window)
 
     def set_mode(self, mode: str, *, selectable: bool) -> None:
         self.variant_button.visible = selectable
@@ -74,15 +85,61 @@ class _AppearancePane(Panel):
         self.mode = mode
         short = mode.title() if mode in ("dark", "light") else mode
         full = f"{short} appearance" if mode in ("dark", "light") else mode
-        self._short_label = f"{short}  ▾" if selectable else short
-        self._full_label = f"{full}  ▾" if selectable else full
-        self.mode_label.text = self._full_label
+        self._short_label = short
+        self._full_label = full
+        self._fit_key = None
+        self.mode_label.text = full + ("  ▾" if selectable else "")
         self.mode_label.accessible_name = f"Choose variant, current {mode}" if selectable else full
         self.field.accessible_name = f"{mode.title()} preview project name"
         self.disable_form.accessible_name = f"Disable {mode} preview form"
-        self._badge_width = max(150, measure_text_block(self._full_label, font_size=13).width + 16)
-        self._short_badge_width = max(60, measure_text_block(
-            self._short_label, font_size=13).width + 16)
+
+    def _fit_mode_label(self, available: float, *, compact: bool) -> float:
+        label = self.mode_label
+        name = self._short_label if compact else self._full_label
+        picker = self.variant_button.visible
+        suffix = "  ▾" if picker else ""
+        padding = _PICKER_PADDING if picker else _BADGE_PADDING
+        theme = label.effective_theme
+        family = theme.font_family if theme else "Segoe UI"
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        key = (name, picker, compact, available, family, scale, shaper)
+        if key == self._fit_key:
+            return self._fit_width
+
+        def measure(text: str) -> float:
+            return measure_line_width(text, _VARIANT_FONT_SIZE, family, scale, shaper)
+
+        text = name + suffix
+        natural = measure(text)
+        # Allow a DIP for glyph rounding beside the control's own padding.
+        inset = 2 * padding + 1
+        width = min(available, max(60 if compact else 150, natural + inset))
+        budget = width - inset
+        if natural + inset > available:
+            marker = "▾" if picker else "…"
+            text = marker if measure(marker) <= budget else ""
+            # Packages often distinguish finishes with a final token such as "-midnight".
+            ending = name[max(name.rfind("-"), name.rfind("_")) + 1:]
+            keep_ending = 0
+            if ending != name and measure(name[:1] + "…" + ending + suffix) <= budget:
+                keep_ending = len(ending)
+            low, high = 0, len(name) - 1
+            while low <= high:
+                keep = (low + high) // 2
+                tail_length = min(keep, max(keep // 2, keep_ending))
+                head = name[:keep - tail_length]
+                tail = name[len(name) - tail_length:]
+                candidate = head + "…" + tail + suffix
+                if measure(candidate) <= budget:
+                    text = candidate
+                    low = keep + 1
+                else:
+                    high = keep - 1
+        self._fit_key, self._fit_width = key, width
+        label.text = text
+        return width
 
     def _change_form_state(self, _event: Event) -> None:
         disabled = self.disable_form.checked
@@ -96,7 +153,6 @@ class _AppearancePane(Panel):
         self._set_layout_bounds(viewport)
         x, y, w, h = viewport.x, viewport.y, viewport.width, viewport.height
         compact = h < 370
-        self.mode_label.text = self._short_label if compact else self._full_label
         self.title.font_size = 21 if compact else 31
         self.headline.font_size = 18 if compact else 23
         if compact:
@@ -104,7 +160,7 @@ class _AppearancePane(Panel):
             return
         pad = 20 if w < 400 else 32
         inner = max(0, w - 2 * pad)
-        badge_width = min(inner, self._badge_width)
+        badge_width = self._fit_mode_label(inner, compact=False)
         self.mode_label._set_layout_bounds(Rect(x + pad, y + 20, badge_width, 30))
         self.title._set_layout_bounds(Rect(x + pad, y + 59, inner, 48))
         card_y = y + max(131, (h - 220) * .72)
@@ -124,7 +180,7 @@ class _AppearancePane(Panel):
     def _arrange_short_pane(self, viewport: Rect) -> None:
         left, top = viewport.x + 16, viewport.y
         inner = max(0, viewport.width - 32)
-        badge = min(inner * .43, self._short_badge_width)
+        badge = self._fit_mode_label(inner * .43, compact=True)
         self.mode_label._set_layout_bounds(Rect(left + inner - badge, top + 12, badge, 28))
         self.title._set_layout_bounds(Rect(left, top + 10, max(0, inner - badge - 10), 32))
         card_y = top + 52 + max(0, viewport.height - 195) * .5

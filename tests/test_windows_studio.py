@@ -296,6 +296,45 @@ def test_f5_reloads_saved_material_in_the_open_native_window(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_compact_theme_headers_draw_the_picker_arrow_after_long_variant_names():
+    prefix = "pressroom-proof-production-coastal-"
+    night, day = prefix + "midnight", prefix + "daylight"
+    package = ThemePackage("Pressroom", {night: NEON_BLUE, day: FUTURE_LIGHT, "copper": NEON_BLUE},
+                           night)
+    root = AppearanceComparison(package, "Cover proof", variants=(night, day))
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    window = app.add_window(Window(width=960, height=460))
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        window.resize(360, 500)
+        app.process_events()
+        renderer.render(window, root)
+        width, _, rgba = renderer._contexts[window.native_handle.value].read_scene_rgba()
+        for pane, ending in zip(root.panes, ("midnight", "daylight"), strict=True):
+            label_key = pane.mode_label.key + ":content"
+            label = next(n for n in window.scene.walk() if n.key == label_key)
+            assert "…" in label.text and label.text.endswith(ending + "  ▾")
+            layout = window._text_shaper.shape_line(label.text, label.font_size, label.font_family,
+                                                    window.scale)
+            assert layout.width <= label.bounds.width + .01
+            left, right = layout.selection_spans(len(label.text) - 1, len(label.text))[0]
+            # The arrow itself must leave ink inside its shaped advance.
+            pixels = [
+                rgba[4 * (y * width + x)]
+                for y in range(round(label.bounds.y * window.scale),
+                               round(label.bounds.bottom * window.scale))
+                for x in range(round((label.bounds.x + left) * window.scale),
+                               round((label.bounds.x + right) * window.scale))
+            ]
+            assert max(pixels) - min(pixels) > 50
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
 def test_search_saved_variants_in_a_resized_preview(tmp_path, monkeypatch):
     import ctypes
 
