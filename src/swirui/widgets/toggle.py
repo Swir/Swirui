@@ -194,6 +194,8 @@ class _ToggleControl(Widget):
     def auto_height(self, value: bool) -> None:
         if self._auto_height != bool(value):
             self._auto_height = bool(value)
+            if self.mounted_window is not None:
+                self._bind_caption_metrics(self.mounted_window)
             self.invalidate(reason="auto_height")
 
     def intrinsic_size(self, available: Size | None = None) -> Size:
@@ -301,7 +303,22 @@ class _ToggleControl(Widget):
             self._caption_key = key
         return self._caption_height
 
+    def _bind_caption_metrics(self, window: Window) -> None:
+        if self._auto_height:
+            window.on("_text_metrics_changed", self._caption_metrics_changed)
+        else:
+            window.off("_text_metrics_changed", self._caption_metrics_changed)
+
+    def _caption_metrics_changed(self, event: Event) -> None:
+        self.invalidate(reason="caption_metrics")
+
+    def on_mount(self, window: Window) -> None:
+        super().on_mount(window)
+        if self._auto_height:
+            self._bind_caption_metrics(window)
+
     def on_unmount(self, window: Window) -> None:
+        window.off("_text_metrics_changed", self._caption_metrics_changed)
         self._caption_key = None
         self._unwrapped_key = None
         super().on_unmount(window)
