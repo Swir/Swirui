@@ -320,13 +320,22 @@ class Window(EventEmitter):
 
         step = -1 if reverse else 1
         current = self.focused_component
-        if current is None or current not in candidates:
-            next_component = candidates[-1] if reverse else candidates[0]
+        entries: dict[object, Component] = {}
+        current_slot = None
+        for candidate in candidates:
+            slot, preferred = candidate._keyboard_tab_stop()
+            if slot not in entries or preferred:
+                entries[slot] = candidate
+            if candidate is current:
+                current_slot = slot
+        stops = list(entries.values())
+        if current is None or current_slot is None:
+            next_component = stops[-1] if reverse else stops[0]
         else:
             if current._step_keyboard_focus(reverse=reverse, entering=False):
                 return current
-            current_index = candidates.index(current)
-            next_component = candidates[(current_index + step) % len(candidates)]
+            current_index = stops.index(entries[current_slot])
+            next_component = stops[(current_index + step) % len(stops)]
         next_component._step_keyboard_focus(reverse=reverse, entering=True)
         self.focus_component(next_component)
         return next_component

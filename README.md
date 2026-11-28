@@ -75,6 +75,8 @@ In your own app, use `Button("Save", bounds=bounds, text_align="center")` to
 center an action label. `IconButton` centers its glyph by default.
 Tabbing through checkboxes, radio buttons and switches outlines the focused
 control, even when its checked color matches the theme's focus color.
+In the development checkout, Tab visits each radio group once. Shift+Tab
+returns to its selected option. [Try the keyboard demo](docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
 In Studio **Settings**, press Space on a switch to see its track change color
 as the thumb slides. Press it again mid-travel to reverse both smoothly. Your own
 `Switch(..., animations=clock)` follows the theme’s motion duration and

@@ -152,10 +152,16 @@ above come directly from the Windows/wgpu demo on AMD Radeon graphics.
 
 In the same demo, press Tab to focus **Balanced**. Down selects **Ultra**
 and moves the focus ring with the dot. Down again wraps to **Balanced**.
-Up and Left go backward. Down and Right go forward. Tab and Shift+Tab
-follow the form’s usual focus order.
+Up and Left go backward. Down and Right go forward.
 
-![The focus ring and selected dot move between Balanced and Ultra, then Tab moves focus to Renderer telemetry](screenshots/radio-keyboard.png)
+In the development checkout after beta 3, each group is one Tab stop.
+Press Tab from either quality option to reach **Renderer telemetry**.
+Shift+Tab returns to the checked option. If no available option is checked,
+focus lands on the first available option and leaves the value unchanged.
+The group occupies the position of its first available member in the form.
+If a dialog is open, the same behavior applies within its focus boundary.
+
+![Tab moves from the selected quality to telemetry, Shift+Tab returns to it, and Down changes the quality](screenshots/radio-keyboard.png)
 
 In a Python form, add the radio buttons to the same parent with the same
 `group` name. Arrows follow their child order and skip hidden, disabled and

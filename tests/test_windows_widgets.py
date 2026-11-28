@@ -411,7 +411,8 @@ def test_win32_arrow_moves_the_radio_dot_and_focus_ring_together():
     root = Component(theme=FUTURE_DARK)
     first = RadioButton("Balanced", bounds=Rect(24, 24, 150, 32), checked=True)
     second = RadioButton("Ultra", bounds=Rect(24, 80, 150, 32))
-    root.add(first, second)
+    after = Checkbox("Telemetry", bounds=Rect(24, 136, 150, 32))
+    root.add(first, second, after)
     mount(window, root)
     try:
         app.start()
@@ -420,9 +421,17 @@ def test_win32_arrow_moves_the_radio_dot_and_focus_ring_together():
         user32 = _user32()
         context = app.renderer._contexts[hwnd]
 
-        def press(key):
-            user32.SendMessageW(hwnd, 0x0100, key, 1)
-            user32.SendMessageW(hwnd, 0x0101, key, 1)
+        def press(key, *, shift=False):
+            original = (ctypes.c_ubyte * 256)()
+            assert user32.GetKeyboardState(original)
+            held = type(original).from_buffer_copy(original)
+            held[0x10] = 0x80 if shift else 0
+            try:
+                assert user32.SetKeyboardState(held)
+                user32.SendMessageW(hwnd, 0x0100, key, 1)
+                user32.SendMessageW(hwnd, 0x0101, key, 0xC0000001)
+            finally:
+                assert user32.SetKeyboardState(original)
             _dispatch_sent_messages(app)
             app.render_pending(app._frame_schedulers[window].stats.last_frame_time + 1)
             width, _, rgba = context.read_scene_rgba()
@@ -434,10 +443,17 @@ def test_win32_arrow_moves_the_radio_dot_and_focus_ring_together():
 
         start = press(0x09)
         assert window.focused_component is first and first.checked
+        press(0x09)
+        assert window.focused_component is after and first.checked
+        assert press(0x09, shift=True) == start
         moved = press(0x28)
         assert window.focused_component is second and second.checked and not first.checked
         assert start[:2] == moved[2:] and start[2:] == moved[:2]
         assert start[0] != moved[0] and start[1] != moved[1]
+        press(0x09)
+        assert window.focused_component is after and second.checked
+        assert press(0x09, shift=True) == moved
+        assert window.focused_component is second
         assert press(0x26) == start
         assert window.focused_component is first and first.checked and not second.checked
     finally:

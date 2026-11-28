@@ -443,6 +443,9 @@ class RadioButton(_ToggleControl):
     def group(self) -> str:
         return self._group
 
+    def _keyboard_tab_stop(self) -> tuple[object, bool]:
+        return (id(self.parent), self.group), self.checked
+
     def _activate(self, *, input_event: Event | None) -> None:
         if not self.checked:
             self._set_checked(True, input_event=input_event)
