@@ -1,8 +1,8 @@
 # Studio in SwirUI 0.2 beta
 
-Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b3`,
+Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b4`,
 then run `python -m swirui studio`. The standalone scripts under `examples/`
-are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b3/examples).
+are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b4/examples).
 In **Overview → Material library**, choose a
 material, then select **Launch preview**.
 
@@ -154,7 +154,7 @@ In the same demo, press Tab to focus **Balanced**. Down selects **Ultra**
 and moves the focus ring with the dot. Down again wraps to **Balanced**.
 Up and Left go backward. Down and Right go forward.
 
-In the development checkout after beta 3, each group is one Tab stop.
+In beta 4, each group is one Tab stop.
 Press Tab from either quality option to reach **Renderer telemetry**.
 Shift+Tab returns to the checked option. If no available option is checked,
 focus lands on the first available option and leaves the value unchanged.
@@ -170,7 +170,7 @@ selection. The recording shows the native Windows demo operated by keyboard.
 
 ### Wrap a setting label
 
-In the development checkout after beta 3, run
+From the beta 4 source checkout, run
 `python examples/core_toggles_demo.py --detailed`. The checkbox, radio buttons
 and switch wrap their captions next to the indicators. The Ultra option uses
 an explicit line break. Click the second line of
@@ -193,7 +193,7 @@ archive.text = "Archive exports\nafter upload"
 
 ### Size settings rows to their captions
 
-Run `python examples/responsive_export_settings.py` from the development
+Run `python examples/responsive_export_settings.py` from the beta 4 source
 checkout. Narrow the window and click the last line of the copyright option.
 When you widen it again, the row shrinks and the checkbox keeps its focus and
 selection. The controls below it move with the row.

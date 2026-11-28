@@ -4,6 +4,15 @@ All notable changes to SwirUI will be documented in this file.
 
 The project uses semantic versioning where practical during development. Breaking API changes may occur before 1.0.
 
+## 0.2.0b4 — 2026-11-28
+
+- Long checkbox, radio and switch captions wrap beside their indicators.
+  Use `auto_height=True` in a managed layout to let each row grow or shrink
+  with the available width. Clicking any visible line activates the control.
+- Tab visits each radio group once. Shift+Tab returns to the checked option.
+  A group with no available checked option receives focus on its first
+  available member without changing the value.
+
 ## 0.2.0b3 — 2026-11-28
 
 - Switch tracks fade in step with their thumbs. Toggling again reverses both

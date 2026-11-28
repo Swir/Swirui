@@ -1,12 +1,12 @@
-# Windows desktop beta: 0.2.0b3
+# Windows desktop beta: 0.2.0b4
 
 The beta is a usable, deliberately bounded desktop release, separate from the
 full roadmap. Canonical roadmap completion remains 68%. See the
-[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b3) for publication
+[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b4) for publication
 status, installation files and the actual qualification run.
 
 On supported Windows/Python, install with
-`python -m pip install --only-binary=:all: swirui==0.2.0b3`, then run
+`python -m pip install --only-binary=:all: swirui==0.2.0b4`, then run
 `python -m swirui doctor`, `python -m swirui demo` and `python -m swirui studio`.
 
 ## Supported scope
@@ -23,6 +23,9 @@ On supported Windows/Python, install with
   inspector, settings and console. Its CPU/GPU samples are generated demo data.
 - Live comparison of dark and light variants, theme-package export and an
   installed `python -m swirui preview-theme FILE` command with F5 reload.
+- Multiline checkbox, radio and switch captions with optional automatic row
+  height in managed layouts. Tab visits each radio group once and returns to
+  its selected option.
 - Arrow-key selection in radio groups, centered checkbox ticks and indicators
   that use the theme’s disabled colors when controls are locked.
 - Synchronized switch travel and track fades, responsive headings and shared gradient scales
