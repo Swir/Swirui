@@ -1,14 +1,25 @@
 """Interactive retained Input / PasswordInput / TextArea demo."""
 
-from swirui import App, Button, Component, Input, Label, PasswordInput, TextArea, Window, mount
+from swirui import (
+    FUTURE_DARK,
+    App,
+    Button,
+    Component,
+    Input,
+    Label,
+    PasswordInput,
+    TextArea,
+    Window,
+    mount,
+)
 from swirui.rendering import Color, Rect
 
 app = App("SwirUI retained text inputs")
 window = app.add_window(Window(title="SwirUI — Core text inputs", width=760, height=520))
-root = Component("form")
+root = Component("form", theme=FUTURE_DARK)
 
 heading = Label(
-    "SwirUI 0.4 — retained text inputs",
+    "Project handoff",
     bounds=Rect(44.0, 34.0, 560.0, 38.0),
     font_size=24.0,
     color=Color.from_hex("#62E5FF"),
@@ -24,6 +35,15 @@ password = PasswordInput(
     accessible_name="Password",
 )
 notes = TextArea(
+    "Cover artwork\n"
+    "Keep the title inside the trim guides.\n"
+    "Use the warm ivory background for print.\n\n"
+    "Digital edition\n"
+    "Export a second cover for small screens.\n"
+    "Check the subtitle at thumbnail size.\n\n"
+    "Delivery\n"
+    "Include the print cover, the digital cover and the original layered artwork "
+    "so the next designer can update the title and subtitle.",
     bounds=Rect(44.0, 230.0, 620.0, 150.0),
     placeholder="Notes — multiline input supports selection and keyboard navigation",
     accessible_name="Notes",

@@ -743,6 +743,17 @@ Notes and the passage stays in view. Click a visible line to resume there.
 
 ![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
 
+### Edit a prefilled note on the first click
+
+Run `python examples/text_inputs_demo.py` from the development checkout.
+In **Project handoff**, drag across **ivory** on the third line of the notes
+and type a replacement. You can start this edit while another field has
+focus. The first click uses the row and character that were visible when
+you pressed the mouse, including on an empty line. Shift+click extends the
+selection from the existing anchor.
+
+![The word ivory selected in the third line of the handoff notes, with the first line still in place](screenshots/handoff-first-selection.png)
+
 ### Reload your theme while editing
 
 Keep the preview window open. Save another version of the same JSON file
