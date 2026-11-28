@@ -9,7 +9,9 @@ from swirui import (
     AnimationController,
     App,
     Checkbox,
+    Column,
     Component,
+    CrossAxisAlignment,
     RadioButton,
     Switch,
     Window,
@@ -23,7 +25,7 @@ from swirui.platforms import (
     PlatformEventKind,
     PointerButton,
 )
-from swirui.rendering import Color, Point, Rect, Scene, SceneNode, SceneNodeKind
+from swirui.rendering import Color, Point, Rect, Scene, SceneNode, SceneNodeKind, Size
 from swirui.widgets import compile_component_scene
 
 
@@ -75,6 +77,43 @@ def test_checkbox_compiles_retained_visuals_and_checked_semantics() -> None:
     assert semantics.role is AccessibilityRole.CHECKBOX
     assert semantics.name == "Enable GPU effects"
     assert semantics.checked is True
+
+
+def test_nested_auto_height_reflows_on_font_provider_and_scale_changes():
+    window = Window()
+    root = Component()
+    column = Column(bounds=Rect(0, 0, 180, 200), cross_alignment=CrossAxisAlignment.STRETCH)
+    check = Checkbox("Keep copies", bounds=Rect(0, 0, 180, 26), auto_height=True)
+    root.add(column)
+    column.add(check)
+    mount(window, root)
+    assert check.bounds.height == 26
+    provider = SimpleNamespace(wrapped_line_count=lambda text, size, family, scale, w, h:
+                               2 if scale == 1 else 3)
+    window._set_text_shaper(provider)
+    assert check.bounds.height == 40
+    window._set_scale(1.5)
+    assert check.bounds.height == 60
+    check.auto_height = False
+    assert check.bounds.height == 26
+    check.auto_height = True
+    window._set_text_shaper(None)
+    assert check.bounds.height == 26
+
+
+@pytest.mark.parametrize("control_type", [Checkbox, RadioButton, Switch])
+def test_auto_height_measures_caption_and_keeps_authored_minimum(control_type):
+    control = control_type("First\nSecond\nThird", bounds=Rect(0, 0, 190, 28))
+    assert control.measure(Size(190, 200)).height == 28
+    control.auto_height = True
+    assert control.measure(Size(190, 200)) == Size(190, 60)
+    control.text = "Short"
+    assert control.measure().height == 28
+    control.text = "Keep local copies of all completed exports"
+    control.set_layout_constraints(max_width=130, max_height=45)
+    assert control.measure(Size(500, 400)) == Size(130, 45)
+    control.text = ""
+    assert control.measure(Size(500, 400)) == Size(130, 28)
 
 
 @pytest.mark.parametrize("control_type", [Checkbox, RadioButton, Switch])

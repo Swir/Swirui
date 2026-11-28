@@ -84,6 +84,7 @@ class Window(EventEmitter):
         self._platform_backend: PlatformBackend | None = None
         self._clipboard = clipboard
         self._text_shaper: TextShaper | None = None
+        self._text_metrics_key: object | None = None
         self._theme_controller: ThemeController | None = None
 
     def get_system_color_scheme(self) -> ColorScheme | None:
@@ -105,6 +106,7 @@ class Window(EventEmitter):
         if self._text_shaper is shaper:
             return
         self._text_shaper = shaper
+        self._text_metrics_key = object() if shaper is not None else None
         if self.root is not None:
             self.root.invalidate(reason="text_editing_geometry")
 
@@ -469,10 +471,11 @@ class Window(EventEmitter):
             return
         old_scale = self.scale
         self.scale = scale
-        # Shaped advances are measured at the monitor's physical scale. Refresh
-        # retained text positions while keeping layout dimensions in logical pixels.
-        if self._text_shaper is not None and self.root is not None:
-            self.root.invalidate(reason="text_editing_geometry")
+        # Physical font metrics can change wrapping at the same logical width.
+        if self._text_shaper is not None:
+            self._text_metrics_key = object()
+            if self.root is not None:
+                self.root.invalidate(reason="text_editing_geometry")
         self.emit(
             "scale_changed",
             old_scale=old_scale,

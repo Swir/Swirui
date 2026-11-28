@@ -49,7 +49,8 @@ button group. [Try keyboard selection in the rendering preferences demo](https:/
 
 In the development checkout, checkbox, radio and switch captions wrap when
 their row has room. Clicking any visible line activates the control.
-[See the two-line settings example](docs/development-0.2.md#wrap-a-setting-label).
+Use `auto_height=True` in a layout to let the row grow as a form narrows.
+[Try a resizable settings form](docs/development-0.2.md#size-settings-rows-to-their-captions).
 
 Project names and card headings now adjust their type size to the width of
 each appearance pane. Use `Label(..., font_size=31, min_font_size=16)` for

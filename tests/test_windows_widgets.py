@@ -15,7 +15,9 @@ from swirui import (
     Badge,
     Checkbox,
     Chip,
+    Column,
     Component,
+    CrossAxisAlignment,
     GlassCard,
     Input,
     Label,
@@ -119,6 +121,39 @@ def test_wrapped_checkbox_matches_centered_text_after_resize_and_accepts_clicks(
         _send_click(_user32(), hwnd, round(64 * window.scale), round(90 * window.scale))
         _dispatch_sent_messages(app)
         assert check.checked and window.focused_component is check
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows layout required")
+def test_settings_column_reserves_shaped_caption_height_and_preserves_focus():
+    app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())
+    window = app.add_window(Window(width=420, height=260))
+    column = Column(bounds=Rect(20, 20, 152, 190), spacing=8,
+                    cross_alignment=CrossAxisAlignment.STRETCH)
+    check = Checkbox("Archive completed exports", bounds=Rect(0, 0, 0, 28))
+    check.auto_height = True
+    following = Switch("Upload", bounds=Rect(0, 0, 120, 28))
+    column.add(check, following)
+    root = Component()
+    root.add(column)
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        # The first native layout needs three word-wrapped lines at 120 DIPs.
+        assert check.bounds == Rect(20, 20, 152, 60)
+        assert following.bounds.y == 88
+        hwnd = window.native_handle.value
+        _send_click(_user32(), hwnd, round(60 * window.scale), round(70 * window.scale))
+        _dispatch_sent_messages(app)
+        assert check.checked and window.focused_component is check
+        for width, height in ((300, 28), (184, 40), (152, 60)):
+            column.bounds = Rect(20, 20, width, 190)
+            app.renderer.render(window, root)
+            assert check.bounds.height == height
+            assert following.bounds.y == check.bounds.bottom + 8
+            assert check.checked and window.focused_component is check
     finally:
         app.stop()
 

@@ -33,7 +33,7 @@ _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
         "pointer_leave",
         "pointer_up",
         "switch_position",
-        "text_editing_geometry",  # caret/selection shaping does not change intrinsic size
+        "text_editing_geometry",  # the layout cache tracks window font metrics separately
         "text_align",
         "visual_offset",
         "visual_rotation",
@@ -136,8 +136,7 @@ class Widget(Component):
         self._layout_constraints = LayoutConstraints()
         self._layout_grow = 0.0
         self._layout_revision = 0
-        self._prepared_layout_revision = -1
-        self._prepared_layout_viewport: Rect | None = None
+        self._prepared_layout: tuple[int, Rect, object | None] | None = None
         self._theme_styles: dict[str, ThemeStyle] = {}
         self._theme_overrides: dict[str, object] = {}
         self._theme: Theme | None = None
@@ -436,19 +435,17 @@ class Widget(Component):
 
         self._bounds = value
 
-    def _layout_preparation_needed(self, viewport: Rect) -> bool:
-        """Return whether a layout preparer must run for this retained rebuild."""
+    def _layout_key(self, viewport: Rect) -> tuple[int, Rect, object | None]:
+        window = self.mounted_window
+        return self._layout_revision, viewport, window._text_metrics_key if window else None
 
-        return (
-            self._prepared_layout_revision != self._layout_revision
-            or self._prepared_layout_viewport != viewport
-        )
+    def _layout_preparation_needed(self, viewport: Rect) -> bool:
+        return self._prepared_layout != self._layout_key(viewport)
 
     def _mark_layout_prepared(self, viewport: Rect) -> None:
         """Record a successful layout pass for revision/viewport reuse."""
 
-        self._prepared_layout_revision = self._layout_revision
-        self._prepared_layout_viewport = viewport
+        self._prepared_layout = self._layout_key(viewport)
 
     @staticmethod
     def _validate_opacity(value: float) -> float:

@@ -185,6 +185,32 @@ archive = Checkbox("Archive completed exports", bounds=Rect(20, 30, 184, 60))
 archive.text = "Archive exports\nafter upload"
 ```
 
+### Size settings rows to their captions
+
+Run `python examples/responsive_export_settings.py` from the development
+checkout. Narrow the window and click the last line of the copyright option.
+When you widen it again, the row shrinks and the checkbox keeps its focus and
+selection. The controls below it move with the row.
+
+![Export preferences in a 336-DIP window, with the copyright option checked and focused across three lines](screenshots/export-settings-compact.png)
+
+[View the same form at 592 DIPs with its selection intact](screenshots/export-settings-wide.png).
+
+In a managed layout, pass `auto_height=True` to a `Checkbox`, `RadioButton`
+or `Switch`. The authored height is its preferred minimum. The available
+space and layout constraints still apply. A fixed-size row remains the
+default. Set `control.auto_height` to change the behavior at runtime.
+
+```python
+from swirui import Checkbox, Column, CrossAxisAlignment
+from swirui.rendering import Rect
+
+form = Column(bounds=Rect(20, 20, 220, 200), spacing=12,
+              cross_alignment=CrossAxisAlignment.STRETCH)
+form.add(Checkbox("Include copyright and contact information in the image metadata",
+                  bounds=Rect(0, 0, 0, 30), auto_height=True))
+```
+
 ## Add magnetic hover to a button
 
 Run `python examples/magnetic_interaction_demo.py`. Move along the edges of
