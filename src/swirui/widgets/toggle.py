@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from swirui.rendering.geometry import (
     Path2D,
     Point,
     Rect,
+    Size,
     linear_contrast_ratio,
     mix_linear_colors,
 )
@@ -21,6 +23,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, Theme
 
 from .base import Widget
+from .measurement import measure_line_width, measure_text_block
 
 if TYPE_CHECKING:
     from swirui.window import Window
@@ -62,6 +65,7 @@ class _ToggleControl(Widget):
         theme: Theme | None = None,
         checked: bool = False,
         key: str | None = None,
+        auto_height: bool = False,
         font_size: float = 16.0,
         font_family: str | None = None,
         opacity: float = 1.0,
@@ -86,6 +90,11 @@ class _ToggleControl(Widget):
         self._mark_surface = theme.surface_color("on_accent") if theme else _MARK
         self._knob_surface = theme.surface_color("text") if theme else _MARK
         self._text = str(text)
+        self._auto_height = bool(auto_height)
+        self._unwrapped_key: tuple[object, ...] | None = None
+        self._unwrapped_width = 0.0
+        self._caption_key: tuple[object, ...] | None = None
+        self._caption_height = 0.0
         self._checked = bool(checked)
         self._font_size = float(font_size)
         if self._font_size <= 0.0:
@@ -176,6 +185,52 @@ class _ToggleControl(Widget):
     def toggle(self) -> None:
         self._activate(input_event=None)
 
+    @property
+    def auto_height(self) -> bool:
+        """Let a layout reserve enough height for the caption at its available width."""
+        return self._auto_height
+
+    @auto_height.setter
+    def auto_height(self, value: bool) -> None:
+        if self._auto_height != bool(value):
+            self._auto_height = bool(value)
+            if self.mounted_window is not None:
+                self._bind_caption_metrics(self.mounted_window)
+            self.invalidate(reason="auto_height")
+
+    def intrinsic_size(self, available: Size | None = None) -> Size:
+        preferred = self.preferred_size
+        if not self._auto_height:
+            return preferred
+        height = max(preferred.height, self.indicator_height)
+        if not self._text:
+            return Size(max(preferred.width, self.indicator_width), height)
+
+        limits = self.layout_constraints
+        limit = min(available.width if available else math.inf, limits.max_width)
+        inset = self.indicator_width + self.indicator_gap
+        width = preferred.width
+        if width < limit:
+            width = max(width, inset + self._natural_caption_width())
+        width = max(limits.min_width, min(width, limit))
+        if width > inset:
+            caption_height = self._wrapped_caption_height(width - inset, self._font_size * 1.25)
+            height = max(height, caption_height)
+        return Size(width, height)
+
+    def _natural_caption_width(self) -> float:
+        window = self.mounted_window
+        shaper = window._text_shaper if window else None
+        scale = window.scale if window else 1.0
+        key = (self._text, self._font_size, self._font_family, scale, shaper)
+        if self._unwrapped_key != key:
+            self._unwrapped_width = max(
+                (measure_line_width(part, self._font_size, self._font_family, scale, shaper)
+                 for part in self._text.splitlines()), default=0.0,
+            )
+            self._unwrapped_key = key
+        return self._unwrapped_width
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -215,9 +270,58 @@ class _ToggleControl(Widget):
     def _label_bounds(self, indicator: Rect) -> Rect:
         x = indicator.right + (self.indicator_gap if indicator.width > 0.0 else 0.0)
         width = max(0.0, self.bounds.right - x)
-        height = min(self.bounds.height, self._font_size * 1.25)
+        line = self._font_size * 1.25
+        height = min(self.bounds.height, line)
+        if self._text and width > 0 and self.bounds.height >= 2 * line:
+            measured = self._wrapped_caption_height(width, line)
+            height = measured
+            if measured > self.bounds.height:
+                height = int(self.bounds.height / line) * line
         y = self.bounds.y + max(0.0, (self.bounds.height - height) * 0.5)
         return Rect(x, y, width, height)
+
+    def _wrapped_caption_height(self, width: float, line: float) -> float:
+        window = self.mounted_window
+        shaper = window._text_shaper if window else None
+        scale = window.scale if window else 1.0
+        # At most one line per character plus a final empty paragraph. A layout
+        # measuring an automatic row needs the whole caption before arrangement.
+        available = (len(self._text) + 1) * line if self._auto_height else self.bounds.height
+        key = (self._text, self._font_size, self._font_family, width, available, scale, shaper)
+        if key != self._caption_key:
+            count = getattr(shaper, "wrapped_line_count", None)
+            rows = None
+            if count is not None:
+                rows = count(self._text, self._font_size, self._font_family,
+                             scale, width, available)
+            if rows is None:
+                height = measure_text_block(self._text, font_size=self._font_size,
+                                            available_width=width).height
+            else:
+                height = rows * line
+            self._caption_height = height
+            self._caption_key = key
+        return self._caption_height
+
+    def _bind_caption_metrics(self, window: Window) -> None:
+        if self._auto_height:
+            window.on("_text_metrics_changed", self._caption_metrics_changed)
+        else:
+            window.off("_text_metrics_changed", self._caption_metrics_changed)
+
+    def _caption_metrics_changed(self, event: Event) -> None:
+        self.invalidate(reason="caption_metrics")
+
+    def on_mount(self, window: Window) -> None:
+        super().on_mount(window)
+        if self._auto_height:
+            self._bind_caption_metrics(window)
+
+    def on_unmount(self, window: Window) -> None:
+        window.off("_text_metrics_changed", self._caption_metrics_changed)
+        self._caption_key = None
+        self._unwrapped_key = None
+        super().on_unmount(window)
 
     def _build_indicator(self, root: SceneNode, bounds: Rect) -> None:
         raise NotImplementedError

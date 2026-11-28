@@ -9,7 +9,9 @@ from swirui import (
     AnimationController,
     App,
     Checkbox,
+    Column,
     Component,
+    CrossAxisAlignment,
     RadioButton,
     Switch,
     Window,
@@ -23,7 +25,7 @@ from swirui.platforms import (
     PlatformEventKind,
     PointerButton,
 )
-from swirui.rendering import Color, Point, Rect, Scene, SceneNode, SceneNodeKind
+from swirui.rendering import Color, Point, Rect, Scene, SceneNode, SceneNodeKind, Size
 from swirui.widgets import compile_component_scene
 
 
@@ -75,6 +77,65 @@ def test_checkbox_compiles_retained_visuals_and_checked_semantics() -> None:
     assert semantics.role is AccessibilityRole.CHECKBOX
     assert semantics.name == "Enable GPU effects"
     assert semantics.checked is True
+
+
+def test_nested_auto_height_reflows_on_font_provider_and_scale_changes():
+    window = Window()
+    root = Component()
+    column = Column(bounds=Rect(0, 0, 180, 200), cross_alignment=CrossAxisAlignment.STRETCH)
+    check = Checkbox("Keep copies", bounds=Rect(0, 0, 180, 26), auto_height=True)
+    root.add(column)
+    column.add(check)
+    mount(window, root)
+    assert check.bounds.height == 26
+    provider = SimpleNamespace(wrapped_line_count=lambda text, size, family, scale, w, h:
+                               2 if scale == 1 else 3)
+    window._set_text_shaper(provider)
+    assert check.bounds.height == 40
+    window._set_scale(1.5)
+    assert check.bounds.height == 60
+    check.auto_height = False
+    assert check.bounds.height == 26
+    check.auto_height = True
+    window._set_text_shaper(None)
+    assert check.bounds.height == 26
+
+
+@pytest.mark.parametrize("control_type", [Checkbox, RadioButton, Switch])
+def test_auto_height_measures_caption_and_keeps_authored_minimum(control_type):
+    control = control_type("First\nSecond\nThird", bounds=Rect(0, 0, 190, 28))
+    assert control.measure(Size(190, 200)).height == 28
+    control.auto_height = True
+    assert control.measure(Size(190, 200)) == Size(190, 60)
+    control.text = "Short"
+    assert control.measure().height == 28
+    control.text = "Keep local copies of all completed exports"
+    control.set_layout_constraints(max_width=130, max_height=45)
+    assert control.measure(Size(500, 400)) == Size(130, 45)
+    control.text = ""
+    assert control.measure(Size(500, 400)) == Size(130, 28)
+
+
+@pytest.mark.parametrize("control_type", [Checkbox, RadioButton, Switch])
+def test_toggle_caption_uses_complete_lines_and_recenters_after_resize(control_type):
+    control = control_type("Keep\r\nlocal copies", key="setting", bounds=Rect(8, 10, 240, 66))
+
+    def caption():
+        return next(n for n in control.build_scene_node().children if n.key == "setting:label")
+
+    assert (caption().bounds.y, caption().bounds.height) == (23, 40)
+    control.text = "Keep local copies of completed exports"
+    control.bounds = Rect(8, 10, 145, 66)
+    assert caption().bounds.height > 20
+    assert caption().bounds.bottom <= control.bounds.bottom
+    assert control.accessible_name == control.text
+    control.bounds = Rect(8, 10, 520, 66)
+    assert (caption().bounds.y, caption().bounds.height) == (33, 20)
+    control.bounds = Rect(8, 10, 145, 32)
+    assert (caption().bounds.y, caption().bounds.height) == (16, 20)
+    control.text = "One\nTwo\nThree"
+    control.bounds = Rect(8, 10, 240, 54)
+    assert (caption().bounds.y, caption().bounds.height) == (17, 40)
 
 
 @pytest.mark.parametrize("size", [(22, 22), (22, 12), (12, 22)])

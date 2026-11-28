@@ -15,7 +15,9 @@ from swirui import (
     Badge,
     Checkbox,
     Chip,
+    Column,
     Component,
+    CrossAxisAlignment,
     GlassCard,
     Input,
     Label,
@@ -77,6 +79,83 @@ def _dispatch_sent_messages(app):
     events = app.platform_backend._events
     while events:
         app._dispatch_platform_event(events.popleft())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 capture and wgpu readback required")
+def test_wrapped_checkbox_matches_centered_text_after_resize_and_accepts_clicks() -> None:
+    app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())
+    window = app.add_window(Window(width=360, height=240))
+    root = Component(theme=FUTURE_DARK)
+    check = Checkbox("Archive completed exports", bounds=Rect(20, 30, 184, 80))
+    reference = Label(check.text, bounds=check.bounds)
+    reference.visible = False
+    root.add(check, reference)
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        hwnd = window.native_handle.value
+
+        def caption_pixels():
+            app.renderer.render(window, root)
+            width, _, frame = app.renderer._contexts[hwnd].read_scene_rgba()
+            region = (52, check.bounds.right, 30, 110)
+            left, right, top, bottom = (round(v * window.scale) for v in region)
+            return b"".join(frame[4 * (y * width + left):4 * (y * width + right)]
+                            for y in range(top, bottom))
+
+        # At 120 DIPs the word boundaries require three lines in Segoe UI,
+        # even though a character-width estimate would suggest two.
+        for width, rows in ((240, 1), (152, 2), (120, 3)):
+            check.bounds = Rect(20, 30, 32 + width, 80)
+            reference.bounds = Rect(52, 70 - rows * 10, width, rows * 20)
+            actual = caption_pixels()
+            check.visible = False
+            empty = caption_pixels()
+            reference.visible = True
+            expected = caption_pixels()
+            assert expected[len(expected) // 2:] != empty[len(empty) // 2:]
+            assert actual == expected
+            reference.visible = False
+            check.visible = True
+        _send_click(_user32(), hwnd, round(64 * window.scale), round(90 * window.scale))
+        _dispatch_sent_messages(app)
+        assert check.checked and window.focused_component is check
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows layout required")
+def test_settings_column_reserves_shaped_caption_height_and_preserves_focus():
+    app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())
+    window = app.add_window(Window(width=420, height=260))
+    column = Column(bounds=Rect(20, 20, 152, 190), spacing=8,
+                    cross_alignment=CrossAxisAlignment.STRETCH)
+    check = Checkbox("Archive completed exports", bounds=Rect(0, 0, 0, 28))
+    check.auto_height = True
+    following = Switch("Upload", bounds=Rect(0, 0, 120, 28))
+    column.add(check, following)
+    root = Component()
+    root.add(column)
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        # The first native layout needs three word-wrapped lines at 120 DIPs.
+        assert check.bounds == Rect(20, 20, 152, 60)
+        assert following.bounds.y == 88
+        hwnd = window.native_handle.value
+        _send_click(_user32(), hwnd, round(60 * window.scale), round(70 * window.scale))
+        _dispatch_sent_messages(app)
+        assert check.checked and window.focused_component is check
+        for width, height in ((300, 28), (184, 40), (152, 60)):
+            column.bounds = Rect(20, 20, width, 190)
+            app.renderer.render(window, root)
+            assert check.bounds.height == height
+            assert following.bounds.y == check.bounds.bottom + 8
+            assert check.checked and window.focused_component is check
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 capture and wgpu readback required")

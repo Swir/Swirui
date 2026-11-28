@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .clipboard import ClipboardError, TextClipboard
-from .core import Component, Event, EventEmitter, EventPhase
+from .core import Component, Event, EventEmitter, EventPhase, state_transaction
 from .platforms import (
     ColorScheme,
     DisplayInfo,
@@ -105,8 +105,13 @@ class Window(EventEmitter):
         if self._text_shaper is shaper:
             return
         self._text_shaper = shaper
+        self._refresh_text_geometry()
+
+    def _refresh_text_geometry(self) -> None:
         if self.root is not None:
-            self.root.invalidate(reason="text_editing_geometry")
+            with state_transaction():
+                self.emit("_text_metrics_changed")
+                self.root.invalidate(reason="text_editing_geometry")
 
     def choose_save_file(self, suggested_name: str, *, title: str = "Save As") -> Path | None:
         """Choose a destination in the owned Windows dialog. Cancel returns None.
@@ -469,10 +474,9 @@ class Window(EventEmitter):
             return
         old_scale = self.scale
         self.scale = scale
-        # Shaped advances are measured at the monitor's physical scale. Refresh
-        # retained text positions while keeping layout dimensions in logical pixels.
-        if self._text_shaper is not None and self.root is not None:
-            self.root.invalidate(reason="text_editing_geometry")
+        # Physical font metrics can change wrapping at the same logical width.
+        if self._text_shaper is not None:
+            self._refresh_text_geometry()
         self.emit(
             "scale_changed",
             old_scale=old_scale,
