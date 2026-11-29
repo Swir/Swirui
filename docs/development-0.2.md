@@ -133,6 +133,21 @@ left edge. Drag the hue control to change the notebook’s accent. Your note
 is still there when you switch back. The same sizing applies to `Tabs` in
 your own app. If every tab needs more room, captions can still be clipped.
 
+### Switch tabs while editing
+
+From the development checkout after beta 6, run `python examples/responsive_tabs.py`.
+Open **Notes**, type a draft and select a word. Press **Ctrl+Page Up** to see
+the accent color, then **Ctrl+Page Down** to return. Focus lands on the active
+tab header. Press **Tab** to return to the note with its selection and caret
+in place.
+
+![The Notes tab in the Windows palette notebook shows “sidebar” still selected in a draft](screenshots/notebook-keyboard-tabs.png)
+
+The same shortcuts work in your own `Tabs`. They wrap around at both ends,
+skip disabled tabs and operate the innermost tab strip. Page Up and Page
+Down on their own still page through a multiline field. A child control can
+handle a shortcut itself by calling `event.prevent_default()`.
+
 ### Choose a hue while the swatch is gray
 
 In beta 6, open the palette notebook and click

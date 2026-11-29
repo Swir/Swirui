@@ -44,7 +44,9 @@ def main() -> int:
                    cross_alignment=CrossAxisAlignment.STRETCH)
     notes.add(Label("Palette notes", bounds=Rect(0, 0, 1, 24)),
               TextArea(placeholder="Where will you use this accent?", bounds=Rect(0, 0, 1, 110),
-                       accessible_name="Palette notes"))
+                       accessible_name="Palette notes"),
+              Label("Switch tabs with Ctrl+Page Up or Ctrl+Page Down.",
+                    bounds=Rect(0, 0, 1, 32), font_size=12))
     tabs = Tabs((TabItem("brand", "Brand", brand),
                  TabItem("accent", "Accent color adjustments", picker),
                  TabItem("notes", "Notes", notes)),

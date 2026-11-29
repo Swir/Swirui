@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from swirui import App, Panel, TabItem, Tabs, Window, mount
+from swirui import App, Input, Panel, TabItem, Tabs, Window, mount
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Rect, WgpuRenderer
 
@@ -139,6 +139,30 @@ def test_tabs_native_pointer_keyboard_and_pages_keep_persistent_wgpu_context() -
         assert tab_nodes[2].selected is False
         assert any(child.name == "Overview page" for child in snapshot.children)
         assert runtime.generation > 1
+
+        draft = Input("Draft palette", bounds=Rect(36, 96, 200, 36))
+        overview.add(draft)
+        window.focus_component(draft)
+        draft.select(0, 5)
+        original = (ctypes.c_ubyte * 256)()
+        assert user32.GetKeyboardState(original)
+        held = type(original).from_buffer_copy(original)
+        held[0x11] = 0x80
+        try:
+            assert user32.SetKeyboardState(held)
+            _send_key(user32, hwnd, 0x22)
+            app.process_events()
+            assert tabs.selected_key == "settings" and window.focused_component is tabs
+            renderer.render(window, tabs)
+            assert any(n.key == "settings-page" for n in window.scene.walk())
+            _send_key(user32, hwnd, 0x21)
+            app.process_events()
+        finally:
+            assert user32.SetKeyboardState(original)
+        _send_key(user32, hwnd, 0x09)
+        app.process_events()
+        assert tabs.selected_key == "overview" and window.focused_component is draft
+        assert draft.selected_text == "Draft" and draft.value == "Draft palette"
 
         long_name = "Accent color adjustments"
         tabs.set_tabs((TabItem("overview", "ID", overview),

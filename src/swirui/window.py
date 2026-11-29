@@ -210,12 +210,15 @@ class Window(EventEmitter):
             self.emit("scene_changed", old_scene=old_scene, scene=scene)
         return self
 
-    def focus_component(self, component: Component | None) -> None:
+    def focus_component(
+        self, component: Component | None, *, preserve_selection: bool = False
+    ) -> None:
         """Move logical keyboard focus to a focusable component in this window.
 
         Focus is independent from the operating-system window activation state.
         Keyboard and text-input platform events are routed through the focused
         component's ancestry using capture → target → bubble phases.
+        Set preserve_selection to retain a text field's selection across this move.
         """
 
         if component is self.focused_component:
@@ -234,7 +237,8 @@ class Window(EventEmitter):
         old_component = self.focused_component
         self.focused_component = component
         if old_component is not None:
-            old_component.emit("focus_lost", window=self, related_target=component)
+            old_component.emit("focus_lost", window=self, related_target=component,
+                               preserve_selection=preserve_selection)
         if component is not None:
             component.emit("focus_gained", window=self, related_target=old_component)
         self.emit(

@@ -493,6 +493,9 @@ ones as a window narrows. The focus outline and click area follow each visible
 header. [Try the resizable palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b6/docs/development-0.2.md#keep-long-tab-captions-readable).
 Tab headers handle arrows/Home/End only while the header owns keyboard focus;
 page controls and nested tabs keep their own navigation keys.
+In the development checkout after beta 6, press Ctrl+Page Down or Ctrl+Page Up
+from a page control to change tabs. When you return to a text field, its draft,
+caret and selection are still there. [Try the palette notebook](docs/development-0.2.md#switch-tabs-while-editing).
 `Toolbar`, `MenuBar`, `Ribbon`, `ContextMenu` and `CommandPalette` also inherit
 runtime colors, fonts and radii, with focus outlines. Keyboard navigation reveals
 overflow commands within bounded scene viewports; palette `max_visible_rows`
