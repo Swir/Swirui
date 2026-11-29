@@ -1,8 +1,8 @@
 # Studio in SwirUI 0.2 beta
 
-Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b4`,
+Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b5`,
 then run `python -m swirui studio`. The standalone scripts under `examples/`
-are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b4/examples).
+are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b5/examples).
 In **Overview → Material library**, choose a
 material, then select **Launch preview**.
 
@@ -60,7 +60,7 @@ uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
 ## Compare variants with long names
 
-In the development checkout after beta 4, the saved-theme preview fits each
+In beta 5, the saved-theme preview fits each
 variant label to its pane. Narrow the window to stack the two appearances.
 Keys with a common prefix keep their distinguishing ending when it fits.
 The picker arrow stays visible. Widen the window to see the full keys again.
@@ -90,6 +90,11 @@ python -m swirui preview-theme pressroom.json --variant pressroom-proof-producti
 At 360 × 500 logical pixels, click either variant button, type `copper` and
 press Enter. The project-name draft stays in its pane. Searches and accessible
 names use the full variant key.
+
+Each result shows its saved accent color. With a larger library you can compare
+finishes before choosing one. The active variant is marked **Current**.
+
+![The native Pressroom picker shows six accent colors and fitted variant names in a 360-pixel-wide preview](screenshots/theme-variant-swatches.png)
 
 ## Fit a heading to its panel
 
@@ -765,7 +770,7 @@ restores the text and caret or selection in one step.
 
 ### Page through a text area
 
-From the development checkout after beta 4, run `python examples/text_editing_gallery.py`.
+From the beta 5 source checkout, run `python examples/text_editing_gallery.py`.
 In **Notes**, press Shift+Page Down to select the next screenful of text.
 Shift+Page Up contracts the selection back to its anchor. Without Shift, either
 key moves the caret by the number of full rows that fit the field. The caret

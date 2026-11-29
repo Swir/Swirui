@@ -378,3 +378,37 @@ def test_variant_search_reaches_last_of_32_and_escape_restores_focus():
                                               key_code=0x0D))
     assert pane.mode == "finish-31" and window.focused_component is pane.mode_label
     assert pane.field.accessible_name == "Finish-31 preview project name"
+
+
+def test_variant_results_fit_beside_swatches_without_changing_the_search_keys():
+    prefix = "pressroom-proof-production-coastal-"
+    night, day, copper = (prefix + name for name in ("midnight", "daylight", "copper"))
+    themes = {night: NEON_BLUE, day: FUTURE_LIGHT, copper: NEON_BLUE.with_accent("#E2A37F")}
+    package = ThemePackage("Pressroom", themes, night)
+    root = comparison_module.AppearanceComparison(package, "Cover proof", variants=(night, day))
+    window = Window(width=320, height=390)
+    mount(window, root)
+    pane = root.panes[0]
+    pane.mode_label.emit("click")
+    palette = root._variant_dialog.search
+
+    def result(index, part):
+        key = f"{palette.key}:result:{index}:{part}"
+        return next(n for n in window.scene.walk() if n.key == key)
+
+    current = result(0, "label")
+    assert "…" in current.text and current.text.endswith("midnight")
+    assert current.bounds.right < result(0, "shortcut").bounds.x
+    assert result(1, "swatch").fill == themes[copper].surface_color("accent")
+    assert [item.name for item in palette.accessibility_snapshot().children] == [night, copper]
+    assert [item.key for item in palette.filtered_items] == [night, copper]
+    pane.field.value = "Unsubmitted"
+    palette.set_query(copper)
+    assert palette.active_item.key == copper
+    window.resize(1000, 460)
+    assert result(0, "label").text == copper
+    assert result(0, "swatch").fill == themes[copper].surface_color("accent")
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                                               key_code=0x0D))
+    assert pane.mode == copper and pane.field.value == "Unsubmitted"
+    assert window.focused_component is pane.mode_label
