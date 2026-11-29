@@ -50,6 +50,7 @@ def test_command_palette_native_text_input_keeps_persistent_wgpu_context() -> No
             CommandItem("open", "Open workspace", "Ctrl+O"),
             CommandItem("grid", "Toggle Grid", "Ctrl+G"),
             CommandItem("export", "Export image", "Ctrl+E"),
+            *(CommandItem(i, f"Finish {i}") for i in range(12)),
         ),
         bounds=Rect(80.0, 60.0, 440.0, 220.0),
         key="native-palette",
@@ -95,6 +96,18 @@ def test_command_palette_native_text_input_keeps_persistent_wgpu_context() -> No
         assert "native-palette:query" in scene_keys
         assert "native-palette:result:0" in scene_keys
         assert runtime.generation > 1
+
+        palette.set_query("finish")
+        for key_code, expected in ((0x22, 4), (0x22, 8), (0x21, 4)):
+            user32.SendMessageW(hwnd, 0x0100, key_code, 1)
+            user32.SendMessageW(hwnd, 0x0101, key_code, 0)
+            app.process_events()
+            renderer.render(window, palette)
+            assert palette.active_item.key == expected and palette.query == "finish"
+            assert f"native-palette:result:{expected}:accent" in {
+                node.key for node in window.scene.walk()
+            }
+            assert window.focused_component is palette
     finally:
         app.stop()
 

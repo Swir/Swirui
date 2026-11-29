@@ -96,6 +96,28 @@ finishes before choosing one. The active variant is marked **Current**.
 
 ![The native Pressroom picker shows six accent colors and fitted variant names in a 360-pixel-wide preview](screenshots/theme-variant-swatches.png)
 
+### Page through a theme library
+
+In the development checkout after beta 5, press Page Down or Page Up to move
+the highlight by the number of whole rows in the results area. Type a query
+to page through matching finishes. Enter applies the highlighted finish.
+To try it with the nine built-in themes, save a package:
+
+```python
+from swirui import THEME_PRESETS, ThemePackage
+
+ThemePackage("Appearance library", THEME_PRESETS, "future_dark").save("library.json")
+```
+
+Run `python -m swirui preview-theme library.json --variant future_dark`,
+open the variant chooser and press Page Down. With six rows visible, the
+highlight moves from `future_dark` to `oled`. Page Up takes you back.
+
+![The Windows theme picker after Page Down, with oled highlighted and the current future_dark finish still visible above the dialog](screenshots/command-page-navigation.png)
+
+Applications using `CommandPalette` or `ContextMenu` get the same keys.
+Paging skips disabled commands and stops at either end of the list.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and

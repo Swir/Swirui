@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from swirui import FUTURE_LIGHT, CommandItem, CommandPalette, ContextMenu, Modal, Window, mount
@@ -129,3 +131,57 @@ def test_keyboard_selection_is_kept_visible_after_viewport_shrinks(kind):
     control.bounds = Rect(0, 0, 400, 200)
     row = control.row_bounds(19)
     assert row.bottom <= 200 and row.y >= (48 if kind is CommandPalette else 0)
+
+
+@pytest.mark.parametrize("kind", [ContextMenu, CommandPalette])
+def test_page_keys_follow_the_actual_viewport_and_skip_unavailable_results(kind):
+    header = 48 if kind is CommandPalette else 0
+    items = [CommandItem(i, f"Action {i}", disabled=i in (3, 10, 11)) for i in range(12)]
+    control = kind(items, bounds=Rect(0, 0, 300, header + 112), row_height=32,
+                   dismiss_on_invoke=False)
+    window = Window(width=500, height=300)
+    runtime = mount(window, control)
+    invoked = []
+    control.on("command_invoked", lambda event: invoked.append(event.data["key"]))
+    try:
+        window.focus_component(control)
+        for key, expected in ((0x22, 4), (0x22, 7), (0x22, 9), (0x22, 9),
+                              (0x21, 6), (0x21, 2), (0x21, 0)):
+            send(window, PlatformEventKind.KEY_DOWN, key_code=key)
+            assert control.active_item.key == expected
+            row = control.row_bounds(expected)
+            assert header <= row.y and row.bottom <= control.bounds.bottom
+            if expected == 4:
+                assert row.y == header
+        control.bounds = Rect(0, 0, 300, header + 64)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x22)
+        assert control.active_item.key == 2
+        assert not invoked and window.focused_component is control
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x0D)
+        assert invoked == [2]
+    finally:
+        runtime.unmount()
+
+
+@pytest.mark.parametrize("backend,up,down", [("x11", 0xFF55, 0xFF56), ("cocoa", 0x74, 0x79)])
+def test_page_keys_respect_the_backend_and_preserve_the_query_selection(backend, up, down):
+    items = [CommandItem("other", "Menu"), *(CommandItem(i, f"Tool {i}") for i in range(8))]
+    palette = CommandPalette(items, bounds=Rect(0, 0, 280, 128), query="Tool", row_height=40)
+    window = Window(width=400, height=250)
+    runtime = mount(window, palette)
+    try:
+        window.focus_component(palette)
+        palette.select(1, 3)
+        window._platform_backend = SimpleNamespace(name=backend)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x22)
+        assert palette.active_item.key == 0
+        send(window, PlatformEventKind.KEY_DOWN, key_code=down)
+        assert palette.active_item.key == 2 and palette.selected_text == "oo"
+        send(window, PlatformEventKind.KEY_DOWN, key_code=up)
+        assert palette.active_item.key == 0 and palette.query == "Tool"
+        palette.set_query("missing")
+        send(window, PlatformEventKind.KEY_DOWN, key_code=down)
+        assert palette.active_item is None and palette.query == "missing"
+    finally:
+        window._platform_backend = None
+        runtime.unmount()
