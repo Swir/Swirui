@@ -555,6 +555,8 @@ you can choose a hue while the swatch is gray, then raise saturation to apply it
 [Try the neutral color controls](docs/development-0.2.md#choose-a-hue-while-the-swatch-is-gray).
 Short color pickers can also show the four channels in two columns, keeping
 opacity within reach. [Try the compact ink inspector](docs/development-0.2.md#edit-opacity-in-a-short-inspector).
+On Windows, focus a picker and press Ctrl+V to apply an exact HEX value,
+or Ctrl+C to copy the current color with its opacity. [Try a brand color](docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
 Checkerboards show transparency,
 and dragging a channel continues outside the control until release or loss of capture.
 

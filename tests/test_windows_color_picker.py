@@ -1,11 +1,12 @@
 import ctypes
+import os
 import sys
 import time
 from typing import Any
 
 import pytest
 
-from swirui import App, ColorPicker, Panel, Window, mount
+from swirui import App, ColorPicker, Input, MemoryClipboard, Panel, Window, mount
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Color, Rect, WgpuRenderer
 
@@ -42,6 +43,55 @@ def _send_click(user32: Any, hwnd: int, x: int, y: int) -> None:
 def _send_key(user32: Any, hwnd: int, key_code: int) -> None:
     user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0100, key_code, 0)
     user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0101, key_code, 0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 keyboard and wgpu required")
+@pytest.mark.parametrize("system_clipboard", [False, True], ids=["isolated", "system"])
+def test_transfer_hex_between_an_input_and_a_picker(system_clipboard):
+    if system_clipboard and os.environ.get("SWIRUI_TEST_CLIPBOARD") != "1":
+        pytest.skip("The system clipboard test requires an opted-in desktop.")
+    renderer = WgpuRenderer()
+    app = App("HEX exchange", platform_backend=_isolated_backend(), renderer=renderer)
+    window = app.add_window(Window(width=440, height=380,
+                                   clipboard=None if system_clipboard else MemoryClipboard()))
+    root = Panel(bounds=Rect(0, 0, 440, 380))
+    field = Input("  #6c43c880  ", bounds=Rect(12, 12, 280, 38))
+    picker = ColorPicker(bounds=Rect(12, 64, 416, 290), key="ink")
+    root.add(field, picker)
+    mount(window, root)
+    try:
+        app.start()
+        window.set_clipboard_text("SwirUI HEX test")
+        user32 = _user32()
+
+        def shortcut(letter):
+            original = (ctypes.c_ubyte * 256)()
+            assert user32.GetKeyboardState(original)
+            held = type(original).from_buffer_copy(original)
+            held[0x11] = 0x80
+            try:
+                assert user32.SetKeyboardState(held)
+                _send_key(user32, window.native_handle.value, ord(letter))
+            finally:
+                assert user32.SetKeyboardState(original)
+            app.process_events()
+
+        window.focus_component(field)
+        field.select_all()
+        shortcut("C")
+        window.focus_component(picker)
+        shortcut("V")
+        assert picker.hex_value == "#6C43C880" and window.focused_component is picker
+        renderer.render(window, root)
+        label = next(node for node in window.scene.walk() if node.key == "ink:hex")
+        assert label.text == "#6C43C880"
+        shortcut("C")
+        window.focus_component(field)
+        field.select_all()
+        shortcut("V")
+        assert field.value == "#6C43C880"
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Color picker smoke requires Windows")
