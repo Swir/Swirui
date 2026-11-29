@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 _VK_HOME = 0x24
 _VK_END = 0x23
+_VK_PAGE_UP = 0x21
+_VK_PAGE_DOWN = 0x22
 _VK_LEFT = 0x25
 _VK_RIGHT = 0x27
 
@@ -415,18 +417,26 @@ class Tabs(Widget):
                 return
 
     def _on_key_down(self, event: Event) -> None:
-        # Header navigation belongs to the tab container itself. Page controls
-        # retain arrows/Home/End, including keys they deliberately leave unhandled.
-        if event.source is not self or event.default_prevented:
+        if event.default_prevented:
             return
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform_event is None or not self._tabs:
             return
-        if platform_event.alt or platform_event.ctrl or platform_event.meta:
+        if platform_event.alt or platform_event.meta:
             return
-        target = self._navigation_target(platform_event.key_code)
+        key = platform_event.key_code
+        if platform_event.ctrl:
+            if platform_event.shift or key not in (_VK_PAGE_UP, _VK_PAGE_DOWN):
+                return
+            key = _VK_LEFT if key == _VK_PAGE_UP else _VK_RIGHT
+        elif event.source is not self:
+            # Arrows and Home/End inside a page belong to its focused control.
+            return
+        target = self._navigation_target(key)
         if target is None:
             return
+        if target != self._selected_index and event.source is not self and self.mounted_window:
+            self.mounted_window.focus_component(self, preserve_selection=True)
         self.select_index(target)
         event.prevent_default()
 

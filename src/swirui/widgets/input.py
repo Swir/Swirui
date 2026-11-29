@@ -742,12 +742,13 @@ class _TextInputBase(Widget):
             self._focused = True
             self.invalidate(reason="focus_gained")
 
-    def _on_focus_lost(self, _event: Event) -> None:
+    def _on_focus_lost(self, event: Event) -> None:
         if self._selection_pointer is not None and self.mounted_window is not None:
             self.mounted_window.release_pointer_capture(self)
         if self._focused:
             self._focused = False
-            self._selection_anchor = None
+            if not event.data.get("preserve_selection"):
+                self._selection_anchor = None
             self.invalidate(reason="focus_lost")
 
     def _replace_selection(self, text: str, *, input_event: Event) -> None:
