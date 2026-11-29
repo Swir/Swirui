@@ -1,12 +1,12 @@
-# Windows desktop beta: 0.2.0b5
+# Windows desktop beta: 0.2.0b6
 
 The beta is a usable, deliberately bounded desktop release, separate from the
 full roadmap. Canonical roadmap completion remains 68%. See the
-[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b5) for publication
+[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b6) for publication
 status, installation files and the actual qualification run.
 
 On supported Windows/Python, install with
-`python -m pip install --only-binary=:all: swirui==0.2.0b5`, then run
+`python -m pip install --only-binary=:all: swirui==0.2.0b6`, then run
 `python -m swirui doctor`, `python -m swirui demo` and `python -m swirui studio`.
 
 ## Supported scope
@@ -23,6 +23,11 @@ On supported Windows/Python, install with
   inspector, settings and console. Its CPU/GPU samples are generated demo data.
 - Live comparison of dark and light variants, theme-package export and an
   installed `python -m swirui preview-theme FILE` command with F5 reload.
+- On Windows, `ColorPicker` exchanges RGB and RGBA HEX codes with the clipboard.
+  Short inspectors lay out four channels in two columns. Gray colors retain the
+  chosen hue when saturation rises again.
+- Page through long theme and command lists with Page Up and Page Down. Tab
+  captions can use spare space from neighboring headers as a window narrows.
 - Searchable theme variants show their accent swatches and fit long keys to
   the preview. Multiline notes support paging and keyboard selection by page.
 - Multiline checkbox, radio and switch captions with optional automatic row

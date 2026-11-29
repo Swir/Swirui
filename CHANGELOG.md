@@ -4,6 +4,18 @@ All notable changes to SwirUI will be documented in this file.
 
 The project uses semantic versioning where practical during development. Breaking API changes may occur before 1.0.
 
+## 0.2.0b6 — 2026-11-29
+
+- Copy or paste a HEX color in a focused Windows color picker with Ctrl+C or
+  Ctrl+V. Eight digits include opacity. A short inspector can show hue,
+  saturation, value and alpha in two columns.
+- Choose a hue while a swatch is gray, then raise saturation to reveal it.
+  A black swatch remembers its hue and saturation when brightness increases.
+- Page Up and Page Down move through theme variants, commands and context
+  menu results by one visible page. Enter activates the highlighted result.
+- When a tab strip narrows, longer captions can use spare width from shorter
+  neighbors while their focus rings and click targets follow the headers.
+
 ## 0.2.0b5 — 2026-11-29
 
 - Preview each saved theme’s accent in the variant picker. Narrow panes and

@@ -1,8 +1,8 @@
 # Studio in SwirUI 0.2 beta
 
-Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b5`,
+Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b6`,
 then run `python -m swirui studio`. The standalone scripts under `examples/`
-are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b5/examples).
+are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b6/examples).
 In **Overview → Material library**, choose a
 material, then select **Launch preview**.
 
@@ -98,7 +98,7 @@ finishes before choosing one. The active variant is marked **Current**.
 
 ### Page through a theme library
 
-In the development checkout after beta 5, press Page Down or Page Up to move
+In beta 6, press Page Down or Page Up to move
 the highlight by the number of whole rows in the results area. Type a query
 to page through matching finishes. Enter applies the highlighted finish.
 To try it with the nine built-in themes, save a package:
@@ -120,8 +120,8 @@ Paging skips disabled commands and stops at either end of the list.
 
 ## Keep long tab captions readable
 
-Run `python examples/responsive_tabs.py` from the development checkout after
-beta 5. At a window width of 372 logical pixels, **Accent color adjustments**
+Run `python examples/responsive_tabs.py` from the beta 6 source checkout.
+At a window width of 372 logical pixels, **Accent color adjustments**
 uses spare space beside **Brand** and **Notes**. Its full caption stays
 visible at the original font size. Widen the window and the three headers
 return to equal widths once every caption fits.
@@ -135,7 +135,7 @@ your own app. If every tab needs more room, captions can still be clipped.
 
 ### Choose a hue while the swatch is gray
 
-In the development checkout after beta 5, open the palette notebook and click
+In beta 6, open the palette notebook and click
 the **Saturation** track. Press Home to make the swatch gray. Press Up to focus
 **Hue**, then Home and 24 presses of Page Up to reach 240°. The handle and
 the saturation gradient show blue while the swatch stays `#DADADA`.
@@ -154,8 +154,8 @@ chosen hue. Assigning black preserves both hue and saturation.
 
 ### Edit opacity in a short inspector
 
-Run `python examples/color_picker_demo.py` from the development checkout
-after beta 5. Resize the window to 420 × 252 logical pixels. The picker puts
+Run `python examples/color_picker_demo.py` from the beta 6 source checkout.
+Resize the window to 420 × 252 logical pixels. The picker puts
 **Hue** and **Saturation** on the first row, **Value** and **Alpha** on the
 second. Click halfway along **Alpha** to set opacity to 50%. The swatch shows
 the checkerboard through the ink, and the HEX readout becomes `#CA795D80`.
@@ -170,8 +170,8 @@ each. With `show_alpha=False`, the second row contains only **Value**.
 
 ### Copy and paste an exact accent color
 
-On Windows, run `python examples/color_picker_demo.py` from the development
-checkout after beta 5. Copy `#945CE0B3`, click the picker's HEX readout to give
+On Windows, run `python examples/color_picker_demo.py` from the beta 6 source
+checkout. Copy `#945CE0B3`, click the picker's HEX readout to give
 it focus, and press Ctrl+V. The swatch turns violet at 70% opacity. Adjust
 any channel and press Ctrl+C to copy the updated color into a theme or another app.
 
@@ -857,7 +857,7 @@ restores the text and caret or selection in one step.
 
 ### Page through a text area
 
-From the beta 5 source checkout, run `python examples/text_editing_gallery.py`.
+From the matching source checkout, run `python examples/text_editing_gallery.py`.
 In **Notes**, press Shift+Page Down to select the next screenful of text.
 Shift+Page Up contracts the selection back to its anchor. Without Shift, either
 key moves the caret by the number of full rows that fit the field. The caret
