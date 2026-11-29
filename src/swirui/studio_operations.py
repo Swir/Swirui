@@ -26,7 +26,7 @@ from . import (
 )
 from .core import Event
 from .rendering import CornerRadius, Rect, SceneNode, SceneNodeKind
-from .theme import FUTURE_DARK, ColorRole
+from .theme import FUTURE_DARK, ColorRole, Theme
 
 
 class StudioHero(Panel):
@@ -321,6 +321,7 @@ class StudioSettings(Panel):
         self.accent_status = Label("Choose a color or enter your own hex.", bounds=empty,
                                    font_size=13)
         self.apply_accent_button.on("click", self._submit_accent)
+        self.accent_input.on("changed", self._preview_accent)
         self.accent_input.on("submitted", self._submit_accent)
         self.reset_accent_button.on("click", self._reset_accent)
         self.swatches = tuple(
@@ -413,6 +414,29 @@ class StudioSettings(Panel):
         self.status._set_layout_bounds(Rect(x, y + 332, width, 26))
         self.scroll.set_content_size(width=viewport.width, height=y + 382)
 
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if (previous and current and self.accent is None
+                and self.accent_input.value == previous.palette.accent):
+            self.accent_input.value = current.palette.accent
+        self._preview_accent()
+
+    def _preview_accent(self, _event: Event | None = None) -> None:
+        theme = self.effective_theme or FUTURE_DARK
+        try:
+            draft = theme.with_accent(self.accent_input.value)
+        except ValueError:
+            self.apply_accent_button.theme = None
+            self.apply_accent_button.enabled = False
+            self.accent_status.text = "Enter an opaque RGB hex color to preview it."
+            return
+        color = draft.palette.accent
+        self.apply_accent_button.enabled = True
+        self.apply_accent_button.theme = draft if color != theme.palette.accent else None
+        self.accent_status.text = (f"Previewing {color}. Press Enter to apply."
+                                   if self.apply_accent_button.theme
+                                   else f"{color} is active. Type a hex color to preview it.")
+
     def set_accent(self, value: str | None) -> bool:
         """Validate before emitting a change; bad input leaves the active theme intact."""
         try:
@@ -424,9 +448,9 @@ class StudioSettings(Panel):
         self.accent = normalized
         if normalized is not None:
             self.accent_input.value = normalized
+        self.emit("accent_changed", value=normalized)
         self.accent_status.text = ("Default appearance restored." if normalized is None
                                    else f"{normalized} applied throughout Studio.")
-        self.emit("accent_changed", value=normalized)
         return True
 
     def _accent_handler(self, color: str) -> Callable[[Event], None]:

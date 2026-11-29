@@ -47,6 +47,7 @@ def main() -> None:
     parser.add_argument("--pane", choices=("dashboard", "preview", "settings", "comparison"),
                         default="dashboard")
     parser.add_argument("--accent", help="Opaque hex accent, e.g. #7FE0BF")
+    parser.add_argument("--draft-accent", help="Show an unsubmitted color in the Settings field")
     parser.add_argument("--corner-radius", type=int, help="Authored control radius (0–24)")
     parser.add_argument("--layer-tilt", type=int, nargs=2, metavar=("X", "Y"),
                         help="Inspector angles in degrees (−35 to 35)")
@@ -65,6 +66,8 @@ def main() -> None:
         parser.error("Studio requires at least 1024 × 720 logical pixels")
     if args.focus_motion and args.pane != "preview":
         parser.error("--focus-motion requires --pane preview")
+    if args.draft_accent is not None and args.pane != "settings":
+        parser.error("--draft-accent requires --pane settings")
     if args.layer_tilt and any(abs(angle) > 35 for angle in args.layer_tilt):
         parser.error("--layer-tilt angles must be between -35 and 35 degrees")
     if args.comparison_size and (args.pane != "comparison" or args.comparison_size[0] < 320
@@ -113,6 +116,8 @@ def main() -> None:
         for interaction in interactions:
             interaction.dispose()
         target = window
+        if args.draft_accent is not None:
+            studio.settings.accent_input.value = args.draft_accent
         if args.focus_motion:
             window.focus_component(studio.preview.motion)
         if args.pane == "comparison":

@@ -206,8 +206,10 @@ def test_studio_suite_dashboard_settings_notifications_keep_one_native_context(
         app.render_pending(app._frame_schedulers[window].stats.last_frame_time + 1)
         assert studio.settings.scroll.scroll_y > 0
         window.focus_component(studio.settings.accent_input)
-        studio.settings.accent_input.value = "#FF7ADE"
-        studio.settings.accent_input.emit("submitted")
+        studio.settings.accent_input.select_all()
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.TEXT_INPUT, window.native_handle, text="#FF7ADE",
+        ))
         button = studio.settings.apply_accent_button
         # Put the pointer in the window margin before sampling the resting swatch.
         window._apply_platform_event(PlatformEvent(
@@ -215,13 +217,19 @@ def test_studio_suite_dashboard_settings_notifications_keep_one_native_context(
         ))
         app.render_pending(app._frame_schedulers[window].stats.last_frame_time + 1)
         assert not button.hovered and not button.focused
-        assert studio.theme.palette.accent == studio.preview.theme.palette.accent == "#FF7ADE"
+        current = studio.theme.palette.accent
+        assert current == studio.preview.theme.palette.accent and current != "#FF7ADE"
         width, height, rgba = context.read_scene_rgba()
         scroll = studio.settings.scroll
         x = scroll.bounds.x + button.bounds.x + button.bounds.width / 2
         y = scroll.bounds.y + button.bounds.bottom - scroll.scroll_y - 6
         offset = (round(y * window.scale) * width + round(x * window.scale)) * 4
         assert tuple(rgba[offset:offset + 3]) == pytest.approx((255, 122, 222), abs=1)
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x0D,
+        ))
+        assert studio.theme.palette.accent == studio.preview.theme.palette.accent == "#FF7ADE"
+        assert button.theme is None and window.focused_component is studio.settings.accent_input
         window._apply_platform_event(PlatformEvent(
             PlatformEventKind.POINTER_MOVE, window.native_handle,
             x=x * window.scale, y=y * window.scale,

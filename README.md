@@ -148,6 +148,10 @@ own hex color. Accent, button states, focus and selection update together while
 editing state and material choices stay intact. Compact settings scroll and
 reveal keyboard-focused controls automatically.
 
+In the development checkout after beta 6, type an opaque hex color to preview
+its fill and lettering on **Apply**. Press Enter to use it throughout Studio.
+[Preview a signature color](docs/development-0.2.md#preview-a-signature-color-before-applying-it).
+
 ![Studio live accent authoring, without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b6/docs/screenshots/studio-appearance.png)
 
 Use the same authoring API in your own applications:
