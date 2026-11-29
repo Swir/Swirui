@@ -550,7 +550,10 @@ re-running its provider or changing its query, selected suggestion or input sele
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
-convert to the renderer's linear RGB, preserving alpha. Checkerboards show transparency,
+convert to the renderer's linear RGB, preserving alpha. In the development checkout
+you can choose a hue while the swatch is gray, then raise saturation to apply it.
+[Try the neutral color controls](docs/development-0.2.md#choose-a-hue-while-the-swatch-is-gray).
+Checkerboards show transparency,
 and dragging a channel continues outside the control until release or loss of capture.
 
 `python examples/workbench_gallery.py` combines a docked code editor, notes, inspector

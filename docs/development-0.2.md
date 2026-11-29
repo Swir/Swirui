@@ -133,6 +133,25 @@ left edge. Drag the hue control to change the notebook’s accent. Your note
 is still there when you switch back. The same sizing applies to `Tabs` in
 your own app. If every tab needs more room, captions can still be clipped.
 
+### Choose a hue while the swatch is gray
+
+In the development checkout after beta 5, open the palette notebook and click
+the **Saturation** track. Press Home to make the swatch gray. Press Up to focus
+**Hue**, then Home and 24 presses of Page Up to reach 240°. The handle and
+the saturation gradient show blue while the swatch stays `#DADADA`.
+
+![A gray swatch with Hue at 240 degrees and a gray-to-blue Saturation track](screenshots/neutral-hue.png)
+
+Press Down to return to **Saturation** and Page Up six times. At 60% the
+accent becomes `#5757DA`, including the active tab underline. A black swatch
+also remembers its saturation when you raise **Value** again.
+
+![The same hue at 60 percent saturation, with the blue swatch and matching tab underline](screenshots/restored-saturation.png)
+
+In an application, `color_changed` fires when the output RGBA color changes.
+Assigning gray through `picker.value` or `picker.set_hex()` preserves the
+chosen hue. Assigning black preserves both hue and saturation.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and
