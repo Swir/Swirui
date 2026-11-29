@@ -25,6 +25,7 @@ _VK_DOWN = 0x28
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
 _VK_DELETE = 0x2E
+_PAGE_KEYS = {"win32": (0x21, 0x22), "x11": (0xFF55, 0xFF56), "cocoa": (0x74, 0x79)}
 
 _BACKGROUND = Color.from_hex("#06101A")
 _ROW_BACKGROUND = Color.from_hex("#081723")
@@ -328,7 +329,7 @@ class ContextMenu(Widget):
             self._activate_index(self._active_index)
             event.prevent_default()
             return
-        target = _navigation_target(self._items, self._active_index, key_code)
+        target = _navigation_target(self, self._items, self._active_index, key_code)
         if target is None:
             return
         self._active_index = target
@@ -737,7 +738,7 @@ class CommandPalette(Input):
                 self._activate_index(self._active_index)
             event.prevent_default()
             return
-        target = _navigation_target(self._filtered, self._active_index, code)
+        target = _navigation_target(self, self._filtered, self._active_index, code)
         if target is not None:
             self._active_index = target
             self._sync_accessibility()
@@ -895,6 +896,7 @@ def _next_enabled(
 
 
 def _navigation_target(
+    surface: ContextMenu | CommandPalette,
     items: Sequence[CommandItem],
     current: int | None,
     key_code: int | None,
@@ -903,9 +905,27 @@ def _navigation_target(
         return _first_enabled(items)
     if key_code == _VK_END:
         return _last_enabled(items)
-    if key_code not in {_VK_UP, _VK_DOWN}:
+    if key_code in {_VK_UP, _VK_DOWN}:
+        return _next_enabled(items, current, -1 if key_code == _VK_UP else 1)
+    window = surface.mounted_window
+    backend = window._platform_backend if window else None
+    up, down = _PAGE_KEYS.get(backend.name if backend else "win32", _PAGE_KEYS["win32"])
+    if key_code not in (up, down) or current is None:
         return None
-    return _next_enabled(items, current, -1 if key_code == _VK_UP else 1)
+    step = 1 if key_code == down else -1
+    viewport = surface._viewport()
+    page = max(1, int(viewport.bounds.height // viewport.row_height))
+    start = min(len(items) - 1, max(0, current + step * page))
+    end = len(items) if step == 1 else -1
+    target = next((i for i in range(start, end, step) if not items[i].disabled), None)
+    if target is None:
+        target = _last_enabled(items) if step == 1 else _first_enabled(items)
+    if target is not None:
+        row = viewport.row_bounds(current)
+        if viewport.bounds.y <= row.y and row.bottom <= viewport.bounds.bottom:
+            # Keep a visible selection in the same screen position as the page turns.
+            viewport.scroll_by((target - current) * viewport.row_height)
+    return target
 
 
 def _normalize_index(index: int, count: int, label: str) -> int:

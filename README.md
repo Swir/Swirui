@@ -497,6 +497,9 @@ Context menus and palettes support fractional wheel/trackpad motion, scrollbar
 track clicks and captured thumb dragging. `scroll_by(delta)` and `scroll_offset`
 use logical pixels. Scrolling preserves the active command; keyboard navigation
 reveals it again. Unconsumed wheel motion can bubble to enclosing scroll surfaces.
+In the development checkout, Page Down and Page Up move the highlight by a
+page of results. Enter invokes the highlighted command. [Try paging through
+a library of themes](docs/development-0.2.md#page-through-a-theme-library).
 The palette reuses the `Input` editing model: Left/Right, Shift selection,
 Backspace/Delete, Ctrl+A/C/X/V, `caret_index`, `selected_text` and `select()` work
 on the query. Home/End retain result navigation; Ctrl+Home/End moves to query
