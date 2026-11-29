@@ -225,6 +225,9 @@ class StudioSuite(Studio):
 
     def _accent_changed(self, _event: Event) -> None:
         self._apply_accent()
+        if self.settings.accent is None:
+            assert self.theme is not None
+            self.settings.accent_input.value = self.theme.palette.accent
 
     def _apply_accent(self) -> None:
         base = FUTURE_LIGHT if self.light else NEON_BLUE
@@ -234,8 +237,6 @@ class StudioSuite(Studio):
         self.theme = replace(base, reduced_motion=self.settings.reduced_motion.checked)
         self.preview.accent = accent
         self.preview.apply_theme()
-        if accent is None:
-            self.settings.accent_input.value = base.palette.accent
 
     def execute_command(self, key: str) -> None:
         if key in {"dashboard", "settings"}:

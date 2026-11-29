@@ -58,6 +58,23 @@ Set `save.text_align` to `"left"`, `"center"` or `"right"` to position the
 caption inside the button's padding. The default `"auto"` on regular buttons
 uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
+## Preview a signature color before applying it
+
+In the development checkout after beta 6, open **Settings → Signature color**
+and type `#592B9E`. The **Apply** button turns violet and its caption turns
+white. Hover the button to inspect the hover color. The active Settings tab
+and the rest of Studio still show your current accent.
+
+![A violet Apply button with white text beside the HEX field, while the active Settings tab keeps its cyan accent](screenshots/studio-accent-draft.png)
+
+Press Enter in the field or click **Apply** to commit. You can also switch
+between light and dark appearances while editing. Incomplete values and
+translucent colors disable **Apply** until the field contains an opaque color.
+**Reset** restores the current appearance's default accent.
+
+To reproduce this Windows/wgpu capture, run
+`python tools/capture_studio.py --pane settings --width 1152 --height 780 --draft-accent "#592B9E" --output studio-accent-draft.png`.
+
 ## Compare variants with long names
 
 In beta 5, the saved-theme preview fits each

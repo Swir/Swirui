@@ -205,6 +205,40 @@ def test_studio_accent_survives_theme_material_and_motion_changes():
     assert studio.settings.accent_input.value == FUTURE_LIGHT.palette.accent
 
 
+def test_accent_draft_previews_on_apply_and_survives_an_appearance_change():
+    studio = StudioSuite()
+    settings = studio.settings
+    field, apply = settings.accent_input, settings.apply_accent_button
+    current = studio.theme
+    changes = []
+    settings.on("accent_changed", lambda event: changes.append(event.data["value"]))
+    field.value = "#153060"
+    field.select(1, 3)
+    assert apply.effective_theme.palette.accent == "#153060"
+    assert apply.effective_theme.palette.on_accent == "#FFFFFF"
+    assert settings.reset_accent_button.effective_theme == current
+    assert studio.theme == current and studio.preview.accent is None and changes == []
+    studio.toggle_theme()
+    assert field.selected_text == "15" and field.value == "#153060"
+    assert apply.effective_theme.palette.canvas == FUTURE_LIGHT.palette.canvas
+    assert apply.effective_theme.palette.accent == "#153060" and changes == []
+    field.value = "#15306080"
+    assert not apply.enabled and apply.theme is None
+    field.emit("submitted")
+    assert studio.theme.palette.accent == FUTURE_LIGHT.palette.accent and changes == []
+    field.value = "ff944dff"
+    assert apply.enabled and apply.effective_theme.palette.on_accent == "#000000"
+    field.emit("submitted")
+    assert studio.preview.accent == field.value == "#FF944D" and apply.theme is None
+    assert changes == ["#FF944D"]
+    field.value = "#15"
+    studio.toggle_theme()
+    assert field.value == "#15" and not apply.enabled
+    settings.reset_accent_button.emit("click")
+    assert apply.enabled and apply.theme is None
+    assert field.value == studio.theme.palette.accent and changes == ["#FF944D", None]
+
+
 def test_compact_settings_reveal_keyboard_focus_without_recreating_controls():
     window = Window(width=1024, height=720)
     studio = StudioSuite()
