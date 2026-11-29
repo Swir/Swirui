@@ -1,14 +1,69 @@
 from __future__ import annotations
 
+from itertools import pairwise
+
 import pytest
 
-from swirui import Panel, TabItem, Tabs
+from swirui import Panel, TabItem, Tabs, Window, mount
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
+from swirui.widgets.measurement import measure_line_width
 
 
 def _panel(name: str) -> Panel:
     return Panel(bounds=Rect(0.0, 0.0, 20.0, 20.0), accessible_name=name)
+
+
+def test_tab_headers_share_spare_width_with_long_labels_and_follow_pointer_hits():
+    name = "Accent color adjustments"
+    items = (TabItem("id", "ID", _panel("ID")), TabItem("color", name, _panel("Color")),
+             TabItem("notes", "Notes", _panel("Notes"), disabled=True))
+    tabs = Tabs(items, bounds=Rect(16, 48, 330, 200), key="tabs")
+    window = Window(width=400, height=300)
+    runtime = mount(window, tabs)
+    try:
+        def headers():
+            return [n.bounds for n in tabs.build_scene_node().children if ":tab:" in n.key]
+
+        first, middle, last = headers()
+        assert middle.width >= measure_line_width(name, 14, "Segoe UI", 1, None) + 20
+        assert first.width >= 44 and last.width >= 44
+        assert first.right == middle.x and middle.right == last.x and last.right == 346
+        assert middle.x < tabs.bounds.x + tabs.bounds.width / 3
+
+        def click(x):
+            window._apply_platform_event(PlatformEvent(
+                PlatformEventKind.POINTER_DOWN, NativeWindowHandle(1), x=x, y=54,
+                button=PointerButton.LEFT))
+
+        click(middle.x)
+        assert tabs.selected_key == "color" and items[1].content.visible
+        click(last.x)
+        assert tabs.selected_key == "color"
+        click(first.x + 1)
+        assert tabs.selected_key == "id"
+        tabs.bounds = Rect(16, 48, 720, 200)
+        assert [b.width for b in headers()] == [240, 240, 240]
+        tabs.bounds = Rect(16, 48, 90, 200)
+        assert [b.width for b in headers()] == [30, 30, 30]
+        tabs.bounds = Rect(16, 48, 330, 200)
+        tabs.set_tabs((items[0], TabItem("color", "Ink", items[1].content), items[2]))
+        assert [b.width for b in headers()] == [110, 110, 110]
+    finally:
+        runtime.unmount()
+
+
+def test_two_overflowing_headers_share_space_without_squeezing_short_targets():
+    labels = ("ID", "Printer color management", "Export compression settings", "OK")
+    tabs = Tabs(tuple(TabItem(i, label, _panel(label)) for i, label in enumerate(labels)),
+                bounds=Rect(0, 0, 320, 160), key="tabs")
+    bounds = [n.bounds for n in tabs.build_scene_node().children if ":tab:" in n.key]
+    assert bounds[0].width == pytest.approx(44)
+    assert bounds[3].width == pytest.approx(44)
+    assert bounds[2].width > bounds[1].width > 80
+    assert bounds[-1].right == 320
+    assert all(left.right == pytest.approx(right.x) for left, right in pairwise(bounds))
 
 
 def test_tabs_selects_one_page_and_arranges_active_content() -> None:

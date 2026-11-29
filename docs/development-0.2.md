@@ -118,6 +118,21 @@ highlight moves from `future_dark` to `oled`. Page Up takes you back.
 Applications using `CommandPalette` or `ContextMenu` get the same keys.
 Paging skips disabled commands and stops at either end of the list.
 
+## Keep long tab captions readable
+
+Run `python examples/responsive_tabs.py` from the development checkout after
+beta 5. At a window width of 372 logical pixels, **Accent color adjustments**
+uses spare space beside **Brand** and **Notes**. Its full caption stays
+visible at the original font size. Widen the window and the three headers
+return to equal widths once every caption fits.
+
+![A narrow native Palette notebook window shows the complete Accent color adjustments tab above its mint color picker](screenshots/responsive-tab-captions.png)
+
+Open **Notes**, type a draft and return to the color editor by clicking its
+left edge. Drag the hue control to change the notebook’s accent. Your note
+is still there when you switch back. The same sizing applies to `Tabs` in
+your own app. If every tab needs more room, captions can still be clipped.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and

@@ -483,6 +483,9 @@ widgets are not all theme-aware yet. `NavigationRail`/`Sidebar`, `Tabs`,
 fonts and radius tokens, with bounded keyboard-focus outlines. Theme changes
 preserve active pages, hidden-page content, expansion, multi-selection, filters,
 sorting, scrolling and cell-edit buffers. Explicit style overrides retain priority.
+In the development checkout, short tab captions share spare width with longer
+ones as a window narrows. The focus outline and click area follow each visible
+header. [Try the resizable palette notebook](docs/development-0.2.md#keep-long-tab-captions-readable).
 Tab headers handle arrows/Home/End only while the header owns keyboard focus;
 page controls and nested tabs keep their own navigation keys.
 `Toolbar`, `MenuBar`, `Ribbon`, `ContextMenu` and `CommandPalette` also inherit

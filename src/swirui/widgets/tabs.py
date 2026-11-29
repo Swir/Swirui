@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from swirui.core import (
     AccessibilityNode,
@@ -19,6 +20,10 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .measurement import measure_line_width
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _VK_HOME = 0x24
 _VK_END = 0x23
@@ -31,6 +36,7 @@ _DEFAULT_ACTIVE_TAB_BACKGROUND = Color.from_hex("#0B3550")
 _DEFAULT_FOREGROUND = Color.from_hex("#DDF5FF")
 _DEFAULT_MUTED = Color.from_hex("#8DA8B8")
 _DEFAULT_ACCENT = Color.from_hex("#23C9FF")
+_LABEL_INSET = 10.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +63,7 @@ class Tabs(Widget):
     Only the selected page participates in rendering, hit testing and accessibility.
     Widget page content is arranged into the content region below the tab strip while
     preserving its authored preferred size for later reuse outside the container.
+    Headers stay equal when captions fit and share spare width on narrower strips.
     """
 
     def __init__(
@@ -98,6 +105,8 @@ class Tabs(Widget):
         self._muted_foreground = muted_foreground or _DEFAULT_MUTED
         self._accent = accent or _DEFAULT_ACCENT
         self._selected_index = self._initial_selection(selected_key)
+        self._measurement_key: tuple[object, ...] | None = None
+        self._caption_widths: tuple[float, ...] = ()
 
         super().__init__(
             bounds=bounds,
@@ -182,6 +191,7 @@ class Tabs(Widget):
         for child in tuple(self.children):
             super().remove(child)
         self._tabs = normalized
+        self._measurement_key = None
         self._selected_index = self._index_for_key(selected_key)
         if self._selected_index is None or self._tabs[self._selected_index].disabled:
             self._selected_index = self._first_enabled_index()
@@ -223,6 +233,40 @@ class Tabs(Widget):
         if selected is not None and isinstance(selected.content, Widget):
             selected.content._set_layout_bounds(self.content_bounds)
 
+    def on_unmount(self, window: Window) -> None:
+        self._measurement_key = None
+        super().on_unmount(window)
+
+    def _header_rects(self) -> list[Rect]:
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        key = (self._font_size, self._font_family, scale, shaper)
+        if key != self._measurement_key:
+            self._caption_widths = tuple(
+                math.ceil(measure_line_width(tab.label, self._font_size, self._font_family,
+                                             scale, shaper)) + 2 * _LABEL_INSET + 1
+                for tab in self._tabs
+            )
+            self._measurement_key = key
+
+        equal = self.bounds.width / len(self._tabs)
+        # Short tabs can lend space down to their caption or a 44-DIP hit target.
+        deltas = [max(44.0, width) - equal for width in self._caption_widths]
+        spare = sum(-delta for delta in deltas if delta < 0)
+        needed = sum(delta for delta in deltas if delta > 0)
+        transfer = min(spare, needed)
+        give = transfer / spare if spare else 0.0
+        take = transfer / needed if needed else 0.0
+        rects = []
+        left = self.bounds.x
+        for index, delta in enumerate(deltas):
+            width = equal + delta * (give if delta < 0 else take)
+            right = self.bounds.right if index == len(deltas) - 1 else left + width
+            rects.append(Rect(left, self.bounds.y, max(0.0, right - left), self.header_height))
+            left = right
+        return rects
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -240,11 +284,8 @@ class Tabs(Widget):
         if not self._tabs or self.bounds.width <= 0.0 or self.header_height <= 0.0:
             return root
 
-        tab_width = self.bounds.width / len(self._tabs)
-        for index, tab in enumerate(self._tabs):
-            x = self.bounds.x + tab_width * index
-            width = self.bounds.right - x if index == len(self._tabs) - 1 else tab_width
-            tab_bounds = Rect(x, self.bounds.y, max(0.0, width), self.header_height)
+        for index, tab_bounds in enumerate(self._header_rects()):
+            tab = self._tabs[index]
             active = index == self._selected_index
             if active:
                 self._add_theme_focus_frame(root, bounds=tab_bounds)
@@ -262,9 +303,9 @@ class Tabs(Widget):
                     key=f"{self.key}:tab:{index}:label",
                     kind=SceneNodeKind.TEXT,
                     bounds=Rect(
-                        tab_bounds.x + 10.0,
+                        tab_bounds.x + _LABEL_INSET,
                         tab_bounds.y + max(0.0, (tab_bounds.height - text_height) * 0.5),
-                        max(0.0, tab_bounds.width - 20.0),
+                        max(0.0, tab_bounds.width - 2 * _LABEL_INSET),
                         text_height,
                     ),
                     fill=(
@@ -367,11 +408,11 @@ class Tabs(Widget):
             or not self._tabs
         ):
             return
-        relative_x = platform_event.x - self.bounds.x
-        tab_width = self.bounds.width / len(self._tabs)
-        index = min(len(self._tabs) - 1, max(0, int(relative_x // tab_width)))
-        self.select_index(index)
-        event.prevent_default()
+        for index, bounds in enumerate(self._header_rects()):
+            if platform_event.x < bounds.right:
+                self.select_index(index)
+                event.prevent_default()
+                return
 
     def _on_key_down(self, event: Event) -> None:
         # Header navigation belongs to the tab container itself. Page controls
