@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 from swirui.rendering.geometry import Size
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from swirui.rendering.text_layout import TextShaper
 
 
@@ -27,6 +29,29 @@ def measure_line_width(text: str, size: float, family: str, scale: float,
             # The native measurer limits line length, font family length and physical font size.
             pass
     return measure_text_block(text, font_size=size, wrap=False).width
+
+
+def shorten_middle(text: str, budget: float, measure: Callable[[str], float], *,
+                   endings: tuple[str, ...] = (), suffix: str = "") -> str:
+    """Fit an overflowing label, preserving its ending and any control suffix."""
+    marker = suffix.strip() or "…"
+    result = marker if measure(marker) <= budget else ""
+    keep_ending = 0
+    for ending in endings:
+        if ending and ending != text and measure("…" + ending + suffix) <= budget:
+            keep_ending = len(ending)
+            break
+    low, high = 0, len(text) - 1
+    while low <= high:
+        keep = (low + high) // 2
+        tail = min(keep, max(keep // 2, keep_ending))
+        candidate = text[:keep - tail] + "…" + text[len(text) - tail:] + suffix
+        if measure(candidate) <= budget:
+            result = candidate
+            low = keep + 1
+        else:
+            high = keep - 1
+    return result
 
 
 def measure_text_block(

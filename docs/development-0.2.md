@@ -1,8 +1,8 @@
 # Studio in SwirUI 0.2 beta
 
-Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b6`,
+Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b7`,
 then run `python -m swirui studio`. The standalone scripts under `examples/`
-are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b6/examples).
+are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b7/examples).
 In **Overview → Material library**, choose a
 material, then select **Launch preview**.
 
@@ -60,7 +60,7 @@ uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
 ## Theme the file and folder pickers
 
-From the development checkout after beta 6, run `python examples/file_picker_demo.py`.
+From the beta 7 source checkout, run `python examples/file_picker_demo.py`.
 Select a file and a folder, then click **Light theme**. The header, selected
 row and confirmation button take their colors from the new palette. Tab back
 to either list to see the keyboard focus outline. Your selection and scroll
@@ -85,9 +85,19 @@ root.add(files, folders)
 root.theme = FUTURE_LIGHT.with_accent("#126D58")
 ```
 
+### Read long paths in a narrow picker
+
+Narrow either pane of the file picker demo. Long names shorten in the middle
+so the current directory, distinctive endings and file extensions stay visible
+when they fit. Widen the pane to see the full names again. Pressing Enter on
+a file returns the original `Path`. The accessibility tree also keeps the
+full names.
+
+![The two dark pickers show Approved palettes and distinguish Midnight.py from Sunrise.py in a 700-pixel window](screenshots/compact-picker-paths.png)
+
 ## Preview a signature color before applying it
 
-In the development checkout after beta 6, open **Settings → Signature color**
+In beta 7, open **Settings → Signature color**
 and type `#592B9E`. The **Apply** button turns violet and its caption turns
 white. Hover the button to inspect the hover color. The active Settings tab
 and the rest of Studio still show your current accent.
@@ -179,7 +189,7 @@ your own app. If every tab needs more room, captions can still be clipped.
 
 ### Switch tabs while editing
 
-From the development checkout after beta 6, run `python examples/responsive_tabs.py`.
+From the beta 7 source checkout, run `python examples/responsive_tabs.py`.
 Open **Notes**, type a draft and select a word. Press **Ctrl+Page Up** to see
 the accent color, then **Ctrl+Page Down** to return. Focus lands on the active
 tab header. Press **Tab** to return to the note with its selection and caret

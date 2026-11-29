@@ -29,7 +29,7 @@ from .core.state import schedule_reactive_update
 from .platforms import PlatformEvent
 from .rendering import CornerRadius, Rect, SceneNode, SceneNodeKind, WgpuRenderer
 from .widgets import mount
-from .widgets.measurement import measure_line_width
+from .widgets.measurement import measure_line_width, shorten_middle
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -49,25 +49,10 @@ _F5 = {"win32": 0x74, "x11": 0xFFC2, "cocoa": 0x60}
 def _short_variant_name(name: str, suffix: str, budget: float,
                         measure: Callable[[str], float]) -> str:
     """Fit an overflowing variant key while keeping a distinguishing ending."""
-    marker = suffix.strip() or "…"
-    text = marker if measure(marker) <= budget else ""
     ending = name[max(name.rfind("-"), name.rfind("_")) + 1:]
-    keep_ending = 0
-    if ending != name and measure(name[:1] + "…" + ending + suffix) <= budget:
-        keep_ending = len(ending)
-    low, high = 0, len(name) - 1
-    while low <= high:
-        keep = (low + high) // 2
-        tail_length = min(keep, max(keep // 2, keep_ending))
-        head = name[:keep - tail_length]
-        tail = name[len(name) - tail_length:]
-        candidate = head + "…" + tail + suffix
-        if measure(candidate) <= budget:
-            text = candidate
-            low = keep + 1
-        else:
-            high = keep - 1
-    return text
+    # Variant buttons keep a leading character when giving priority to the last word.
+    keep = ending != name and measure(name[:1] + "…" + ending + suffix) <= budget
+    return shorten_middle(name, budget, measure, endings=(ending,) if keep else (), suffix=suffix)
 
 
 class _AppearancePane(Panel):

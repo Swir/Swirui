@@ -7,7 +7,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
@@ -16,6 +16,10 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .measurement import measure_line_width, shorten_middle
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _VK_BACK, _VK_RETURN, _VK_SPACE = 0x08, 0x0D, 0x20
 _VK_PRIOR, _VK_NEXT, _VK_END, _VK_HOME = 0x21, 0x22, 0x23, 0x24
@@ -65,6 +69,7 @@ class FilePickerEntry:
 
 
 class _PathPicker(Widget):
+    _FONT_SIZE = 12.0
     _HEADER = 44.0
     _FOOTER = 46.0
     _PAD = 8.0
@@ -121,6 +126,9 @@ class _PathPicker(Widget):
             raise ValueError("font_family must not be empty.")
         self._directory = self._directory_path(directory)
         self._entries: tuple[FilePickerEntry, ...] = ()
+        self._label_key: tuple[object, ...] | None = None
+        self._path_label = ""
+        self._row_labels: tuple[str, ...] = ()
         self._selected: int | None = None
         self._scroll = 0
         self._error: str | None = None
@@ -251,6 +259,7 @@ class _PathPicker(Widget):
         else:
             self._error = None
         self._entries = entries
+        self._label_key = None
         self._selected = self._find(previous)
         if self._selected is None:
             self._selected = 0 if entries else None
@@ -338,11 +347,48 @@ class _PathPicker(Widget):
         count = self._capacity(include_partial=True)
         return range(self._scroll, min(len(self._entries), self._scroll + count))
 
+    def on_unmount(self, window: Window) -> None:
+        self._label_key = None
+        super().on_unmount(window)
+
+    def _fit_visible_labels(self, indices: range, path_width: float, row_width: float) -> None:
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        key = (indices, path_width, row_width, self._font, scale, shaper)
+        if key == self._label_key:
+            return
+
+        def measure(text: str) -> float:
+            return measure_line_width(text, self._FONT_SIZE, self._font, scale, shaper)
+
+        def fit(text: str, width: float, *endings: str) -> str:
+            budget = width - 1  # Allow for glyph rounding at the clip edge.
+            if measure(text) <= budget:
+                return text
+            return shorten_middle(text, budget, measure, endings=endings)
+
+        self._path_label = fit(str(self._directory), path_width, self._directory.name)
+        labels = []
+        for entry in self._entries[indices.start:indices.stop]:
+            name = entry.name
+            tail = name[max(name.rfind(" "), name.rfind("-"), name.rfind("_")) + 1:]
+            extension = "" if entry.is_directory else entry.path.suffix
+            labels.append(fit(name, row_width, tail, extension))
+        self._row_labels = tuple(labels)
+        self._label_key = key
+
     def build_scene_node(self) -> SceneNode:
         root = self._rect(self.key, self.bounds, self._background, True, self._radius)
         foreground = self._foreground if self.enabled else self._disabled_text
         header = Rect(self.bounds.x, self.bounds.y, self.bounds.width, self._HEADER)
         body = self.body_bounds()
+        show_icons = self._row_height >= 19 and body.width >= 80
+        name_inset = 36.0 if show_icons else 12.0
+        name_width = max(0.0, body.width - name_inset - 12.0)
+        path_bounds = Rect(header.x + 12, header.y + 12, max(0.0, header.width - 24), 20)
+        indices = self.visible_range()
+        self._fit_visible_labels(indices, path_bounds.width, name_width)
         rows = self._rect(f"{self.key}:body", body, self._background)
         rows.clip_to_bounds = True
         footer = Rect(
@@ -355,27 +401,20 @@ class _PathPicker(Widget):
             self._rect(f"{self.key}:header", header, self._bar),
             rows,
             self._rect(f"{self.key}:footer", footer, self._bar),
-            self._text(
-                f"{self.key}:path",
-                Rect(header.x + 12.0, header.y + 12.0, max(0.0, header.width - 24.0), 20.0),
-                str(self._directory),
-                foreground,
-            ),
+            self._text(f"{self.key}:path", path_bounds, self._path_label, foreground),
         )
-        for index in self.visible_range():
+        for index, label in zip(indices, self._row_labels, strict=True):
             entry = self._entries[index]
             row = self.row_bounds(index)
-            inset = 12.0
-            if row.height >= 19 and row.width >= 80:
+            if show_icons:
                 ink = self._folder_ink if entry.is_directory else self._file_ink
                 rows.add(SceneNode(
                     key=f"{self.key}:row:{index}:icon", kind=SceneNodeKind.PATH,
-                    bounds=Rect(row.x + inset, row.y + (row.height - 16) / 2, 16, 16),
+                    bounds=Rect(row.x + 12, row.y + (row.height - 16) / 2, 16, 16),
                     path=_FOLDER_ICON if entry.is_directory else _FILE_ICON,
                     fill=ink, opacity=1.0 if self.enabled else 0.45,
                     z_index=1, hit_testable=False,
                 ))
-                inset += 24
             rows.add(
                 self._rect(
                     f"{self.key}:row:{index}",
@@ -385,8 +424,8 @@ class _PathPicker(Widget):
                 ),
                 self._text(
                     f"{self.key}:row:{index}:name",
-                    Rect(row.x + inset, row.y + 6.0, max(0.0, row.width - inset - 12.0), 19.0),
-                    entry.name,
+                    Rect(row.x + name_inset, row.y + 6.0, name_width, 19.0),
+                    label,
                     foreground,
                 ),
             )
@@ -601,7 +640,7 @@ class _PathPicker(Widget):
             bounds=bounds,
             fill=color,
             text=text,
-            font_size=12.0,
+            font_size=self._FONT_SIZE,
             font_family=self._font,
             z_index=2,
             hit_testable=False,
