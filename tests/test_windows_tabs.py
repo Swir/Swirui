@@ -139,5 +139,32 @@ def test_tabs_native_pointer_keyboard_and_pages_keep_persistent_wgpu_context() -
         assert tab_nodes[2].selected is False
         assert any(child.name == "Overview page" for child in snapshot.children)
         assert runtime.generation > 1
+
+        long_name = "Accent color adjustments"
+        tabs.set_tabs((TabItem("overview", "ID", overview),
+                       TabItem("disabled", "Log", disabled, disabled=True),
+                       TabItem("settings", long_name, settings)))
+        tabs.bounds = Rect(24, 24, 330, 260)
+        renderer.render(window, tabs)
+        header = next(n.bounds for n in window.scene.walk() if n.key == "native-tabs:tab:2")
+        assert header.x + 2 < tabs.bounds.x + 2 * tabs.bounds.width / 3
+        _send_click(user32, hwnd, round((header.x + 2) * window.scale), round(46 * window.scale))
+        app.process_events()
+        assert tabs.selected_key == "settings" and settings.visible
+        renderer.render(window, tabs)
+        label = next(n for n in window.scene.walk() if n.key == "native-tabs:tab:2:label")
+        layout = window._text_shaper.shape_line(long_name, label.font_size, label.font_family,
+                                                window.scale)
+        assert layout.width <= label.bounds.width
+        left, right = layout.selection_spans(len(long_name) - 1, len(long_name))[0]
+        width, _, rgba = renderer._contexts[hwnd].read_scene_rgba()
+        pixels = [
+            rgba[4 * (width * y + x)]
+            for y in range(round(label.bounds.y * window.scale),
+                           round(label.bounds.bottom * window.scale))
+            for x in range(round((label.bounds.x + left) * window.scale),
+                           round((label.bounds.x + right) * window.scale))
+        ]
+        assert max(pixels) - min(pixels) > 40
     finally:
         app.stop()
