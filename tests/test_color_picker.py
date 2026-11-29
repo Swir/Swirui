@@ -2,9 +2,67 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import ColorPicker
+from swirui import ColorPicker, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.rendering import Color, Rect
+
+
+def test_neutral_edits_redraw_channels_before_the_output_color_changes():
+    picker = ColorPicker(bounds=Rect(10, 10, 370, 300), value=Color.from_hex("#808080"),
+                         key="ink")
+    window = Window(width=400, height=340)
+    runtime = mount(window, picker)
+    changes = []
+    picker.on("color_changed", lambda event: changes.append(event.data["hex_value"]))
+    try:
+        def visible(suffix):
+            return next(n for n in window.scene.walk() if n.key == "ink:" + suffix)
+
+        before = visible("thumb:hue").bounds.x
+        picker.set_channel_value("hue", 2 / 3)
+        assert visible("value:hue").text == "240°"
+        assert visible("thumb:hue").bounds.x > before
+        assert picker.accessibility_snapshot().children[0].value == pytest.approx(240)
+        assert picker.hex_value == "#808080FF" and not changes
+        generation = runtime.generation
+        picker.set_channel_value("hue", 2 / 3)
+        assert runtime.generation == generation
+
+        picker.set_hex("#000000")
+        picker.set_channel_value("saturation", 0.5)
+        assert visible("value:saturation").text == "50%"
+        assert changes == ["#000000FF"]
+        picker.set_channel_value("value", 1)
+        assert changes == ["#000000FF", "#8080FFFF"]
+
+        picker.set_hex("#1166EE")
+        generation = runtime.generation
+        picker.set_hex("#1166EE")
+        assert runtime.generation == generation
+        picker.set_hex("#FF0000")
+        picker.set_channel_value("hue", 1)
+        assert visible("value:hue").text == "360°"
+        picker.value = picker.value
+        assert picker.channel_value("hue") == 1
+        picker.set_hex("#FF000080")
+        assert picker.channel_value("hue") == 1 and picker.hex_value == "#FF000080"
+    finally:
+        runtime.unmount()
+
+
+def test_assigning_gray_or_black_preserves_only_the_undefined_channels():
+    picker = ColorPicker(bounds=Rect(0, 0, 320, 240), value=Color.from_hex("#00FF00"))
+    picker.set_hex("#00000080")
+    assert picker.channel_value("hue") == pytest.approx(1 / 3)
+    assert picker.channel_value("saturation") == 1
+    assert picker.hex_value == "#00000080"
+    picker.set_hex("#88888840")
+    assert picker.channel_value("saturation") == 0
+    assert picker.channel_value("hue") == pytest.approx(1 / 3)
+    picker.set_channel_value("saturation", 1)
+    assert picker.hex_value == "#00880040"
+    picker.set_hex("#FF00FF")
+    assert picker.channel_value("hue") == pytest.approx(5 / 6)
 
 
 def test_color_picker_round_trip_channels_and_hex() -> None:

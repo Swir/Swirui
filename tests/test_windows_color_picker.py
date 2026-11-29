@@ -105,5 +105,33 @@ def test_color_picker_native_input_keeps_persistent_wgpu_context() -> None:
         assert "native-color-picker:thumb:hue" in scene_keys
         assert "native-color-picker:thumb:alpha" in scene_keys
         assert runtime.generation > 1
+
+        picker.set_hex("#808080")
+        picker.activate_channel("hue")
+        changes = []
+        picker.on("color_changed", lambda event: changes.append(event.data["hex_value"]))
+        _send_key(user32, hwnd, 0x24)
+        for _ in range(24):
+            _send_key(user32, hwnd, 0x21)
+        app.process_events()
+        renderer.render(window, root)
+        assert picker.hex_value == "#808080FF" and not changes
+        assert picker.channel_value("hue") * 360 == pytest.approx(240)
+        label = next(n for n in window.scene.walk() if n.key == "native-color-picker:value:hue")
+        assert label.text == "240°"
+        width, _, rgba = renderer._contexts[hwnd].read_scene_rgba()
+
+        def pixel_at(x, y):
+            offset = 4 * (round(y * window.scale) * width + round(x * window.scale))
+            return tuple(rgba[offset:offset + 3])
+
+        thumb = pixel_at(hue_track.x + hue_track.width * 2 / 3, hue_track.y + hue_track.height / 2)
+        assert min(thumb) > 240
+        end = pixel_at(saturation_track.right - 4, saturation_track.y + saturation_track.height / 2)
+        assert end[2] > 115 and max(end[:2]) < 15
+        _send_key(user32, hwnd, 0x28)
+        _send_key(user32, hwnd, 0x23)
+        app.process_events()
+        assert changes == ["#000080FF"]
     finally:
         app.stop()

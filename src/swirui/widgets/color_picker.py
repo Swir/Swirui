@@ -93,6 +93,7 @@ class ColorPicker(Widget):
 
     Values, HSV channels and HEX use encoded sRGB; swatches and tracks convert
     to linear RGB for native rendering while preserving alpha.
+    Gray retains the chosen hue. Black also retains the chosen saturation.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
     native GPU submission without a separate widget renderer.
@@ -215,11 +216,18 @@ class ColorPicker(Widget):
         if not isinstance(value, Color):
             raise TypeError("value must be a swirui.rendering.Color.")
         old = self.value
-        hue, saturation, brightness = colorsys.rgb_to_hsv(value.r, value.g, value.b)
-        self._hue = float(hue)
-        self._saturation = float(saturation)
-        self._value = float(brightness)
-        self._alpha = float(value.a if self._show_alpha else 1.0)
+        alpha = value.a if self._show_alpha else 1.0
+        if (old.r, old.g, old.b) != (value.r, value.g, value.b):
+            hue, saturation, brightness = colorsys.rgb_to_hsv(value.r, value.g, value.b)
+            # Gray has no defined hue. Black has no defined saturation either.
+            if saturation > 0:
+                self._hue = float(hue)
+            if brightness > 0:
+                self._saturation = float(saturation)
+            self._value = float(brightness)
+        elif alpha == self._alpha:
+            return self
+        self._alpha = alpha
         self._publish_change(old, input_event=input_event)
         return self
 
@@ -241,6 +249,8 @@ class ColorPicker(Widget):
         if channel not in self.channels:
             raise ValueError(f"Channel {channel!r} is not available.")
         normalized = _clamp_unit(value)
+        if normalized == self.channel_value(channel):
+            return self
         old = self.value
         if channel == "hue":
             self._hue = normalized
@@ -250,7 +260,7 @@ class ColorPicker(Widget):
             self._value = normalized
         else:
             self._alpha = normalized
-        self._publish_change(old, input_event=input_event)
+        self._publish_change(old, input_event=input_event, channel_changed=True)
         return self
 
     def adjust_active(self, steps: int = 1, *, coarse: bool = False) -> ColorPicker:
@@ -531,11 +541,14 @@ class ColorPicker(Widget):
         scale = 360.0 if channel == "hue" else 100.0
         return self.channel_value(channel) * scale
 
-    def _publish_change(self, old: Color, *, input_event: Event | None) -> None:
+    def _publish_change(self, old: Color, *, input_event: Event | None,
+                        channel_changed: bool = False) -> None:
         new = self.value
-        self._sync_accessibility()
         if new == old:
+            if channel_changed:
+                self.invalidate(reason="channel")
             return
+        self._sync_accessibility()
         self.invalidate(reason="color")
         self.emit(
             "color_changed",
