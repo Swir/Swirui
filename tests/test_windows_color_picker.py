@@ -133,5 +133,23 @@ def test_color_picker_native_input_keeps_persistent_wgpu_context() -> None:
         _send_key(user32, hwnd, 0x23)
         app.process_events()
         assert changes == ["#000080FF"]
+
+        picker.bounds = Rect(80, 70, 360, 150)
+        alpha = picker.track_bounds("alpha")
+        assert alpha.x > picker.track_bounds("value").right
+        assert alpha.bottom + 4 <= picker.bounds.bottom
+        _send_click(user32, hwnd, round((alpha.x + alpha.width / 2) * window.scale),
+                    round((alpha.y + alpha.height / 2) * window.scale))
+        app.process_events()
+        assert picker.active_channel == "alpha" and picker.value.a == pytest.approx(.5, abs=.005)
+        assert picker.hex_value[:7] == "#000080" and window.focused_component is picker
+        renderer.render(window, root)
+        width, _, rgba = renderer._contexts[hwnd].read_scene_rgba()
+        assert min(pixel_at(alpha.x + alpha.width / 2, alpha.y + alpha.height / 2)) > 240
+        assert pixel_at(alpha.right - 6, alpha.y + alpha.height / 2)[2] > 110
+        picker.bounds = Rect(80, 70, 360, 300)
+        _send_key(user32, hwnd, 0x23)
+        app.process_events()
+        assert picker.hex_value == "#000080FF" and picker.active_channel == "alpha"
     finally:
         app.stop()

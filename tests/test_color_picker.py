@@ -4,7 +4,58 @@ import pytest
 
 from swirui import ColorPicker, Window, mount
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Color, Rect
+
+
+@pytest.mark.parametrize("alpha", [True, False])
+def test_compact_channel_geometry_and_pointer_capture_survive_resize(alpha):
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), show_alpha=alpha, key="ink",
+                         value=Color.from_hex("#6699CC80"))
+    window = Window(width=400, height=320)
+    runtime = mount(window, picker)
+    try:
+        hue, saturation, value = (picker.track_bounds(c) for c in ("hue", "saturation", "value"))
+        assert hue.y == saturation.y and hue.right < saturation.x
+        assert value.y > hue.bottom and value.x == hue.x
+        last = picker.track_bounds(picker.channels[-1])
+        assert last.bottom + 4 <= picker.bounds.bottom
+        selected = picker.channels[-1]
+        old_hue = picker.channel_value("hue")
+
+        def pointer(kind, x, y):
+            window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1),
+                                         x=x, y=y, button=PointerButton.LEFT))
+
+        pointer(PlatformEventKind.POINTER_DOWN, (hue.right + saturation.x) / 2, hue.y + 8)
+        assert window.pointer_capture_component is None
+        pointer(PlatformEventKind.POINTER_DOWN, last.x + last.width / 2, last.y + 8)
+        assert picker.active_channel == selected and window.pointer_capture_component is picker
+        assert picker.channel_value(selected) == pytest.approx(.5)
+        pointer(PlatformEventKind.POINTER_MOVE, hue.x - 10, hue.y)
+        assert picker.channel_value(selected) == 0 and picker.channel_value("hue") == old_hue
+        picker.bounds = Rect(16, 18, 360, 300)
+        full = picker.track_bounds(selected)
+        assert full.width == 332 and full.x == hue.x
+        pointer(PlatformEventKind.POINTER_UP, full.right, full.y + 8)
+        assert picker.channel_value(selected) == 1 and window.pointer_capture_component is None
+        picker.bounds = Rect(16, 18, 230, 170)
+        assert picker.track_bounds("saturation").x == picker.track_bounds("hue").x
+    finally:
+        runtime.unmount()
+
+
+def test_compact_picker_keeps_hex_and_channel_text_at_the_authored_size():
+    picker = ColorPicker(bounds=Rect(10, 20, 300, 138), key="ink")
+    scene = {node.key: node for node in picker.build_scene_node().walk()}
+    swatch, code = scene["ink:preview"], scene["ink:hex"]
+    assert swatch.bounds.height == code.bounds.height == 28
+    assert code.font_size == 18 and code.bounds.y == swatch.bounds.y
+    assert scene["ink:label:hue"].bounds.y > code.bounds.bottom
+    assert scene["ink:label:saturation"].bounds.x > picker.track_bounds("hue").right
+    assert scene["ink:thumb-outline:alpha"].bounds.bottom <= picker.bounds.bottom
+    picker.bounds = Rect(10, 20, 300, 246)
+    assert picker.track_bounds("alpha") == Rect(24, 244, 272, 18)
 
 
 def test_neutral_edits_redraw_channels_before_the_output_color_changes():
