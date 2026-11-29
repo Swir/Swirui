@@ -11,8 +11,9 @@ from typing import Self
 
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering.geometry import Color, CornerRadius, Rect
+from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.theme import Theme
 
 from .base import Widget
 
@@ -26,6 +27,9 @@ _SELECTED = Color.from_hex("#0B3550")
 _TEXT = Color.from_hex("#E9F8FF")
 _MUTED = Color.from_hex("#8DA8B8")
 _ACCENT = Color.from_hex("#62E5FF")
+_FOLDER_ICON = Path2D.polygon(Point(0, 2), Point(6, 2), Point(8, 4), Point(15, 4),
+                              Point(15, 13), Point(0, 13))
+_FILE_ICON = Path2D.polygon(Point(2, 0), Point(8, 0), Point(14, 6), Point(14, 15), Point(2, 15))
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +69,18 @@ class _PathPicker(Widget):
     _FOOTER = 46.0
     _PAD = 8.0
     _ACTION = 126.0
+    _background: Color
+    _bar: Color
+    _row: Color
+    _selection: Color
+    _foreground: Color
+    _action_fill: Color
+    _action_text: Color
+    _file_ink: Color
+    _folder_ink: Color
+    _disabled_fill: Color
+    _disabled_text: Color
+    _radius: float
 
     def __init__(
         self,
@@ -77,7 +93,8 @@ class _PathPicker(Widget):
         show_hidden: bool = False,
         row_height: float = 30.0,
         key: str | None = None,
-        font_family: str = "Segoe UI",
+        font_family: str | None = None,
+        theme: Theme | None = None,
         opacity: float = 1.0,
         z_index: int = 0,
         accessible_name: str,
@@ -99,7 +116,7 @@ class _PathPicker(Widget):
         self._row_height = float(row_height)
         if not math.isfinite(self._row_height) or self._row_height <= 0.0:
             raise ValueError("row_height must be finite and positive.")
-        self._font = font_family.strip()
+        self._font = "Segoe UI" if font_family is None else font_family.strip()
         if not self._font:
             raise ValueError("font_family must not be empty.")
         self._directory = self._directory_path(directory)
@@ -118,6 +135,26 @@ class _PathPicker(Widget):
             accessible_name=accessible_name,
             accessible_description=accessible_description,
         )
+        self._bind_theme(
+            theme,
+            {
+                "_background": ("surface", "canvas", _BG),
+                "_bar": ("surface", "raised", _SURFACE),
+                "_row": ("surface", "surface", _ROW),
+                "_selection": ("surface", "selection", _SELECTED),
+                "_foreground": ("text", "text", _TEXT),
+                "_action_fill": ("surface", "accent", _ACCENT.with_alpha(0.22)),
+                "_action_text": ("text", "on_accent", _TEXT),
+                "_file_ink": ("surface", "muted", _MUTED),
+                "_folder_ink": ("surface", "focus", _ACCENT),
+                "_disabled_fill": ("surface", "disabled", _ACCENT.with_alpha(0.22)),
+                "_disabled_text": ("text", "disabled_text", _MUTED),
+                "_radius": ("token", "control_radius", 10.0),
+                "_font": ("token", "font_family", "Segoe UI"),
+            },
+            {"_font": self._font if font_family is not None else None},
+        )
+        self._enable_theme_focus_frame()
         self.on("pointer_down", self._pointer_down)
         self.on("pointer_scroll", self._pointer_scroll)
         self.on("key_down", self._key_down)
@@ -298,12 +335,16 @@ class _PathPicker(Widget):
         )
 
     def visible_range(self) -> range:
-        return range(self._scroll, min(len(self._entries), self._scroll + self._capacity()))
+        count = self._capacity(include_partial=True)
+        return range(self._scroll, min(len(self._entries), self._scroll + count))
 
     def build_scene_node(self) -> SceneNode:
-        root = self._rect(self.key, self.bounds, _BG, True, 10.0)
+        root = self._rect(self.key, self.bounds, self._background, True, self._radius)
+        foreground = self._foreground if self.enabled else self._disabled_text
         header = Rect(self.bounds.x, self.bounds.y, self.bounds.width, self._HEADER)
         body = self.body_bounds()
+        rows = self._rect(f"{self.key}:body", body, self._background)
+        rows.clip_to_bounds = True
         footer = Rect(
             self.bounds.x,
             self.bounds.bottom - self._FOOTER,
@@ -311,43 +352,58 @@ class _PathPicker(Widget):
             self._FOOTER,
         )
         root.add(
-            self._rect(f"{self.key}:header", header, _SURFACE),
-            self._rect(f"{self.key}:body", body, _BG),
-            self._rect(f"{self.key}:footer", footer, _SURFACE),
+            self._rect(f"{self.key}:header", header, self._bar),
+            rows,
+            self._rect(f"{self.key}:footer", footer, self._bar),
             self._text(
                 f"{self.key}:path",
                 Rect(header.x + 12.0, header.y + 12.0, max(0.0, header.width - 24.0), 20.0),
                 str(self._directory),
-                _TEXT,
+                foreground,
             ),
         )
         for index in self.visible_range():
             entry = self._entries[index]
             row = self.row_bounds(index)
-            root.add(
+            inset = 12.0
+            if row.height >= 19 and row.width >= 80:
+                ink = self._folder_ink if entry.is_directory else self._file_ink
+                rows.add(SceneNode(
+                    key=f"{self.key}:row:{index}:icon", kind=SceneNodeKind.PATH,
+                    bounds=Rect(row.x + inset, row.y + (row.height - 16) / 2, 16, 16),
+                    path=_FOLDER_ICON if entry.is_directory else _FILE_ICON,
+                    fill=ink, opacity=1.0 if self.enabled else 0.45,
+                    z_index=1, hit_testable=False,
+                ))
+                inset += 24
+            rows.add(
                 self._rect(
                     f"{self.key}:row:{index}",
                     row,
-                    _SELECTED if index == self._selected else _ROW,
-                    radius=4.0,
+                    self._selection if index == self._selected else self._row,
+                    radius=self._radius * 0.4,
                 ),
                 self._text(
                     f"{self.key}:row:{index}:name",
-                    Rect(row.x + 12.0, row.y + 6.0, max(0.0, row.width - 24.0), 19.0),
+                    Rect(row.x + inset, row.y + 6.0, max(0.0, row.width - inset - 12.0), 19.0),
                     entry.name,
-                    _TEXT,
+                    foreground,
                 ),
             )
         action = self.action_bounds()
+        can_confirm = self.enabled and self._confirmation() is not None
         root.add(
-            self._rect(f"{self.key}:action", action, _ACCENT.with_alpha(0.22), radius=6.0),
+            self._rect(f"{self.key}:action", action,
+                       self._action_fill if can_confirm else self._disabled_fill,
+                       radius=self._radius * 0.6),
             self._text(
                 f"{self.key}:action-label",
                 Rect(action.x + 10.0, action.y + 7.0, max(0.0, action.width - 20.0), 18.0),
                 "Select Folder" if self._folders_only else "Open",
-                _TEXT if self._confirmation() is not None else _MUTED,
+                self._action_text if can_confirm else self._disabled_text,
             ),
         )
+        self._add_theme_focus_frame(root)
         return root
 
     def accessibility_snapshot(
@@ -460,7 +516,7 @@ class _PathPicker(Widget):
             return None
         current = self._selected or 0
         if key in {_VK_PRIOR, _VK_NEXT}:
-            step = max(1, self._capacity() - 1)
+            step = max(1, self._capacity(include_partial=True) - 1)
             step = -step if key == _VK_PRIOR else step
         else:
             step = -1 if key == _VK_UP else 1
@@ -478,20 +534,24 @@ class _PathPicker(Widget):
         target = path.absolute()
         return next((i for i, entry in enumerate(self._entries) if entry.path == target), None)
 
-    def _capacity(self) -> int:
+    def _capacity(self, *, include_partial: bool = False) -> int:
         height = self.body_bounds().height
-        return 0 if height <= 0.0 else max(1, math.ceil(height / self._row_height))
+        if height <= 0:
+            return 0
+        count = height / self._row_height
+        return max(1, math.ceil(count) if include_partial else math.floor(count))
 
     def _max_scroll(self) -> int:
         return max(0, len(self._entries) - self._capacity())
 
     def _ensure_visible(self) -> None:
-        if self._selected is None or self._capacity() <= 0:
+        capacity = self._capacity()
+        if self._selected is None or capacity <= 0:
             return
         if self._selected < self._scroll:
             self._scroll = self._selected
-        elif self._selected >= self._scroll + self._capacity():
-            self._scroll = self._selected - self._capacity() + 1
+        elif self._selected >= self._scroll + capacity:
+            self._scroll = self._selected - capacity + 1
         self._scroll = max(0, min(self._scroll, self._max_scroll()))
 
     def _sync_a11y(self) -> None:
@@ -582,7 +642,8 @@ class FilePicker(_PathPicker):
         show_hidden: bool = False,
         row_height: float = 30.0,
         key: str | None = None,
-        font_family: str = "Segoe UI",
+        font_family: str | None = None,
+        theme: Theme | None = None,
         opacity: float = 1.0,
         z_index: int = 0,
         accessible_name: str = "File picker",
@@ -598,6 +659,7 @@ class FilePicker(_PathPicker):
             row_height=row_height,
             key=key,
             font_family=font_family,
+            theme=theme,
             opacity=opacity,
             z_index=z_index,
             accessible_name=accessible_name,
@@ -616,7 +678,8 @@ class FolderPicker(_PathPicker):
         show_hidden: bool = False,
         row_height: float = 30.0,
         key: str | None = None,
-        font_family: str = "Segoe UI",
+        font_family: str | None = None,
+        theme: Theme | None = None,
         opacity: float = 1.0,
         z_index: int = 0,
         accessible_name: str = "Folder picker",
@@ -630,6 +693,7 @@ class FolderPicker(_PathPicker):
             row_height=row_height,
             key=key,
             font_family=font_family,
+            theme=theme,
             opacity=opacity,
             z_index=z_index,
             accessible_name=accessible_name,

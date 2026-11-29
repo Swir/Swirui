@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from swirui import FileFilter, FilePicker, FolderPicker
+from swirui import FUTURE_DARK, FUTURE_LIGHT, FileFilter, FilePicker, FolderPicker, Panel
 from swirui.core import AccessibilityRole
 from swirui.rendering import Rect
 
@@ -125,6 +126,10 @@ def test_file_picker_scene_virtualization_and_accessibility(tmp_path: Path) -> N
 
     picker.select_index(30)
     assert picker.scroll_row > 0
+    assert picker.row_bounds(30).bottom <= picker.body_bounds().bottom
+    rows = next(node for node in picker.build_scene_node().walk() if node.key == "browser:body")
+    assert rows.clip_to_bounds and rows.bounds == picker.body_bounds()
+    assert any(node.key == "browser:row:30:name" for node in rows.children)
     snapshot = picker.accessibility_snapshot(focused=picker)
     assert snapshot.role is AccessibilityRole.LIST
     assert snapshot.focused is True
@@ -148,3 +153,54 @@ def test_file_picker_validates_filters_and_directory(tmp_path: Path) -> None:
             bounds=Rect(0.0, 0.0, 320.0, 200.0),
             directory=tmp_path / "missing",
         )
+
+
+@pytest.mark.parametrize("picker_type", [FilePicker, FolderPicker])
+def test_picker_inherits_appearance_without_rescanning_or_moving_selection(tmp_path, picker_type):
+    for i in range(12):
+        (tmp_path / f"set-{i:02}").mkdir()
+    target = tmp_path / "set-11"
+    options = {}
+    if picker_type is FilePicker:
+        target = tmp_path / "paper.json"
+        target.touch()
+        options["filters"] = (FileFilter("Theme", ("*.json",)),)
+    bounds = Rect(0, 0, 460, 200)
+    picker = picker_type(bounds=bounds, directory=tmp_path, key="picker", **options)
+    picker.select_path(target)
+    entries, scroll, active_filter = picker.entries, picker.scroll_row, picker.active_filter
+    assert scroll > 0
+    parent = Panel(bounds=bounds)
+    parent.add(picker)
+    for theme in (FUTURE_DARK, replace(FUTURE_LIGHT.with_accent("#126D58"), font_family="Arial")):
+        parent.theme = theme
+        nodes = {node.key: node for node in picker.build_scene_node().walk()}
+        assert nodes["picker:header"].fill == theme.surface_color("raised")
+        assert nodes[f"picker:row:{picker.selected_index}"].fill == theme.surface_color("selection")
+        assert nodes["picker:action"].fill == theme.surface_color("accent")
+        assert nodes["picker:action-label"].fill == theme.text_color("on_accent")
+        assert nodes["picker:path"].font_family == theme.font_family
+        icon = nodes[f"picker:row:{picker.selected_index}:icon"]
+        assert not icon.hit_testable
+        assert icon.fill == theme.surface_color("focus" if picker_type is FolderPicker else "muted")
+        assert icon.bounds.right < nodes[f"picker:row:{picker.selected_index}:name"].bounds.x
+        assert picker.selected_path == target and picker.scroll_row == scroll
+        assert picker.entries is entries and picker.active_filter is active_filter
+    picker.enabled = False
+    nodes = {node.key: node for node in picker.build_scene_node().walk()}
+    assert nodes["picker:action"].fill == theme.surface_color("disabled")
+    assert nodes["picker:action-label"].fill == theme.text_color("disabled_text")
+
+
+def test_file_picker_keeps_explicit_font_and_theme_scope(tmp_path):
+    (tmp_path / "folder").mkdir()
+    bounds = Rect(0, 0, 440, 200)
+    picker = FilePicker(bounds=bounds, directory=tmp_path, theme=FUTURE_LIGHT, font_family="Arial")
+    parent = Panel(bounds=bounds, theme=FUTURE_DARK)
+    parent.add(picker)
+    assert picker.effective_theme is FUTURE_LIGHT
+    for theme in (FUTURE_LIGHT, FUTURE_DARK):
+        nodes = {node.key: node for node in picker.build_scene_node().walk()}
+        assert nodes[picker.key + ":path"].font_family == "Arial"
+        assert nodes[picker.key + ":action"].fill == theme.surface_color("disabled")
+        picker.theme = None
