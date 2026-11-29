@@ -58,6 +58,33 @@ Set `save.text_align` to `"left"`, `"center"` or `"right"` to position the
 caption inside the button's padding. The default `"auto"` on regular buttons
 uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
+## Theme the file and folder pickers
+
+From the development checkout after beta 6, run `python examples/file_picker_demo.py`.
+Select a file and a folder, then click **Light theme**. The header, selected
+row and confirmation button take their colors from the new palette. Tab back
+to either list to see the keyboard focus outline. Your selection and scroll
+position stay in place. Folder and document icons distinguish directories
+from files. The **Open** button uses the disabled palette while a directory
+is selected in the file picker.
+
+![The light file picker highlights theme.py, and the folder picker highlights rendering](screenshots/file-pickers-light.png)
+
+Set one theme on the parent to style both controls. You can also pass a
+`theme` to an individual picker. An explicit `font_family` stays in effect
+when the surrounding theme changes.
+
+```python
+from swirui import FUTURE_DARK, FUTURE_LIGHT, FilePicker, FolderPicker, Panel
+from swirui.rendering import Rect
+
+root = Panel(bounds=Rect(0, 0, 960, 420), theme=FUTURE_DARK)
+files = FilePicker(bounds=Rect(20, 20, 450, 380), directory=".")
+folders = FolderPicker(bounds=Rect(490, 20, 450, 380), directory=".")
+root.add(files, folders)
+root.theme = FUTURE_LIGHT.with_accent("#126D58")
+```
+
 ## Preview a signature color before applying it
 
 In the development checkout after beta 6, open **Settings → Signature color**

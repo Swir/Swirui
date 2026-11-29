@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from swirui import App, FileFilter, FilePicker, Panel, Window, mount
+from swirui import FUTURE_DARK, FUTURE_LIGHT, App, FileFilter, FilePicker, Panel, Window, mount
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Rect, WgpuRenderer
 
@@ -106,5 +106,23 @@ def test_file_picker_native_input_keeps_persistent_wgpu_context() -> None:
             assert "native-file-picker:action" in scene_keys
             assert any(key.startswith("native-file-picker:row:") for key in scene_keys)
             assert runtime.generation > 1
+
+            context = renderer._contexts[hwnd]
+            for theme in (FUTURE_LIGHT, FUTURE_DARK):
+                root.theme = theme
+                renderer.render(window, root)
+                width, _, rgba = context.read_scene_rgba()
+                for bounds, swatch in ((row, theme.palette.selection),
+                                       (picker.action_bounds(), theme.palette.accent)):
+                    x = round((bounds.right - 15) * window.scale)
+                    y = round((bounds.y + bounds.height / 2) * window.scale)
+                    offset = 4 * (width * y + x)
+                    assert tuple(rgba[offset:offset + 3]) == pytest.approx(
+                        tuple(bytes.fromhex(swatch[1:])), abs=1,
+                    )
+                assert window.focused_component is picker
+                assert picker.selected_path == selected_file.absolute()
+                assert any(n.key == "native-file-picker:theme-focus:0" for n in window.scene.walk())
+                assert renderer._contexts[hwnd] is context
         finally:
             app.stop()

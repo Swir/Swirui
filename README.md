@@ -558,6 +558,10 @@ of the normal `font_family`; an explicit editor font still takes precedence.
 `Autocomplete` inherits popup surfaces, selection colors, font and radius without
 re-running its provider or changing its query, selected suggestion or input selection.
 
+In the development checkout after beta 6, `FilePicker` and `FolderPicker`
+inherit your application’s theme. Switching appearance keeps the current
+directory, selected entry and scroll position. [Try both pickers in a light theme](docs/development-0.2.md#theme-the-file-and-folder-pickers).
+
 `python examples/picker_gallery.py` opens Details, a synchronized calendar/date/time
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
