@@ -4,6 +4,15 @@ All notable changes to SwirUI will be documented in this file.
 
 The project uses semantic versioning where practical during development. Breaking API changes may occur before 1.0.
 
+## 0.2.0b7 — 2026-11-29
+
+- File and folder pickers inherit the application's colors, font and focus
+  outline. Narrow panes shorten long labels in the middle so you can identify
+  the current folder and distinguish file endings. Selection returns the full path.
+- Preview an opaque HEX accent on the Studio **Apply** button before committing it.
+- Use Ctrl+Page Up and Ctrl+Page Down inside a tab's editor to switch between
+  enabled tabs. Returning to the editor preserves its caret and selection.
+
 ## 0.2.0b6 — 2026-11-29
 
 - Copy or paste a HEX color in a focused Windows color picker with Ctrl+C or

@@ -124,5 +124,33 @@ def test_file_picker_native_input_keeps_persistent_wgpu_context() -> None:
                 assert picker.selected_path == selected_file.absolute()
                 assert any(n.key == "native-file-picker:theme-focus:0" for n in window.scene.walk())
                 assert renderer._contexts[hwnd] is context
+
+            library = directory / "Editorial workspace" / "Approved palettes"
+            library.mkdir(parents=True)
+            long_file = library / "Northline custom material library for publication - Midnight.txt"
+            long_file.touch()
+            picker.navigate_to(library)
+            picker.bounds = Rect(70, 60, 225, 200)
+            renderer.render(window, root)
+            nodes = {n.key: n for n in window.scene.walk()}
+            assert nodes["native-file-picker:path"].text.endswith(library.name)
+            label = nodes["native-file-picker:row:0:name"]
+            assert "…" in label.text and label.text.endswith("Midnight.txt")
+            layout = window._text_shaper.shape_line(label.text, label.font_size, label.font_family,
+                                                    window.scale)
+            assert layout.width <= label.bounds.width
+            left, right = layout.selection_spans(len(label.text) - 1, len(label.text))[0]
+            width, _, rgba = context.read_scene_rgba()
+            last_letter = [
+                rgba[4 * (y * width + x)]
+                for y in range(round(label.bounds.y * window.scale),
+                               round(label.bounds.bottom * window.scale))
+                for x in range(round((label.bounds.x + left) * window.scale),
+                               round((label.bounds.x + right) * window.scale))
+            ]
+            assert max(last_letter) - min(last_letter) > 30
+            _send_key(user32, hwnd, 0x0D)
+            app.process_events()
+            assert confirmed[-1] == long_file
         finally:
             app.stop()

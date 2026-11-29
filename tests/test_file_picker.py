@@ -8,6 +8,7 @@ import pytest
 from swirui import FUTURE_DARK, FUTURE_LIGHT, FileFilter, FilePicker, FolderPicker, Panel
 from swirui.core import AccessibilityRole
 from swirui.rendering import Rect
+from swirui.widgets.measurement import measure_line_width
 
 
 def test_file_picker_filters_sorts_and_preserves_selection(tmp_path: Path) -> None:
@@ -204,3 +205,46 @@ def test_file_picker_keeps_explicit_font_and_theme_scope(tmp_path):
         assert nodes[picker.key + ":path"].font_family == "Arial"
         assert nodes[picker.key + ":action"].fill == theme.surface_color("disabled")
         picker.theme = None
+
+
+@pytest.mark.parametrize("picker_type", [FilePicker, FolderPicker])
+def test_narrow_picker_shows_distinct_endings_and_retains_full_paths(tmp_path, picker_type):
+    directory = tmp_path / "Editorial workspace" / "Approved palettes"
+    directory.mkdir(parents=True)
+    prefix = "Northline custom material library for publication - "
+    names = [prefix + ending for ending in ("Midnight", "Sunrise")]
+    if picker_type is FilePicker:
+        names = [name + ".json" for name in names]
+    for name in names:
+        entry = directory / name
+        if picker_type is FolderPicker:
+            entry.mkdir()
+        else:
+            entry.touch()
+    picker = picker_type(bounds=Rect(0, 0, 235, 200), directory=directory, key="picker")
+    picker.select_path(directory / names[1])
+    confirmed = []
+    picker.on("selection_confirmed", lambda event: confirmed.append(event.data["path"]))
+
+    def labels():
+        nodes = {n.key: n for n in picker.build_scene_node().walk()}
+        return [nodes["picker:path"], nodes["picker:row:0:name"], nodes["picker:row:1:name"]]
+
+    path, first, second = labels()
+    assert "…" in path.text and path.text.endswith(directory.name)
+    for label, name in zip((first, second), names, strict=True):
+        assert label.text.startswith("N") and "…" in label.text
+        assert label.text.endswith(name.rsplit(" ", 1)[1])
+    for label in (path, first, second):
+        assert measure_line_width(label.text, 12, label.font_family, 1, None) <= label.bounds.width
+    assert [item.name for item in picker.accessibility_snapshot().children] == names
+    picker.confirm_selection()
+    assert confirmed == [directory / names[1]]
+    picker.bounds = Rect(0, 0, 3, 200)
+    assert all(label.text == "" for label in labels())
+    picker.bounds = Rect(0, 0, 3200, 200)
+    assert [label.text for label in labels()] == [str(directory), *names]
+    renamed = directory / "Renamed"
+    (directory / names[1]).rename(renamed)
+    picker.refresh()
+    assert [label.text for label in labels()] == [str(directory), names[0], renamed.name]
