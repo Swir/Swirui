@@ -94,6 +94,7 @@ class ColorPicker(Widget):
     Values, HSV channels and HEX use encoded sRGB; swatches and tracks convert
     to linear RGB for native rendering while preserving alpha.
     Gray retains the chosen hue. Black also retains the chosen saturation.
+    Short panels arrange channels in two columns when each track has room.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
     native GPU submission without a separate widget renderer.
@@ -104,6 +105,9 @@ class ColorPicker(Widget):
     _LABEL_HEIGHT = 16.0
     _TRACK_HEIGHT = 18.0
     _CHANNEL_GAP = 12.0
+    _COLUMN_GAP = 16.0
+    _MIN_COLUMN_WIDTH = 128.0
+    _THUMB_OVERHANG = 4.0
     _GRADIENT_SEGMENTS = 128
     _background: Color
     _surface: Color
@@ -285,22 +289,36 @@ class ColorPicker(Widget):
             return self._value
         return self._alpha
 
+    def _channel_layout(self) -> tuple[int, float]:
+        count = len(self.channels)
+        pitch = self._CHANNEL_GAP + self._LABEL_HEIGHT + self._TRACK_HEIGHT
+        available = self.bounds.height - self._PADDING - self._THUMB_OVERHANG
+        inner_width = self.bounds.width - 2 * self._PADDING
+        if (available >= self._PREVIEW_HEIGHT + count * pitch
+                or inner_width < 2 * self._MIN_COLUMN_WIDTH + self._COLUMN_GAP):
+            return 1, self._PREVIEW_HEIGHT
+        rows = (count + 1) // 2
+        return 2, max(28.0, min(self._PREVIEW_HEIGHT, available - rows * pitch))
+
     def track_bounds(self, channel: ColorChannel) -> Rect:
         if channel not in self.channels:
             raise ValueError(f"Channel {channel!r} is not available.")
-        index = self.channels.index(channel)
+        columns, preview_height = self._channel_layout()
+        row, column = divmod(self.channels.index(channel), columns)
+        inner = self.bounds.width - 2 * self._PADDING
+        width = max(0.0, (inner - (columns - 1) * self._COLUMN_GAP) / columns)
         track_top = (
             self.bounds.y
             + self._PADDING
-            + self._PREVIEW_HEIGHT
+            + preview_height
             + self._CHANNEL_GAP
-            + index * (self._LABEL_HEIGHT + self._TRACK_HEIGHT + self._CHANNEL_GAP)
+            + row * (self._LABEL_HEIGHT + self._TRACK_HEIGHT + self._CHANNEL_GAP)
             + self._LABEL_HEIGHT
         )
         return Rect(
-            self.bounds.x + self._PADDING,
+            self.bounds.x + self._PADDING + column * (width + self._COLUMN_GAP),
             track_top,
-            max(0.0, self.bounds.width - self._PADDING * 2.0),
+            width,
             self._TRACK_HEIGHT,
         )
 
@@ -316,11 +334,12 @@ class ColorPicker(Widget):
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
+        _, preview_height = self._channel_layout()
         preview = Rect(
             self.bounds.x + self._PADDING,
             self.bounds.y + self._PADDING,
             min(112.0, max(0.0, self.bounds.width * 0.28)),
-            self._PREVIEW_HEIGHT,
+            preview_height,
         )
         self._append_checkerboard(root, preview, "preview")
         root.add(
@@ -337,7 +356,7 @@ class ColorPicker(Widget):
                 f"{self.key}:hex",
                 Rect(
                     preview.right + 14.0,
-                    preview.y + 8.0,
+                    preview.y + (preview.height - 28.0) / 2,
                     max(0.0, self.bounds.right - preview.right - self._PADDING - 14.0),
                     28.0,
                 ),
@@ -561,10 +580,13 @@ class ColorPicker(Widget):
     def _sync_accessibility(self) -> None:
         self.accessible_value_text = self.hex_value
 
-    def _channel_from_y(self, y: float) -> ColorChannel | None:
+    def _channel_at(self, x: float, y: float) -> ColorChannel | None:
+        columns, _ = self._channel_layout()
+        pad = self._THUMB_OVERHANG
         for channel in self.channels:
             track = self.track_bounds(channel)
-            if track.y - 4.0 <= y <= track.bottom + 4.0:
+            in_column = columns == 1 or track.x - pad <= x <= track.right + pad
+            if in_column and track.y - pad <= y <= track.bottom + pad:
                 return channel
         return None
 
@@ -586,7 +608,7 @@ class ColorPicker(Widget):
             or platform.y is None
         ):
             return
-        channel = self._channel_from_y(platform.y)
+        channel = self._channel_at(platform.x, platform.y)
         if channel is None:
             return
         self.activate_channel(channel)

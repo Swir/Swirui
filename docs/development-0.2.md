@@ -152,6 +152,22 @@ In an application, `color_changed` fires when the output RGBA color changes.
 Assigning gray through `picker.value` or `picker.set_hex()` preserves the
 chosen hue. Assigning black preserves both hue and saturation.
 
+### Edit opacity in a short inspector
+
+Run `python examples/color_picker_demo.py` from the development checkout
+after beta 5. Resize the window to 420 × 252 logical pixels. The picker puts
+**Hue** and **Saturation** on the first row, **Value** and **Alpha** on the
+second. Click halfway along **Alpha** to set opacity to 50%. The swatch shows
+the checkerboard through the ink, and the HEX readout becomes `#CA795D80`.
+
+![The native ink inspector shows all four color tracks and a translucent copper swatch at 50 percent opacity](screenshots/compact-color-inspector.png)
+
+Make the window taller. The tracks return to one column, and **Alpha** keeps
+keyboard focus within the picker. Press End to make the ink opaque. A
+`ColorPicker` in your own panel uses the same layout when a single stack
+is too tall and there is room for two tracks of at least 128 logical pixels
+each. With `show_alpha=False`, the second row contains only **Value**.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and
