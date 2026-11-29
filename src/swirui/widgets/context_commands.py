@@ -601,24 +601,18 @@ class CommandPalette(Input):
                 z_index=1,
                 hit_testable=False,
             )
-            _add_command_text(
-                node,
-                self.key,
-                "result",
-                index,
-                row,
-                item,
-                self._foreground,
-                self._muted,
-                self._font_family,
-                self.enabled,
-            )
+            self._add_result_content(node, index, row, item)
             if active:
                 _add_active_accent(node, self.key, "result", index, row, self._accent)
             rows.add(node)
         self._viewport().add_scrollbar(root, self.key, self._scroll_track, self._scroll_thumb)
         self._add_theme_focus_frame(root)
         return root
+
+    def _add_result_content(self, node: SceneNode, index: int, row: Rect,
+                            item: CommandItem) -> None:
+        _add_command_text(node, self.key, "result", index, row, item, self._foreground,
+                          self._muted, self._font_family, self.enabled)
 
     def accessibility_snapshot(
         self,

@@ -4,6 +4,16 @@ All notable changes to SwirUI will be documented in this file.
 
 The project uses semantic versioning where practical during development. Breaking API changes may occur before 1.0.
 
+## 0.2.0b5 — 2026-11-29
+
+- Preview each saved theme’s accent in the variant picker. Narrow panes and
+  search results keep the distinguishing end of long names where space permits.
+  You can search by the full key and switch finishes without losing draft text.
+- In a multiline text area, Page Up and Page Down move the caret by one
+  viewport. Hold Shift to extend or contract the selection.
+- Clicking a prefilled text area for the first time now places the caret on
+  the line you clicked, even when the previous caret was off screen.
+
 ## 0.2.0b4 — 2026-11-28
 
 - Long checkbox, radio and switch captions wrap beside their indicators.

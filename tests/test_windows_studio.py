@@ -366,6 +366,19 @@ def test_search_saved_variants_in_a_resized_preview(tmp_path, monkeypatch):
         dialog = window.root._variant_dialog
         assert window.focused_component is dialog.search
         assert [item.key for item in dialog.search.items] == ["ink", "copper"]
+        def check_swatches(*themes):
+            app.renderer.render(window, window.root)
+            width, _, pixels = context.read_scene_rgba()
+            for index, theme in enumerate(themes):
+                row = dialog.search.row_bounds(index)
+                x = round((dialog.dialog_bounds.x + row.x + 21) * window.scale)
+                y = round((dialog.dialog_bounds.y + row.y + row.height / 2) * window.scale)
+                offset = 4 * (y * width + x)
+                color = theme.text_color("accent")
+                rgb = tuple(round(c * 255) for c in (color.r, color.g, color.b))
+                assert tuple(pixels[offset:offset + 3]) == pytest.approx(rgb, abs=1)
+
+        check_swatches(ink, copper)
         window.resize(320, 390)
         app.process_events()
         assert 0 < dialog.dialog_bounds.x < dialog.dialog_bounds.right <= window.width
@@ -373,6 +386,7 @@ def test_search_saved_variants_in_a_resized_preview(tmp_path, monkeypatch):
             send(hwnd, 0x0102, ord(char), 1)
         app.process_events()
         assert [item.key for item in dialog.search.filtered_items] == ["copper"]
+        check_swatches(copper)
         send(hwnd, 0x0100, 0x0D, 1)
         app.process_events()
         window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE,

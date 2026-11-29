@@ -27,12 +27,12 @@ from . import (
 from .core import Event, state_transaction
 from .core.state import schedule_reactive_update
 from .platforms import PlatformEvent
-from .rendering import Rect, WgpuRenderer
+from .rendering import CornerRadius, Rect, SceneNode, SceneNodeKind, WgpuRenderer
 from .widgets import mount
 from .widgets.measurement import measure_line_width
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from .studio import StudioPreview
     from .theme import Theme
@@ -44,6 +44,30 @@ _BADGE_PADDING = 8
 _PICKER_PADDING = 5
 # The native backends report Win32 virtual keys, X11 keysyms and Cocoa key codes.
 _F5 = {"win32": 0x74, "x11": 0xFFC2, "cocoa": 0x60}
+
+
+def _short_variant_name(name: str, suffix: str, budget: float,
+                        measure: Callable[[str], float]) -> str:
+    """Fit an overflowing variant key while keeping a distinguishing ending."""
+    marker = suffix.strip() or "…"
+    text = marker if measure(marker) <= budget else ""
+    ending = name[max(name.rfind("-"), name.rfind("_")) + 1:]
+    keep_ending = 0
+    if ending != name and measure(name[:1] + "…" + ending + suffix) <= budget:
+        keep_ending = len(ending)
+    low, high = 0, len(name) - 1
+    while low <= high:
+        keep = (low + high) // 2
+        tail_length = min(keep, max(keep // 2, keep_ending))
+        head = name[:keep - tail_length]
+        tail = name[len(name) - tail_length:]
+        candidate = head + "…" + tail + suffix
+        if measure(candidate) <= budget:
+            text = candidate
+            low = keep + 1
+        else:
+            high = keep - 1
+    return text
 
 
 class _AppearancePane(Panel):
@@ -118,25 +142,7 @@ class _AppearancePane(Panel):
         width = min(available, max(60 if compact else 150, natural + inset))
         budget = width - inset
         if natural + inset > available:
-            marker = "▾" if picker else "…"
-            text = marker if measure(marker) <= budget else ""
-            # Packages often distinguish finishes with a final token such as "-midnight".
-            ending = name[max(name.rfind("-"), name.rfind("_")) + 1:]
-            keep_ending = 0
-            if ending != name and measure(name[:1] + "…" + ending + suffix) <= budget:
-                keep_ending = len(ending)
-            low, high = 0, len(name) - 1
-            while low <= high:
-                keep = (low + high) // 2
-                tail_length = min(keep, max(keep // 2, keep_ending))
-                head = name[:keep - tail_length]
-                tail = name[len(name) - tail_length:]
-                candidate = head + "…" + tail + suffix
-                if measure(candidate) <= budget:
-                    text = candidate
-                    low = keep + 1
-                else:
-                    high = keep - 1
+            text = _short_variant_name(name, suffix, budget, measure)
         self._fit_key, self._fit_width = key, width
         label.text = text
         return width
@@ -198,15 +204,73 @@ class _AppearancePane(Panel):
         self.disable_form._set_layout_bounds(Rect(content_x, card_y + 106, min(120, content_w), 26))
 
 
+class _VariantPalette(CommandPalette):
+    def __init__(self, items: list[CommandItem], themes: Mapping[str, Theme]) -> None:
+        self._themes = themes
+        self._metrics_key: tuple[object, ...] | None = None
+        self._widths: dict[tuple[str, float], float] = {}
+        rows = min(6, len(items))
+        super().__init__(items, bounds=Rect(0, 0, 1, 46 + 36 * rows), header_height=46,
+                         row_height=36, max_visible_rows=rows, empty_message="No matching variants",
+                         accessible_name="Search theme variants")
+        self.placeholder = "Search variants…"
+
+    def on_unmount(self, window: Window) -> None:
+        self._metrics_key = None
+        self._widths.clear()
+        super().on_unmount(window)
+
+    def _add_result_content(self, node: SceneNode, index: int, row: Rect,
+                            item: CommandItem) -> None:
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        metrics = (self._font_family, scale, shaper)
+        if metrics != self._metrics_key:
+            self._metrics_key = metrics
+            self._widths.clear()
+
+        def measure(text: str, size: float = 14) -> float:
+            key = (text, size)
+            if key not in self._widths:
+                self._widths[key] = measure_line_width(text, size, self._font_family, scale, shaper)
+            return self._widths[key]
+
+        key = f"{self.key}:result:{index}"
+        cy = row.y + row.height / 2
+        left, right = row.x + 38, row.right - 14
+        if item.shortcut:
+            width = measure(item.shortcut, 11) + 2
+            node.add(SceneNode(key=key + ":shortcut", kind=SceneNodeKind.TEXT,
+                               bounds=Rect(right - width, cy - 8, width, 18), text=item.shortcut,
+                               fill=self._muted, font_size=11, font_family=self._font_family,
+                               z_index=3, hit_testable=False))
+            right -= width + 12
+        width = max(0.0, right - left)
+        caption = item.label
+        if measure(caption) + 1 > width:
+            caption = _short_variant_name(caption, "", width - 1, measure)
+        theme = self._themes[item.label]
+        node.add(SceneNode(key=key + ":swatch-border", kind=SceneNodeKind.RECTANGLE,
+                           bounds=Rect(row.x + 13, cy - 8, 16, 16),
+                           fill=theme.surface_color("border"),
+                           corner_radius=CornerRadius.uniform(5), z_index=2, hit_testable=False))
+        node.add(SceneNode(key=key + ":swatch", kind=SceneNodeKind.RECTANGLE,
+                           bounds=Rect(row.x + 14, cy - 7, 14, 14),
+                           fill=theme.surface_color("accent"),
+                           corner_radius=CornerRadius.uniform(4), z_index=3, hit_testable=False))
+        node.add(SceneNode(key=key + ":label", kind=SceneNodeKind.TEXT,
+                           bounds=Rect(left, cy - 9, width, 20), text=caption,
+                           fill=self._foreground, font_size=14, font_family=self._font_family,
+                           z_index=3, hit_testable=False))
+
+
 class _VariantDialog(Modal):
-    def __init__(self, pane: _AppearancePane, items: list[CommandItem]) -> None:
+    def __init__(self, pane: _AppearancePane, items: list[CommandItem],
+                 themes: Mapping[str, Theme]) -> None:
         unit = Rect(0, 0, 1, 1)
-        header, row, rows = 46, 36, min(6, len(items))
-        self._natural_height = header + row * rows
-        self.search = CommandPalette(items, bounds=unit, header_height=header, row_height=row,
-                                     max_visible_rows=rows, empty_message="No matching variants",
-                                     accessible_name="Search theme variants")
-        self.search.placeholder = "Search variants…"
+        self.search = _VariantPalette(items, themes)
+        self._natural_height = self.search.bounds.height
         super().__init__(bounds=unit, dialog_bounds=unit, content=self.search,
                          theme=pane.theme, accessible_name="Choose a theme variant")
         self.search.on("dismissed", self._search_dismissed)
@@ -307,7 +371,7 @@ class AppearanceComparison(Panel):
         items = [CommandItem(pane.mode, pane.mode, shortcut="Current")]
         items.extend(CommandItem(key, key) for key in self._themes
                      if key != pane.mode and key not in other_modes)
-        dialog = _VariantDialog(pane, items)
+        dialog = _VariantDialog(pane, items, self._themes)
 
         def select(event: Event) -> None:
             key = str(event.data["key"])
