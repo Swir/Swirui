@@ -3,6 +3,7 @@ import pytest
 from swirui import (
     ClipboardError,
     CodeEditor,
+    ColorPicker,
     Input,
     MemoryClipboard,
     PasswordInput,
@@ -21,6 +22,57 @@ def key(window: Window, value: str, *, ctrl: bool = True) -> None:
             PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=ord(value), ctrl=ctrl
         )
     )
+
+
+@pytest.mark.parametrize("show_alpha,expected", [(True, "#6C43C880"), (False, "#6C43C8")])
+def test_picker_pastes_and_copies_its_visible_hex(show_alpha, expected):
+    clipboard = MemoryClipboard("  6c43c880\n")
+    picker = ColorPicker(bounds=BOUNDS, show_alpha=show_alpha)
+    window = Window(clipboard=clipboard).set_root(picker)
+    window.focus_component(picker)
+    picker.activate_channel("saturation")
+    changes = []
+    picker.on("color_changed", changes.append)
+    key(window, "V")
+    assert picker.hex_value == expected == picker.accessible_value_text
+    assert picker.active_channel == "saturation" and window.focused_component is picker
+    assert len(changes) == 1
+    assert changes[0].data["input_event"].data["event"].kind is PlatformEventKind.KEY_DOWN
+    key(window, "C")
+    assert clipboard.read_text() == expected
+    key(window, "V")
+    assert len(changes) == 1
+    clipboard.write_text("#808080")
+    key(window, "V")
+    assert picker.hex_value == ("#808080FF" if show_alpha else "#808080")
+    assert len(changes) == 2
+
+
+def test_picker_ignores_unusable_paste_and_reports_unavailable_clipboard():
+    clipboard = MemoryClipboard()
+    picker = ColorPicker(bounds=BOUNDS)
+    window = Window(clipboard=clipboard).set_root(picker)
+    window.focus_component(picker)
+    old = picker.hex_value
+    changes = []
+    picker.on("color_changed", changes.append)
+    key(window, "V")
+    for invalid in ("#abc", "brand #ABCDEF", "#+12233", "AB CD EF", "#ABCDEF00 extra"):
+        clipboard.write_text(invalid)
+        key(window, "V")
+    assert picker.hex_value == old and not changes
+    clipboard.write_text("#ABCDEF")
+    key(window, "V", ctrl=False)
+    assert picker.hex_value == old
+    missing = ColorPicker(bounds=BOUNDS)
+    window = Window().set_root(missing)
+    window.focus_component(missing)
+    errors = []
+    missing.on("clipboard_error", errors.append)
+    key(window, "V")
+    key(window, "C")
+    assert [e.data["operation"] for e in errors] == ["paste", "copy"]
+    assert all(isinstance(e.data["error"], ClipboardError) for e in errors)
 
 
 def attach(field: Input | TextArea, clipboard: MemoryClipboard) -> Window:

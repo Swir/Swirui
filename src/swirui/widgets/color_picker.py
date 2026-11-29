@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import colorsys
 import math
+from string import hexdigits
 from typing import Literal
 
+from swirui.clipboard import ClipboardError
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
@@ -26,6 +28,8 @@ _VK_LEFT = 0x25
 _VK_UP = 0x26
 _VK_RIGHT = 0x27
 _VK_DOWN = 0x28
+_VK_C = 0x43
+_VK_V = 0x56
 
 _BACKGROUND = Color.from_hex("#06101A")
 _SURFACE = Color.from_hex("#0A1824")
@@ -95,6 +99,7 @@ class ColorPicker(Widget):
     to linear RGB for native rendering while preserving alpha.
     Gray retains the chosen hue. Black also retains the chosen saturation.
     Short panels arrange channels in two columns when each track has room.
+    On Windows, Ctrl+C copies the displayed HEX and Ctrl+V applies a plain RGB or RGBA hex code.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
     native GPU submission without a separate widget renderer.
@@ -649,9 +654,14 @@ class ColorPicker(Widget):
         if event.source is not self or event.default_prevented:
             return
         platform = _platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform is None or platform.ctrl or platform.alt or platform.meta:
+        if not self.enabled or platform is None or platform.alt or platform.meta:
             return
         key_code = platform.key_code
+        if platform.ctrl:
+            if not platform.shift and key_code in (_VK_C, _VK_V):
+                event.prevent_default()
+                self._clipboard_action(event, paste=key_code == _VK_V)
+            return
         if key_code in {_VK_RETURN, _VK_SPACE}:
             self.emit("activated", value=self.value, hex_value=self.hex_value, input_event=event)
         elif key_code == _VK_UP:
@@ -673,6 +683,24 @@ class ColorPicker(Widget):
         else:
             return
         event.prevent_default()
+
+    def _clipboard_action(self, event: Event, *, paste: bool) -> None:
+        window = event.data.get("window") or self.mounted_window
+        if window is None:
+            return
+        try:
+            if not paste:
+                window.set_clipboard_text(self.hex_value)
+                return
+            text = window.get_clipboard_text()
+        except ClipboardError as exc:
+            self.emit("clipboard_error", operation="paste" if paste else "copy",
+                      error=exc, input_event=event)
+            return
+        if text:
+            digits = text.strip().removeprefix("#")
+            if len(digits) in (6, 8) and all(char in hexdigits for char in digits):
+                self.set_color(Color.from_hex(digits), input_event=event)
 
     def _cycle_channel(self, amount: int) -> None:
         channels = self.channels

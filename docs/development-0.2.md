@@ -168,6 +168,21 @@ keyboard focus within the picker. Press End to make the ink opaque. A
 is too tall and there is room for two tracks of at least 128 logical pixels
 each. With `show_alpha=False`, the second row contains only **Value**.
 
+### Copy and paste an exact accent color
+
+On Windows, run `python examples/color_picker_demo.py` from the development
+checkout after beta 5. Copy `#945CE0B3`, click the picker's HEX readout to give
+it focus, and press Ctrl+V. The swatch turns violet at 70% opacity. Adjust
+any channel and press Ctrl+C to copy the updated color into a theme or another app.
+
+![The Windows ink inspector shows the pasted violet color, its full HEX value and the Alpha track at 70 percent](screenshots/paste-hex-color.png)
+
+Paste accepts six RGB digits or eight RGBA digits, with an optional leading
+`#` and surrounding whitespace. Six digits select full opacity. Pickers
+configured with `show_alpha=False` use and copy only RGB. Other clipboard
+text leaves the current color in place. A valid change goes through the
+usual `color_changed` event.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and
