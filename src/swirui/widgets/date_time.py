@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar as _calendar
 from datetime import date, time, timedelta
+from typing import TYPE_CHECKING
 
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
@@ -12,6 +13,10 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .measurement import measure_line_width
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
@@ -166,6 +171,8 @@ class Calendar(_DateTimeWidget):
         self._selected_date = self._clamp(initial)
         month_seed = displayed_month or self._selected_date
         self._displayed_month = date(month_seed.year, month_seed.month, 1)
+        self._grid_font_key: tuple[object, ...] | None = None
+        self._grid_text_widths: dict[tuple[str, float], float] = {}
         self._font_family = self._validate_family(
             font_family if font_family is not None else "Segoe UI"
         )
@@ -338,18 +345,17 @@ class Calendar(_DateTimeWidget):
         for column in range(7):
             weekday = _WEEKDAYS[(self._first_weekday + column) % 7]
             root.add(
-                _text(
+                self._grid_label(
                     f"{self.key}:weekday:{column}",
                     Rect(
-                        self.bounds.x + column * weekday_width + 6.0,
-                        weekday_y + 4.0,
-                        max(0.0, weekday_width - 12.0),
-                        17.0,
+                        self.bounds.x + column * weekday_width,
+                        weekday_y,
+                        weekday_width,
+                        self._WEEKDAY_HEIGHT,
                     ),
                     weekday,
                     11.0,
                     self._muted,
-                    self._font_family,
                 )
             )
         for index, current in enumerate(self.visible_dates()):
@@ -382,22 +388,46 @@ class Calendar(_DateTimeWidget):
             else:
                 color = self._foreground
             root.add(
-                _text(
+                self._grid_label(
                     f"{self.key}:cell:{index}:label",
-                    Rect(
-                        cell.x + 8.0,
-                        cell.y + max(4.0, cell.height * 0.28),
-                        max(0.0, cell.width - 16.0),
-                        20.0,
-                    ),
+                    cell,
                     str(current.day),
                     13.0,
                     color,
-                    self._font_family,
                 )
             )
         self._add_theme_focus_frame(root)
         return root
+
+    def _grid_label(
+        self, key: str, cell: Rect, label: str, size: float, color: Color
+    ) -> SceneNode:
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        font_key = (self._font_family, scale, shaper)
+        if self._grid_font_key != font_key:
+            self._grid_text_widths.clear()
+            self._grid_font_key = font_key
+        metric = (label, size)
+        if metric not in self._grid_text_widths:
+            self._grid_text_widths[metric] = measure_line_width(
+                label, size, self._font_family, scale, shaper,
+            )
+        # Allow a physical pixel for rounding fractional glyph advances at the text clip.
+        width = min(cell.width, self._grid_text_widths[metric] + 1.0 / scale)
+        height = min(cell.height, size * 1.35)
+        bounds = Rect(
+            cell.x + (cell.width - width) / 2,
+            cell.y + (cell.height - height) / 2,
+            width,
+            height,
+        )
+        return _text(key, bounds, label, size, color, self._font_family)
+
+    def on_unmount(self, window: Window) -> None:
+        self._grid_font_key = None
+        super().on_unmount(window)
 
     def accessibility_snapshot(
         self,

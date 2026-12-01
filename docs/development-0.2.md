@@ -58,6 +58,26 @@ Set `save.text_align` to `"left"`, `"center"` or `"right"` to position the
 caption inside the button's padding. The default `"auto"` on regular buttons
 uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
+## Fit a calendar in a sidebar
+
+In the development checkout after beta 7, a 196-DIP calendar gives each weekday
+a 28-DIP column. Day numbers and weekday captions are centered using the active
+font. Two-digit dates use the available column width as the panel narrows.
+
+```python
+from datetime import date
+
+from swirui import Calendar
+from swirui.rendering import Rect
+
+calendar = Calendar(bounds=Rect(12, 12, 196, 246), selected_date=date(2026, 10, 28))
+```
+
+Add the calendar to a themed panel to inherit its font and palette. Both calendars
+below show Wednesday, October 28 selected in a native Windows/wgpu frame.
+
+![October 2026 at 196 DIP in dark and light themes, with 28 centered under Wed](screenshots/compact-calendar.png)
+
 ## Theme the file and folder pickers
 
 From the beta 7 source checkout, run `python examples/file_picker_demo.py`.

@@ -87,6 +87,29 @@ def test_calendar_range_validation_and_clamping() -> None:
         calendar.date_at_cell(6, 0)
 
 
+@pytest.mark.parametrize("width", [196, 392])
+def test_calendar_centers_grid_labels_in_their_own_columns(width: int) -> None:
+    calendar = Calendar(
+        bounds=Rect(13, 17, width, 246), selected_date=date(2026, 10, 28),
+        first_weekday=6, key="month",
+    )
+    nodes = {node.key: node for node in calendar.build_scene_node().walk()}
+    for index, day in enumerate(calendar.visible_dates()):
+        row, column = divmod(index, 7)
+        cell = calendar.cell_bounds(row, column)
+        label = nodes[f"month:cell:{index}:label"]
+        assert label.text == str(day.day)
+        assert label.bounds.x + label.bounds.width / 2 == pytest.approx(cell.x + cell.width / 2)
+        assert label.bounds.y + label.bounds.height / 2 == pytest.approx(cell.y + cell.height / 2)
+        assert cell.x <= label.bounds.x and label.bounds.right <= cell.right
+    for column, weekday in enumerate(("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")):
+        label = nodes[f"month:weekday:{column}"]
+        cell = calendar.cell_bounds(0, column)
+        assert label.text == weekday
+        assert label.bounds.x + label.bounds.width / 2 == pytest.approx(cell.x + cell.width / 2)
+        assert label.bounds.bottom <= cell.y
+
+
 def test_date_picker_adjustment_scene_and_accessibility() -> None:
     picker = DatePicker(
         bounds=Rect(0.0, 0.0, 300.0, 62.0),

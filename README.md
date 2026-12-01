@@ -570,6 +570,9 @@ directory, selected entry and scroll position. [Try both pickers in a light them
 `python examples/picker_gallery.py` opens Details, a synchronized calendar/date/time
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
+In the development checkout after beta 7, `Calendar` centers dates beneath their
+weekday headings even in a 196-DIP sidebar. [See the compact calendar in both appearances](docs/development-0.2.md#fit-a-calendar-in-a-sidebar).
+
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
 convert to the renderer's linear RGB, preserving alpha. In beta 6,
 you can choose a hue while the swatch is gray, then raise saturation to apply it.

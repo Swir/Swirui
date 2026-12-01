@@ -136,5 +136,31 @@ def test_calendar_and_pickers_native_input_keep_persistent_wgpu_context() -> Non
         assert "native-date-picker:segment:2:value" in scene_keys
         assert "native-time-picker:segment:1:value" in scene_keys
         assert runtime.generation > 1
+
+        # A two-digit day and a three-letter weekday keep their ink when the panel narrows.
+        calendar.set_selected_date(date(2026, 9, 15))
+        index = calendar.visible_dates().index(date(2026, 9, 28))
+        ink_widths = []
+        for panel_width in (392, 196):
+            calendar.bounds = Rect(80, 40, panel_width, 246)
+            renderer.render(window, root)
+            width, _, frame = renderer._contexts[hwnd].read_scene_rgba()
+            day_cell = calendar.cell_bounds(*divmod(index, 7))
+            wednesday = calendar.cell_bounds(0, 2)
+            header = Rect(wednesday.x, wednesday.y - 24, wednesday.width, 24)
+            spans = []
+            for box in (day_cell, header):
+                scale = window.scale
+                xs = [
+                    x for y in range(round(box.y * scale), round(box.bottom * scale))
+                    for x in range(round(box.x * scale), round(box.right * scale))
+                    if frame[4 * (y * width + x) + 1] > 90
+                ]
+                assert xs
+                center = (box.x + box.width / 2) * scale
+                assert (min(xs) + max(xs) + 1) / 2 == pytest.approx(center, abs=2 * scale)
+                spans.append(max(xs) - min(xs) + 1)
+            ink_widths.append(spans)
+        assert ink_widths[1] == pytest.approx(ink_widths[0], abs=1)
     finally:
         app.stop()
