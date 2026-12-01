@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from swirui import AccessibilityRole, Terminal
-from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
+from swirui import AccessibilityRole, Button, Panel, Terminal, Window, mount
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Rect
 from swirui.rendering.scene import SceneNodeKind
 
@@ -90,6 +90,46 @@ def test_terminal_edit_submit_and_history_navigation() -> None:
         platform_event=_event(PlatformEventKind.KEY_DOWN, key_code=0x28),
     )
     assert terminal.input_text == ""
+
+
+def test_window_routes_console_edits_submission_and_history() -> None:
+    window = Window(width=400, height=230)
+    terminal = Terminal(bounds=Rect(10, 10, 380, 150), prompt="> ")
+    button = Button("Continue", bounds=Rect(10, 170, 100, 40))
+    panel = Panel(bounds=Rect(0, 0, 400, 230))
+    panel.add(terminal, button)
+    mount(window, panel)
+    commands: list[str] = []
+    terminal.on("submitted", lambda event: commands.append(event.data["command"]))
+
+    def key(code: int) -> None:
+        window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=code))
+
+    def type_text(text: str) -> None:
+        window._apply_platform_event(_event(PlatformEventKind.TEXT_INPUT, text=text))
+
+    click = PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, _WINDOW, x=50, y=90, button=PointerButton.LEFT
+    )
+    window._apply_platform_event(click)
+    assert window.focused_component is terminal
+    type_text("staus")
+    key(0x25)
+    key(0x25)
+    type_text("t")
+    assert terminal.input_text == "status" and terminal.caret_index == 4
+    window._apply_platform_event(click)
+    assert terminal.caret_index == len("status")
+    key(0x0D)
+    type_text("\r")
+    assert commands == ["status"] and terminal.lines == ("> status",)
+    type_text("he")
+    key(0x26)
+    assert terminal.input_text == "status"
+    key(0x28)
+    assert terminal.input_text == "he"
+    key(0x09)
+    assert window.focused_component is button
 
 
 def test_terminal_scene_virtualizes_scrollback_and_exposes_accessibility() -> None:

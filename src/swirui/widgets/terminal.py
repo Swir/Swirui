@@ -693,7 +693,7 @@ class Terminal(Widget):
 
     @staticmethod
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        value = event.data.get("platform_event")
+        value = event.data.get("event", event.data.get("platform_event"))
         if not isinstance(value, PlatformEvent) or value.kind is not kind:
             return None
         return value

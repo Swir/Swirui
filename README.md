@@ -590,6 +590,9 @@ supported foreground codes can be overridden with `ansi_colors={31: Color(...)}`
 these colors use encoded sRGB, like text. DockWorkspace itself accepts Left/Right
 and Home/End to activate panes when it has keyboard focus. The example interprets
 only `help`, `status` and `clear` in Python and never executes shell commands.
+In the development checkout after beta 7, click inside **Console**, type `status`
+and press Enter to see the Workbench reply. Press ↑ to recall the command and ↓
+to return to your unfinished input. [See the console after a command](docs/screenshots/workbench-console-input.png).
 
 The current native core preserves painter order between interleaved primitive
 types in ordinary scenes, including glass boundaries. Older native wheels and
