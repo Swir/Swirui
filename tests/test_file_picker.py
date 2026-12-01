@@ -75,6 +75,41 @@ def test_file_picker_navigation_confirmation_and_filter_switch(tmp_path: Path) -
     assert picker.current_directory == tmp_path.absolute()
 
 
+@pytest.mark.parametrize("picker_type", [FilePicker, FolderPicker])
+def test_return_to_parent_reveals_the_folder_just_left(tmp_path, picker_type):
+    for index in range(10):
+        (tmp_path / f"project-{index}").mkdir()
+    child = tmp_path / "project-9"
+    picker = picker_type(directory=child, bounds=Rect(0, 0, 400, 180))
+    selections = []
+    for event in ("entries_changed", "directory_changed"):
+        picker.on(event, lambda e: selections.append((e.type, picker.selected_path)))
+
+    picker.navigate_parent()
+    assert selections == [("entries_changed", child), ("directory_changed", child)]
+    assert picker.scroll_row > 0
+    assert picker.selected_index in picker.visible_range()
+    assert picker.row_bounds(picker.selected_index).bottom <= picker.body_bounds().bottom
+    assert any(row.selected and row.name == child.name
+               for row in picker.accessibility_snapshot().children)
+    picker.activate_selected()
+    assert picker.current_directory == child
+
+
+def test_return_to_parent_falls_back_when_child_is_hidden_or_removed(tmp_path):
+    visible = tmp_path / "Samples"
+    hidden = tmp_path / ".draft"
+    visible.mkdir()
+    hidden.mkdir()
+    picker = FolderPicker(directory=hidden, bounds=Rect(0, 0, 400, 180))
+    picker.navigate_parent()
+    assert picker.selected_folder == visible
+    picker.navigate_to(visible)
+    visible.rmdir()
+    picker.navigate_parent()
+    assert picker.entries == () and picker.selected_folder == tmp_path
+
+
 def test_folder_picker_only_lists_folders_and_confirms_current_directory(tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"

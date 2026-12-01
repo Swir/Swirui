@@ -240,7 +240,7 @@ class _PathPicker(Widget):
             self._directory = target
             self._selected = None
             self._scroll = 0
-            self.refresh(preserve_selection=False)
+            self._refresh_entries(previous if target == previous.parent else None)
             self.emit("directory_changed", directory=target, previous=previous)
         return self
 
@@ -249,7 +249,10 @@ class _PathPicker(Widget):
         return self if parent == self._directory else self.navigate_to(parent)
 
     def refresh(self, *, preserve_selection: bool = True) -> Self:
-        previous = self.selected_path if preserve_selection else None
+        self._refresh_entries(self.selected_path if preserve_selection else None)
+        return self
+
+    def _refresh_entries(self, preferred_path: Path | None) -> None:
         try:
             entries = self._scan()
         except OSError as exc:
@@ -260,7 +263,7 @@ class _PathPicker(Widget):
             self._error = None
         self._entries = entries
         self._label_key = None
-        self._selected = self._find(previous)
+        self._selected = self._find(preferred_path)
         if self._selected is None:
             self._selected = 0 if entries else None
         self._scroll = max(0, min(self._scroll, self._max_scroll()))
@@ -268,7 +271,6 @@ class _PathPicker(Widget):
         self._sync_a11y()
         self.invalidate(reason="filesystem")
         self.emit("entries_changed", directory=self._directory, count=len(entries))
-        return self
 
     def select_index(self, index: int) -> Self:
         normalized = int(index)

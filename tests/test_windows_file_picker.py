@@ -127,6 +127,7 @@ def test_file_picker_native_input_keeps_persistent_wgpu_context() -> None:
 
             library = directory / "Editorial workspace" / "Approved palettes"
             library.mkdir(parents=True)
+            (library.parent / "00 Archive").mkdir()
             long_file = library / "Northline custom material library for publication - Midnight.txt"
             long_file.touch()
             picker.navigate_to(library)
@@ -152,5 +153,12 @@ def test_file_picker_native_input_keeps_persistent_wgpu_context() -> None:
             _send_key(user32, hwnd, 0x0D)
             app.process_events()
             assert confirmed[-1] == long_file
+            _send_key(user32, hwnd, 0x08)
+            app.process_events()
+            assert window.focused_component is picker
+            assert picker.current_directory == library.parent and picker.selected_path == library
+            _send_key(user32, hwnd, 0x0D)
+            app.process_events()
+            assert picker.current_directory == library and confirmed == [selected_file, long_file]
         finally:
             app.stop()

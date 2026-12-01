@@ -567,6 +567,10 @@ In beta 7, `FilePicker` and `FolderPicker`
 inherit your application’s theme. Switching appearance keeps the current
 directory, selected entry and scroll position. [Try both pickers in a light theme](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#theme-the-file-and-folder-pickers).
 
+In the development checkout after beta 7, press **Backspace** in either picker
+to go up one level with the folder you just left selected and in view.
+[Try keyboard folder navigation](docs/development-0.2.md#return-to-the-folder-you-just-left).
+
 `python examples/picker_gallery.py` opens Details, a synchronized calendar/date/time
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
