@@ -937,6 +937,16 @@ Notes and the passage stays in view. Click a visible line to resume there.
 
 ![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
 
+### Keep a partial autocomplete query
+
+From the development checkout after beta 7, run `python examples/text_editing_gallery.py`.
+In **Find an idea…**, type `Des` and press **Down** to highlight **Design a
+calmer canvas**. Press **Shift+Tab** to return to the code editor. The popup
+closes and the field keeps `Des`. Focus the field again and press **Down**,
+then **Tab** or **Enter**, to accept the full suggestion.
+
+![Compose on Windows after Shift+Tab, with Des in the ideas field and keyboard focus on the code editor](screenshots/compose-autocomplete-backtab.png)
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.

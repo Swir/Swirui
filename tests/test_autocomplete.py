@@ -4,6 +4,7 @@ import pytest
 
 from swirui import Autocomplete as PublicAutocomplete
 from swirui import AutocompleteProvider as PublicAutocompleteProvider
+from swirui import Button, Panel, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering.geometry import Rect
 from swirui.rendering.scene import SceneNodeKind
@@ -122,6 +123,39 @@ def test_autocomplete_read_only_does_not_swallow_unaccepted_tab() -> None:
     assert control.value == "sw"
     assert accepted == []
     assert control.suggestions_open
+
+
+def test_shift_tab_leaves_highlighted_suggestion_without_committing() -> None:
+    window = Window()
+    root = Panel(bounds=Rect(0, 0, 400, 220))
+    before = Button("Before", bounds=Rect(10, 10, 100, 32))
+    field = Autocomplete("sw", items=("SwirUI", "SwirEngine"), bounds=Rect(10, 60, 260, 44))
+    after = Button("After", bounds=Rect(10, 170, 100, 32))
+    root.add(before, field, after)
+    mount(window, root)
+    window.focus_component(field)
+    accepted = []
+    field.on("suggestion_accepted", lambda event: accepted.append(event.data["suggestion"]))
+
+    def press(key_code: int, *, shift: bool = False) -> None:
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, _WINDOW, key_code=key_code, shift=shift)
+        )
+
+    press(0x28)
+    assert field.selected_suggestion == "SwirUI"
+    press(0x09, shift=True)
+    assert window.focused_component is before
+    assert field.value == "sw" and not field.suggestions_open and not accepted
+
+    press(0x09)
+    assert window.focused_component is field
+    press(0x28)
+    press(0x09)
+    assert window.focused_component is field and field.value == "SwirUI"
+    assert accepted == ["SwirUI"] and not field.suggestions_open
+    press(0x09)
+    assert window.focused_component is after
 
 
 def test_autocomplete_ctrl_space_forces_open_and_escape_closes() -> None:

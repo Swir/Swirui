@@ -562,6 +562,9 @@ contrast. `Theme(monospace_family="Consolas")` changes editor typography indepen
 of the normal `font_family`; an explicit editor font still takes precedence.
 `Autocomplete` inherits popup surfaces, selection colors, font and radius without
 re-running its provider or changing its query, selected suggestion or input selection.
+In the development checkout after beta 7, **Shift+Tab** returns to the previous
+control and keeps your typed query. **Tab** or **Enter** accepts a highlighted
+suggestion. [Try it in Compose](docs/development-0.2.md#keep-a-partial-autocomplete-query).
 
 In beta 7, `FilePicker` and `FolderPicker`
 inherit your application’s theme. Switching appearance keeps the current

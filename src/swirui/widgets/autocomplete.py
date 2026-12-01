@@ -344,7 +344,7 @@ class Autocomplete(Input):
                 return
 
             if (
-                key in (_VK_RETURN, _VK_TAB)
+                (key == _VK_RETURN or (key == _VK_TAB and not platform_event.shift))
                 and self.selected_suggestion is not None
                 and self._accept_selected_suggestion(input_event=event)
             ):
