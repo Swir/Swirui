@@ -129,3 +129,28 @@ def test_terminal_preserves_incomplete_ansi_sequence_across_writes() -> None:
     assert terminal.lines == ("green",)
     scene = terminal.build_scene_node()
     assert all("\x1b" not in (node.text or "") for node in scene.walk())
+
+
+def test_terminal_appends_contiguous_output_without_per_character_updates() -> None:
+    from unittest.mock import patch
+
+    terminal = Terminal(bounds=Rect(0, 0, 480, 180))
+    chunk = "build/zażółć/" * 100
+    with patch.object(terminal, "_append_span", wraps=terminal._append_span) as append:
+        terminal.write(chunk)
+        terminal.writeln(chunk)
+    assert terminal.lines == (chunk * 2,)
+    assert append.call_count <= 2
+
+
+def test_terminal_preserves_text_and_colors_around_output_controls() -> None:
+    terminal = Terminal(bounds=Rect(0, 0, 600, 220))
+    terminal.write("temporary\rdone\t42\x07!\r\n\bα\x1b[3")
+    terminal.write("2m✓X\b\x1b[0m\x00 ready\n")
+    assert terminal.lines == ("done    42!", "α✓ ready")
+    spans = [
+        node for node in terminal.build_scene_node().walk()
+        if node.kind is SceneNodeKind.TEXT and ":line:1:span:" in node.key
+    ]
+    assert [node.text for node in spans] == ["α", "✓", " ready"]
+    assert spans[0].fill == spans[2].fill != spans[1].fill
