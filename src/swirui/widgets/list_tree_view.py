@@ -183,6 +183,10 @@ class ListView(Widget):
 
     @property
     def selected_indices(self) -> tuple[int, ...]:
+        if not self._selected_keys:
+            return ()
+        if len(self._selected_keys) == 1 and self._selected_index is not None:
+            return (self._selected_index,)
         return tuple(
             index for index, item in enumerate(self._items) if item.key in self._selected_keys
         )

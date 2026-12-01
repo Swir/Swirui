@@ -61,6 +61,30 @@ def test_list_view_virtualizes_large_collection_and_accessibility() -> None:
     assert any(child.selected for child in snapshot.children)
 
 
+def test_single_selection_events_do_not_probe_unrelated_row_keys() -> None:
+    class UnrelatedKey:
+        probes = 0
+
+        def __hash__(self) -> int:
+            self.probes += 1
+            return object.__hash__(self)
+
+    key = UnrelatedKey()
+    rows = (ListItem(key, "Other"), ListItem("a", "A"), ListItem("b", "B"))
+    view = ListView(rows, bounds=Rect(0, 0, 320, 120), selection_mode="multiple")
+    view.select_indices((2, 1))
+    view.set_items(tuple(reversed(rows)))
+    events = []
+    view.on("selection_changed", lambda event: events.append(
+        (event.data["indices"], event.data["items"])
+    ))
+    key.probes = 0
+    view.select_index(0)
+    view.clear_selection()
+    assert events == [((0,), (rows[2],)), ((), ())]
+    assert key.probes == 0
+
+
 def test_list_view_rejects_duplicate_keys_and_skips_disabled_rows() -> None:
     with pytest.raises(ValueError, match="item keys must be unique"):
         ListView(
