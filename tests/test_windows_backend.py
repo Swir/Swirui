@@ -65,6 +65,42 @@ def _isolated_backend(label: str) -> Win32PlatformBackend:
     return backend
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 character messages require Windows")
+def test_win32_joins_utf16_input_per_window_across_polls() -> None:
+    backend = _isolated_backend("utf16")
+    backend.initialize()
+    try:
+        first = backend.create_window(NativeWindowSpec("First", 320, 240))
+        second = backend.create_window(NativeWindowSpec("Second", 320, 240))
+        send = backend._user32.SendMessageW
+        send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        send.restype = ctypes.c_ssize_t
+        backend.poll_events()
+
+        def typed():
+            return [(e.window, e.text) for e in backend.poll_events()
+                    if e.kind is PlatformEventKind.TEXT_INPUT]
+
+        send(first.value, 0x0102, 0xD83C, 1)
+        assert typed() == []
+        send(second.value, 0x0102, ord("ł"), 1)
+        send(second.value, 0x0102, 0xD834, 1)
+        send(first.value, 0x0102, 0xDF0D, 1)
+        send(second.value, 0x0102, 0xDD1E, 1)
+        assert typed() == [(second, "ł"), (first, "🌍"), (second, "𝄞")]
+
+        # An interrupted pair must not corrupt subsequent input or cross a focus change.
+        for unit in (0xD800, 0xD83C, 0xDF0D, 0xDC00, 0xD800, ord("A")):
+            send(first.value, 0x0102, unit, 1)
+        assert "".join(text for _, text in typed()) == "\uFFFD🌍\uFFFD\uFFFDA"
+        send(first.value, 0x0102, 0xD83C, 1)
+        send(first.value, 0x0008, 0, 0)  # WM_KILLFOCUS
+        send(first.value, 0x0102, 0xDF0D, 1)
+        assert typed() == [(first, "\uFFFD")]
+    finally:
+        backend.shutdown()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 smoke test requires Windows")
 def test_win32_backend_creates_real_native_window() -> None:
     backend = _isolated_backend("native")

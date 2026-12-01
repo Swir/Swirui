@@ -624,6 +624,11 @@ At most 4096 spans per scene node and 512 visible editor spans per frame are use
 Older cores retain legacy editor overlays and reject explicitly supplied rich
 text nodes. Run `python examples/text_editing_gallery.py` for editable notes and code.
 
+In the Windows development checkout after beta 7, typing a supplementary
+Unicode character such as 🌍 inserts one Python character. In the Compose
+example, insert 🌍 inside the title string, then use Ctrl+Z and Ctrl+Y to
+undo and redo that edit. [See the native Windows capture](docs/screenshots/compose-unicode-input.png).
+
 Headless, portable and older native cores retain deterministic estimated widths.
 This is not complete IME,
 grapheme-aware keyboard navigation or bidirectional cursor-affinity support.
