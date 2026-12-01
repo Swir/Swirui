@@ -1,11 +1,55 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
-from swirui import ColorPicker, Window, mount
+from swirui import FUTURE_DARK, FUTURE_LIGHT, ColorPicker, Panel, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Color, Rect
+
+
+@pytest.mark.parametrize(("theme", "accent", "role"), [
+    (FUTURE_DARK, "#15171F", "text"),
+    (FUTURE_LIGHT, "#FFFFFF", "text"),
+    (FUTURE_LIGHT, "#777777", "text"),
+    (FUTURE_LIGHT, "#686868", "accent"),
+])
+def test_active_channel_ink_and_marker_follow_the_palette(theme, accent, role):
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), key="ink")
+    panel = Panel(bounds=Rect(0, 0, 400, 220), theme=theme).add(picker)
+    picker.activate_channel("saturation")
+    panel.theme = theme.with_accent(accent)
+    nodes = {node.key: node for node in picker.build_scene_node().walk()}
+    label = nodes["ink:label:saturation"]
+    assert label.fill == panel.theme.text_color(role)
+    assert nodes["ink:label:hue"].fill == panel.theme.text_color("muted")
+    marker = nodes["ink:channel-marker:saturation"]
+    assert marker.fill == panel.theme.surface_color(role)
+    assert not marker.hit_testable
+    assert picker.track_bounds("hue").right < marker.bounds.x
+    assert marker.bounds.right <= label.bounds.x
+    assert "ink:channel-marker:hue" not in nodes
+
+    picker.enabled = False
+    disabled = {node.key: node for node in picker.build_scene_node().walk()}
+    assert disabled["ink:label:saturation"].fill == panel.theme.text_color("disabled_text")
+    assert "ink:channel-marker:saturation" not in disabled
+
+
+@pytest.mark.parametrize(("surface", "accent", "text", "expected"), [
+    ("#FFFFFF", "#00000008", "#333333", "#333333"),
+    ("#FFFFFF", "#000000FE", "#333333", "#000000FE"),
+    ("#FFFFFF", "#FFFFFF", "#EEEEEE", "#000000"),
+    ("#181818", "#202020", "#242424", "#FFFFFF"),
+    ("#FFFFFF80", "#121212", "#333333", "#333333"),
+])
+def test_active_label_with_transparent_or_low_contrast_inks(surface, accent, text, expected):
+    palette = replace(FUTURE_LIGHT.palette, surface=surface, accent=accent, text=text)
+    picker = ColorPicker(bounds=Rect(0, 0, 360, 200), theme=replace(FUTURE_LIGHT, palette=palette))
+    label = next(n for n in picker.build_scene_node().walk() if n.key.endswith(":label:hue"))
+    assert label.fill == Color.from_hex(expected)
 
 
 @pytest.mark.parametrize("alpha", [True, False])

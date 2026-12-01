@@ -10,7 +10,15 @@ from typing import Literal
 from swirui.clipboard import ClipboardError
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
+from swirui.rendering.geometry import (
+    Color,
+    CornerRadius,
+    Path2D,
+    Point,
+    Rect,
+    linear_contrast_ratio,
+    mix_linear_colors,
+)
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
@@ -432,14 +440,25 @@ class ColorPicker(Widget):
     def _append_channel(self, root: SceneNode, channel: ColorChannel) -> None:
         track = self.track_bounds(channel)
         label_y = track.y - self._LABEL_HEIGHT
+        ink = self._muted if self.enabled else self._disabled_text
+        if self.enabled and channel == self._active_channel:
+            ink = self._active_label_color()
+            root.add(SceneNode(
+                key=f"{self.key}:channel-marker:{channel}",
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=Rect(track.x - 8, label_y + 4, 3, 8),
+                fill=_linear_color(ink),
+                corner_radius=CornerRadius.uniform(1.5),
+                z_index=5,
+                hit_testable=False,
+            ))
         root.add(
             _text(
                 f"{self.key}:label:{channel}",
                 Rect(track.x, label_y, max(0.0, track.width - 70.0), self._LABEL_HEIGHT),
                 _LABELS[channel],
                 11.0,
-                (self._disabled_text if not self.enabled else self._accent
-                 if channel == self._active_channel else self._muted),
+                ink,
                 self._font_family,
             ),
             _text(
@@ -520,6 +539,23 @@ class ColorPicker(Widget):
                     hit_testable=False,
                 )
             )
+
+    def _active_label_color(self) -> Color:
+        if self._theme is None:
+            return self._accent
+        if self._background.a < 1:
+            # The parent supplies the backdrop. Use the theme's regular caption color.
+            return self._foreground
+        for ink in (self._accent, self._foreground):
+            surface_ink = _linear_color(ink)
+            if ink.a < 1:
+                surface_ink = mix_linear_colors(self._background, surface_ink.with_alpha(1), ink.a)
+            if linear_contrast_ratio(surface_ink, self._background) >= 4.5:
+                return ink
+        return max(
+            (Color(0, 0, 0), Color(1, 1, 1)),
+            key=lambda neutral: linear_contrast_ratio(neutral, self._background),
+        )
 
     def _append_checkerboard(self, root: SceneNode, bounds: Rect, name: str) -> None:
         if bounds.width <= 0 or bounds.height <= 0:

@@ -221,6 +221,21 @@ In an application, `color_changed` fires when the output RGBA color changes.
 Assigning gray through `picker.value` or `picker.set_hex()` preserves the
 chosen hue. Assigning black preserves both hue and saturation.
 
+### Find the active color channel
+
+From the development checkout after beta 7, run `python examples/responsive_tabs.py`
+on Windows. Copy `#15171F`, click the HEX readout in **Accent color adjustments**
+and press Ctrl+V. This sets the accent to the same color as the dark picker surface.
+Press Down to select **Saturation**. The short bar beside its name shows which
+channel Left and Right will adjust.
+
+![The dark Palette notebook with accent #15171F and a bright bar beside Saturation](screenshots/notebook-active-channel.png)
+
+On an opaque picker surface, the active caption uses your accent when its
+contrast ratio reaches 4.5:1. Otherwise it tries the theme's text color and
+then black or white. Translucent picker surfaces use the theme's text color.
+The swatch and HEX readout keep the exact color you chose.
+
 ### Edit opacity in a short inspector
 
 Run `python examples/color_picker_demo.py` from the beta 6 source checkout.
