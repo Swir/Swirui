@@ -31,6 +31,7 @@ _WM_SIZE = 0x0005
 _WM_SETFOCUS = 0x0007
 _WM_KILLFOCUS = 0x0008
 _WM_CLOSE = 0x0010
+_WM_NCDESTROY = 0x0082
 _WM_DISPLAYCHANGE = 0x007E
 _WM_KEYDOWN = 0x0100
 _WM_KEYUP = 0x0101
@@ -131,6 +132,7 @@ class Win32PlatformBackend:
         self._class_name = f"SwirUI.NativeWindow.{next(_WINDOW_CLASS_IDS)}"
         self._events: deque[PlatformEvent] = deque()
         self._windows: set[NativeWindowHandle] = set()
+        self._pending_high_surrogates: dict[NativeWindowHandle, int] = {}
 
         win_dll: Any = ctypes.__dict__["WinDLL"]
         self._user32: Any = win_dll("user32", use_last_error=True)
@@ -594,7 +596,10 @@ class Win32PlatformBackend:
             elif message == _WM_SETFOCUS:
                 self._events.append(PlatformEvent(PlatformEventKind.FOCUS, handle, focused=True))
             elif message == _WM_KILLFOCUS:
+                self._pending_high_surrogates.pop(handle, None)
                 self._events.append(PlatformEvent(PlatformEventKind.FOCUS, handle, focused=False))
+            elif message == _WM_NCDESTROY:
+                self._pending_high_surrogates.pop(handle, None)
             elif message == _WM_MOUSEMOVE:
                 self._events.append(
                     self._pointer_event(PlatformEventKind.POINTER_MOVE, handle, lparam, wparam)
@@ -628,7 +633,7 @@ class Win32PlatformBackend:
                     PlatformEvent(PlatformEventKind.KEY_UP, handle, key_code=int(wparam))
                 )
             elif message == _WM_CHAR:
-                text = chr(int(wparam)) if int(wparam) <= 0x10FFFF else ""
+                text = self._decode_character(handle, int(wparam))
                 if text:
                     self._events.append(
                         PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text=text)
@@ -642,6 +647,19 @@ class Win32PlatformBackend:
                 lparam,
             )
         )
+
+    def _decode_character(self, handle: NativeWindowHandle, code: int) -> str:
+        """Join WM_CHAR's UTF-16 units before routing text to the editor."""
+        pending = self._pending_high_surrogates.pop(handle, None)
+        if 0xD800 <= code <= 0xDBFF:
+            self._pending_high_surrogates[handle] = code
+            return "" if pending is None else "\uFFFD"
+        if 0xDC00 <= code <= 0xDFFF:
+            if pending is None:
+                return "\uFFFD"
+            return chr(0x10000 + (pending - 0xD800) * 0x400 + (code - 0xDC00))
+        text = chr(code) if code <= 0x10FFFF else ""
+        return text if pending is None else "\uFFFD" + text
 
     @staticmethod
     def _pointer_event(
