@@ -338,7 +338,7 @@ class CodeEditor(TextArea):
 
     @property
     def line_count(self) -> int:
-        return self._value.count("\n") + 1
+        return len(self._lines())
 
     @property
     def first_visible_line(self) -> int:
@@ -476,7 +476,7 @@ class CodeEditor(TextArea):
         root.add(overlay)
         syntax_lines = self._syntax_lines()
         line_starts = self._line_starts()
-        source_lines = self._value.split("\n")
+        source_lines = self._lines()
         char_width = self._estimated_char_width()
         visible_columns = max(1, int((content.width + self._horizontal_offset) / char_width) + 2)
         stop = min(len(source_lines), first_line + visible_lines)
@@ -902,7 +902,7 @@ class CodeEditor(TextArea):
         ):
             return self._minimap_cache
 
-        lines = self._value.split("\n")
+        lines = self._lines()
         total = max(1, len(lines))
         buckets: list[tuple[float, float]] = []
         max_columns = 120.0

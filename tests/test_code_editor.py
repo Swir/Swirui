@@ -194,6 +194,36 @@ def test_code_editor_can_hide_line_numbers_without_losing_editing_surface() -> N
     assert editor.value.endswith("\ngamma")
 
 
+def test_scroll_reuses_indexed_source_and_refreshes_it_after_edits():
+    source = "item = 1\n" * 100
+    editor = CodeEditor(source, bounds=Rect(0, 0, 500, 160), language="python", show_minimap=True)
+    editor.build_scene_node()
+
+    class IndexedSource(str):
+        def count(self, *args, **kwargs):
+            raise AssertionError("Scrolling recounted the entire document")
+
+        def split(self, *args, **kwargs):
+            raise AssertionError("Scrolling split the entire document again")
+
+    editor._value = IndexedSource(source)
+    assert editor.scroll_to_line(50)
+    editor.bounds = Rect(0, 0, 500, 120)
+    scene = editor.build_scene_node()
+    assert editor.visible_line_range[0] == 50
+    assert any(node.key.endswith(":line-number:50") for node in scene.walk())
+
+    editor.value = "return 1\r\n"
+    assert editor.line_count == 2
+    editor.select(len(editor.value), len(editor.value))
+    editor.emit("text_input", event=_event(PlatformEventKind.TEXT_INPUT, text="\n"))
+    assert editor.line_count == 3
+    assert editor.undo() and editor.line_count == 2
+    assert editor.redo() and editor.line_count == 3
+    editor.value = ""
+    assert editor.line_count == 1
+
+
 def test_python_syntax_highlighting_colors_core_tokens_and_multiline_strings() -> None:
     source = (
         "@decorator\n"
