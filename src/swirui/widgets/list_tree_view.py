@@ -561,21 +561,26 @@ class ListView(Widget):
     def _navigation_target(self, key_code: int | None) -> int | None:
         current = self._selected_index
         if key_code == _VK_HOME:
-            candidate = 0
-        elif key_code == _VK_END:
-            candidate = len(self._items) - 1
-        elif key_code == _VK_UP:
-            candidate = 0 if current is None else max(0, current - 1)
-        elif key_code == _VK_DOWN:
-            candidate = 0 if current is None else min(len(self._items) - 1, current + 1)
-        elif key_code in (_VK_PRIOR, _VK_NEXT):
+            return self._nearest_enabled_index(0, 1)
+        if key_code == _VK_END:
+            return self._nearest_enabled_index(len(self._items) - 1, -1)
+        if key_code in (_VK_UP, _VK_DOWN):
+            if current is None:
+                return self._nearest_enabled_index(0, 1)
+            direction = -1 if key_code == _VK_UP else 1
+            return self._nearest_enabled_index(current + direction, direction)
+        if key_code in (_VK_PRIOR, _VK_NEXT):
             page = max(1, int(self.bounds.height // self._item_height))
             origin = 0 if current is None else current
             direction = -1 if key_code == _VK_PRIOR else 1
             candidate = min(len(self._items) - 1, max(0, origin + direction * page))
-        else:
-            return None
-        return self._nearest_enabled_index(candidate, -1 if key_code in (_VK_UP, _VK_PRIOR) else 1)
+            target = self._nearest_enabled_index(candidate, direction)
+            if target is None:
+                # Only disabled rows remain past the page target. Land on the
+                # last selectable row before that edge.
+                target = self._nearest_enabled_index(candidate, -direction)
+            return target
+        return None
 
     def _nearest_enabled_index(self, origin: int, direction: int) -> int | None:
         if not self._items:

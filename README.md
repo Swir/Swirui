@@ -547,6 +547,9 @@ a filterable/editable sample portfolio, 2,000 virtualized assets, a retained fil
 tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palette
 with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
+In lists and expanded trees, Home and End select the first and last enabled rows.
+Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
+Hold Shift in a multi-select list or tree to extend the selection.
 This interactive showcase is not the future visual application editor.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code

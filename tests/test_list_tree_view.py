@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import ListItem, ListView, TreeNode, TreeView
+from swirui import ListItem, ListView, TreeNode, TreeView, Window, mount
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
 
 
@@ -105,6 +106,60 @@ def test_list_view_rejects_duplicate_keys_and_skips_disabled_rows() -> None:
     view.select_index(2)
     assert view.selected_item is not None
     assert view.selected_item.key == 3
+
+
+@pytest.mark.parametrize("tree", [False, True], ids=["list", "tree"])
+def test_keyboard_navigation_skips_disabled_edges_and_extends_from_anchor(tree):
+    enabled = {2, 3, 6, 7}
+    bounds = Rect(0, 0, 240, 60)
+    if tree:
+        view = TreeView(
+            [TreeNode(i, str(i), disabled=i not in enabled) for i in range(10)],
+            bounds=bounds, item_height=20, selection_mode="multiple",
+        )
+    else:
+        view = ListView(
+            [ListItem(i, str(i), disabled=i not in enabled) for i in range(10)],
+            bounds=bounds, item_height=20, selection_mode="multiple",
+        )
+    window = Window()
+    runtime = mount(window, view)
+
+    def press(key, shift=False):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key, shift=shift,
+        ))
+        return view.selected_index
+
+    try:
+        window.focus_component(view)
+        assert press(0x26) == 2  # Up with no current row.
+        assert press(0x22) == 6  # Page Down skips a disabled page target.
+        assert press(0x22) == 7  # Another page crosses the disabled tail.
+        assert press(0x21) == 3  # Page Up skips a disabled page target.
+        assert press(0x21) == 2  # Another page crosses the disabled head.
+        assert press(0x28) == 3
+        assert press(0x23, shift=True) == 7
+        assert view.selected_indices == (3, 6, 7)
+        assert 7 in view.visible_item_range
+        assert press(0x24) == 2 and view.selected_indices == (2,)
+    finally:
+        runtime.unmount()
+
+
+def test_disabled_only_list_keeps_selection_empty_for_boundary_keys():
+    view = ListView([ListItem(0, "Offline", disabled=True)], bounds=Rect(0, 0, 240, 60))
+    window = Window()
+    runtime = mount(window, view)
+    try:
+        window.focus_component(view)
+        for key in (0x24, 0x23, 0x21, 0x22, 0x26, 0x28):
+            window._apply_platform_event(PlatformEvent(
+                PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key,
+            ))
+            assert view.selected_index is None
+    finally:
+        runtime.unmount()
 
 
 def _tree() -> tuple[TreeNode, ...]:
