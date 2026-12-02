@@ -14,6 +14,7 @@ from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
+from ._text_input import strip_key_controls
 from .base import Widget
 
 PropertyValue: TypeAlias = str | int | float | bool | None
@@ -592,7 +593,7 @@ class PropertyGrid(Widget):
         platform_event = _platform_event(event, PlatformEventKind.TEXT_INPUT)
         if not self.enabled or self._editing_index is None or platform_event is None:
             return
-        text = platform_event.text
+        text = strip_key_controls(platform_event.text or "")
         if not text or any(character in "\r\n\t" for character in text):
             return
         self.set_edit_buffer(self._edit_buffer + text)

@@ -76,28 +76,35 @@ def test_data_grid_keyboard_text_edit_commit_and_cancel() -> None:
     )
     assert grid.editing_cell == (0, "name", "Alpha ")
 
+    # A translated Backspace can arrive as text after the key already deleted X.
+    for text in ("\b", "\x01", "\x7f", "Łó\x08dź"):
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text=text)
+        )
+    assert grid.editing_cell == (0, "name", "Alpha Łódź")
+
     scene = grid.build_scene_node()
     editor_text = next(
         node for node in scene.walk() if node.key == "orders:editor:text"
     )
     assert editor_text.kind is SceneNodeKind.TEXT
-    assert editor_text.text == "Alpha │"
+    assert editor_text.text == "Alpha Łódź│"
 
     window._apply_platform_event(
         PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x0D)
     )
     assert grid.is_editing is False
-    assert grid.rows[0]["name"] == "Alpha "
+    assert grid.rows[0]["name"] == "Alpha Łódź"
     assert committed[-1].data["column_key"] == "name"
     assert committed[-1].data["old_value"] == "Alpha"
-    assert committed[-1].data["value"] == "Alpha "
+    assert committed[-1].data["value"] == "Alpha Łódź"
 
     grid.begin_edit(0, "name", ensure_visible=False)
     grid.set_edit_text("Discarded")
     window._apply_platform_event(
         PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x1B)
     )
-    assert grid.rows[0]["name"] == "Alpha "
+    assert grid.rows[0]["name"] == "Alpha Łódź"
     assert cancelled[-1].data["reason"] == "escape"
     runtime.unmount()
 

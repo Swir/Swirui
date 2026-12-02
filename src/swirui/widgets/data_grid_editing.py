@@ -10,6 +10,7 @@ from swirui.rendering.geometry import Color, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
+from ._text_input import strip_key_controls
 from .data_grid import DataGridColumn
 from .data_grid_accessibility import DataGrid as _DataGrid
 from .data_grid_selection import DataGridSelectionMode
@@ -436,7 +437,7 @@ class DataGrid(_DataGrid):
         platform_event = self._platform_event(event, PlatformEventKind.TEXT_INPUT)
         if platform_event is None or platform_event.text is None:
             return
-        text = platform_event.text.replace("\r", "").replace("\n", "")
+        text = strip_key_controls(platform_event.text).replace("\r", "").replace("\n", "")
         if not text:
             return
         self.set_edit_text(f"{self._editing_text}{text}")

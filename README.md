@@ -549,6 +549,11 @@ with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
 This interactive showcase is not the future visual application editor.
 
+In the development checkout after beta 7, Backspace corrections in `DataGrid`
+and `Inspector` reach your application as clean text or a parsed number.
+Run `python examples/property_grid_demo.py` and click the **Opacity** value
+(`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
+
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
 In beta 5, Page Up and Page Down move through multiline notes.
