@@ -1168,8 +1168,10 @@ class CodeEditor(TextArea):
         block = self._value[start:end]
         prefix = (" " * self._tab_size) if self._insert_spaces else "\t"
         replacement = prefix + block.replace("\n", f"\n{prefix}")
-        self.select(start, end)
-        self._replace_selection(replacement, input_event=event)
+        added_length = len(replacement) - len(block)
+        if self._max_length is not None and len(self._value) + added_length > self._max_length:
+            return
+        self._replace_range(start, end, replacement, input_event=event)
         self.select(start, start + len(replacement))
 
     def _unindent(self, event: Event) -> None:
@@ -1179,8 +1181,7 @@ class CodeEditor(TextArea):
             replacement = "\n".join(self._unindent_line(line) for line in block.split("\n"))
             if replacement == block:
                 return
-            self.select(start, end)
-            self._replace_selection(replacement, input_event=event)
+            self._replace_range(start, end, replacement, input_event=event)
             self.select(start, start + len(replacement))
             return
 
@@ -1192,8 +1193,7 @@ class CodeEditor(TextArea):
         if removed <= 0:
             return
         original_caret = self._caret
-        self.select(line_start, line_start + removed)
-        self._replace_selection("", input_event=event)
+        self._replace_range(line_start, line_start + removed, "", input_event=event)
         self._move_caret(max(line_start, original_caret - removed), extend=False)
 
     def _selected_line_bounds(self) -> tuple[int, int]:

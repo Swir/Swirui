@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from swirui import AccessibilityRole, CodeEditor
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, Rect
@@ -141,6 +143,57 @@ def test_code_editor_indents_selected_lines_as_one_edit() -> None:
     assert editor.can_undo
     assert editor.undo()
     assert editor.value == "first\nsecond\nthird"
+
+
+@pytest.mark.parametrize("shift", [False, True])
+@pytest.mark.parametrize("backwards", [False, True])
+def test_undo_block_indent_restores_partial_selection_and_active_end(shift, backwards):
+    original = "before\n    first\n    second\nafter"
+    editor = CodeEditor(original, bounds=Rect(0, 0, 500, 160), tab_size=2)
+    start, end = original.index("irs"), original.index("cond")
+    anchor, caret = (end, start) if backwards else (start, end)
+    editor.select(anchor, caret)
+    editor.emit("key_down", event=_event(PlatformEventKind.KEY_DOWN, key_code=9, shift=shift))
+    indent = "  " if shift else "      "
+    block = f"{indent}first\n{indent}second"
+    assert editor.selected_text == block
+    assert editor.undo() and not editor.can_undo
+    assert editor.value == original
+    assert editor.selected_text == original[start:end] and editor.caret_index == caret
+    assert editor.redo() and editor.selected_text == block
+
+
+def test_undo_single_line_outdent_restores_caret_without_a_selection():
+    original = "for item in rows:\n    print(item)"
+    editor = CodeEditor(original, bounds=Rect(0, 0, 500, 160))
+    caret = original.index("item)")
+    editor.select(caret, caret)
+    editor.emit("key_down", event=_event(PlatformEventKind.KEY_DOWN, key_code=9, shift=True))
+    assert editor.value == original.replace("    print", "print")
+    assert editor.caret_index == caret - 4
+    assert editor.undo() and editor.value == original
+    assert editor.caret_index == caret and not editor.selected_text
+
+
+@pytest.mark.parametrize("extra", [0, 3, 4])
+def test_block_indent_at_length_limit_preserves_source_and_history(extra):
+    original = "a()\nb()\nc()"
+    editor = CodeEditor(original, bounds=Rect(0, 0, 500, 160), tab_size=2,
+                        max_length=len(original) + extra)
+    editor.select(0, 1)
+    editor.emit("key_down", event=_event(PlatformEventKind.KEY_DOWN, key_code=0x2E))
+    assert editor.undo() and editor.can_redo
+    editor.select(7, 1)
+    changes = []
+    editor.on("changed", changes.append)
+    editor.emit("key_down", event=_event(PlatformEventKind.KEY_DOWN, key_code=9))
+    if extra == 4:
+        assert editor.value == "  a()\n  b()\nc()" and len(changes) == 1
+        assert editor.can_undo and not editor.can_redo
+    else:
+        assert editor.value == original and not changes
+        assert editor.selected_text == original[1:7] and editor.caret_index == 1
+        assert not editor.can_undo and editor.redo() and editor.value == original[1:]
 
 
 def test_code_editor_virtualizes_large_document_and_scrolls_by_line() -> None:
