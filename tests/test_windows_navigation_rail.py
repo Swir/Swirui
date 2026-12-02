@@ -96,9 +96,13 @@ def test_navigation_rail_native_pointer_keyboard_keeps_persistent_wgpu_context()
         app.process_events()
         assert rail.selected_key == "home"
 
+        rail.bounds = Rect(24.0, 24.0, 180.0, 96.0)
         _send_key(user32, hwnd, 0x23)
         app.process_events()
         assert rail.selected_key == "settings"
+        assert rail.item_bounds(2).bottom <= rail.bounds.bottom
+        assert window.scene is not None
+        assert any(node.key == "native-navigation:item:2:label" for node in window.scene.walk())
 
         _send_key(user32, hwnd, 0x24)
         app.process_events()

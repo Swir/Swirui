@@ -549,6 +549,10 @@ with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
 This interactive showcase is not the future visual application editor.
 
+In a short `Sidebar` or `NavigationRail`, Home, End and the arrow keys bring
+the selected page into view. Use the wheel or drag the scrollbar to browse
+other pages while keeping the current page open. Click a row to switch pages.
+
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
 In beta 5, Page Up and Page Down move through multiline notes.

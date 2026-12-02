@@ -47,7 +47,9 @@ class CommandViewport:
         if index is None or self.bounds.height <= 0:
             return
         top = index * self.row_height
-        if top < self.offset:
+        if self.row_height > self.bounds.height:
+            self.offset = top + (self.row_height - self.bounds.height) / 2
+        elif top < self.offset:
             self.offset = top
         elif top + self.row_height > self.offset + self.bounds.height:
             self.offset = top + self.row_height - self.bounds.height
@@ -189,6 +191,8 @@ class CommandViewport:
         if not isinstance(native, PlatformEvent) or native.kind is not PlatformEventKind.POINTER_UP:
             return
         if self._drag_anchor is not None:
+            if native.button is PointerButton.LEFT:
+                self.on_pointer_move(owner, event)
             self._drag_anchor = None
             if owner.mounted_window and owner.mounted_window.pointer_capture_component is owner:
                 owner.mounted_window.release_pointer_capture()

@@ -13,6 +13,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .command_viewport import CommandViewport
 
 _VK_HOME = 0x24
 _VK_END = 0x23
@@ -99,6 +100,7 @@ class NavigationRail(Widget):
         self._muted_foreground = muted_foreground or _DEFAULT_MUTED
         self._accent = accent or _DEFAULT_ACCENT
         self._selected_index = self._initial_selection(selected_key)
+        self._row_viewport = CommandViewport()
 
         super().__init__(
             bounds=bounds,
@@ -139,6 +141,10 @@ class NavigationRail(Widget):
             },
         )
         self._enable_theme_focus_frame()
+        self._viewport().reveal(self._selected_index)
+        self.on("pointer_scroll", lambda event: self._viewport().on_scroll(self, event))
+        self.on("pointer_move", lambda event: self._viewport().on_pointer_move(self, event))
+        self.on("pointer_up", lambda event: self._viewport().on_pointer_up(self, event))
         self.on("pointer_down", self._on_pointer_down)
         self.on("key_down", self._on_key_down)
         self._sync_accessibility_value()
@@ -181,6 +187,7 @@ class NavigationRail(Widget):
         self._selected_index = self._index_for_key(selected_key)
         if self._selected_index is None or self._items[self._selected_index].disabled:
             self._selected_index = self._first_enabled_index()
+        self._viewport().reveal(self._selected_index)
         self._sync_accessibility_value()
         self.invalidate(reason="items")
         return self
@@ -198,7 +205,14 @@ class NavigationRail(Widget):
 
     def select_index(self, index: int) -> NavigationRail:
         normalized = self._normalize_index(index)
-        if self._items[normalized].disabled or normalized == self._selected_index:
+        if self._items[normalized].disabled:
+            return self
+        viewport = self._viewport()
+        previous_offset = viewport.offset
+        viewport.reveal(normalized)
+        if normalized == self._selected_index:
+            if viewport.offset != previous_offset:
+                self.invalidate(reason="scroll_offset")
             return self
         previous = self.selected_item
         self._selected_index = normalized
@@ -221,15 +235,13 @@ class NavigationRail(Widget):
         return self.select_index(index)
 
     def item_bounds(self, index: int) -> Rect:
-        """Return the logical-DIP bounds for one navigation row."""
+        """Return the logical-DIP bounds for one row at the current scroll position."""
 
-        normalized = self._normalize_index(index)
-        return Rect(
-            self.bounds.x,
-            self.bounds.y + self._item_height * normalized,
-            self.bounds.width,
-            self._item_height,
-        )
+        return self._viewport().row_bounds(self._normalize_index(index))
+
+    def _viewport(self) -> CommandViewport:
+        self._row_viewport.configure(self.bounds, self._item_height, len(self._items))
+        return self._row_viewport
 
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
@@ -252,10 +264,10 @@ class NavigationRail(Widget):
         if self.bounds.width <= 0.0 or self.bounds.height <= 0.0:
             return root
 
-        for index, item in enumerate(self._items):
-            row = self.item_bounds(index)
-            if row.y >= self.bounds.bottom:
-                break
+        viewport = self._viewport()
+        for index in viewport.visible_indices():
+            item = self._items[index]
+            row = viewport.row_bounds(index)
             active = index == self._selected_index
             row_node = SceneNode(
                 key=f"{self.key}:item:{index}",
@@ -299,6 +311,7 @@ class NavigationRail(Widget):
                 )
             )
             root.add(row_node)
+        viewport.add_scrollbar(root, self.key, self._item_background, self._accent)
         return root
 
     def accessibility_snapshot(
@@ -360,7 +373,10 @@ class NavigationRail(Widget):
             or not self._items
         ):
             return
-        index = int((platform_event.y - self.bounds.y) // self._item_height)
+        viewport = self._viewport()
+        if viewport.on_pointer_down(self, event):
+            return
+        index = int((platform_event.y - self.bounds.y + viewport.offset) // self._item_height)
         if 0 <= index < len(self._items):
             self.select_index(index)
             event.prevent_default()
