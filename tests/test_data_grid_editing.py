@@ -126,6 +126,50 @@ def test_data_grid_edit_commit_preserves_multi_selection_and_resorts_row() -> No
     assert grid.active_column_key == "name"
 
 
+@pytest.mark.parametrize("key_code", [0x71, 0x0D], ids=["F2", "Enter"])
+def test_edit_shortcut_respects_active_read_only_column(key_code: int) -> None:
+    window = Window(width=360, height=180)
+    grid = _grid()
+    runtime = mount(window, grid)
+    handle = NativeWindowHandle(1)
+    started: list[Event] = []
+    grid.on("cell_edit_started", started.append)
+    try:
+        grid.activate_cell(1, "id")
+        grid.select_rows((0, 1), primary_index=1)
+        window.focus_component(grid)
+        shortcut = PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=key_code)
+        window._apply_platform_event(shortcut)
+        window._apply_platform_event(PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text="X"))
+        assert grid.editing_cell is None
+        assert grid.active_cell == (1, "id", 2)
+        assert grid.selected_indices == (0, 1)
+        assert not started
+
+        window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=39))
+        window._apply_platform_event(shortcut)
+        assert grid.editing_cell == (1, "name", "Beta")
+        assert len(started) == 1
+    finally:
+        runtime.unmount()
+
+
+def test_edit_shortcut_uses_first_editable_column_for_row_only_selection() -> None:
+    window = Window(width=360, height=180)
+    grid = _grid()
+    runtime = mount(window, grid)
+    try:
+        grid.select_row(1)
+        window.focus_component(grid)
+        assert grid.active_column_key is None
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x71)
+        )
+        assert grid.editing_cell == (1, "name", "Beta")
+    finally:
+        runtime.unmount()
+
+
 def test_data_grid_edit_parser_can_preserve_typed_values() -> None:
     def parser(text: str, old_value: object) -> object:
         if isinstance(old_value, int):

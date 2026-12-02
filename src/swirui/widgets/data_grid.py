@@ -418,11 +418,15 @@ class DataGrid(Widget):
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
-        self._add_theme_focus_frame(root)
+        if self._theme_focus_frame_focused and self.effective_theme is not None:
+            self._add_theme_focus_frame(root, bounds=self._grid_focus_bounds())
         self._append_header(root)
         self._append_visible_rows(root)
         self._append_column_separators(root)
         return root
+
+    def _grid_focus_bounds(self) -> Rect:
+        return self.bounds
 
     def _append_header(self, root: SceneNode) -> None:
         header_bounds = Rect(

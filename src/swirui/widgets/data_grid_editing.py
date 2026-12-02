@@ -350,7 +350,7 @@ class DataGrid(_DataGrid):
         """Compile the virtualized grid plus a retained visible edit overlay."""
 
         root = super().build_scene_node()
-        editor = self._editing_cell_bounds()
+        editor = self._visible_cell_bounds(self._editing_row_index, self._editing_column_key)
         if editor is None:
             return root
 
@@ -454,34 +454,14 @@ class DataGrid(_DataGrid):
         if row_index is None:
             return None
         column_key = self.active_column_key
-        if column_key in self._editable_column_keys:
-            return row_index, column_key
-        for candidate in self.editable_column_keys:
-            return row_index, candidate
-        return None
-
-    def _editing_cell_bounds(self) -> Rect | None:
-        row_index = self._editing_row_index
-        column_key = self._editing_column_key
-        if row_index is None or column_key is None or row_index not in self.visible_row_range:
+        if column_key is None:
+            column_key = next(iter(self.editable_column_keys), None)
+        if column_key is None or column_key not in self._editable_column_keys:
             return None
-        visible = next(
-            (
-                (x, width)
-                for column, x, width in self._visible_columns()
-                if column.key == column_key
-            ),
-            None,
-        )
-        if visible is None:
-            return None
-        x, width = visible
-        body_top = self.bounds.y + self._header_height
-        y = body_top + (row_index * self._row_height) - self._effective_scroll_offset()
-        return Rect(x, y, width, self._row_height)
+        return row_index, column_key
 
     def _point_hits_editing_cell(self, x: float, y: float) -> bool:
-        bounds = self._editing_cell_bounds()
+        bounds = self._visible_cell_bounds(self._editing_row_index, self._editing_column_key)
         if bounds is None:
             return False
         return bounds.x <= x < bounds.right and bounds.y <= y < bounds.bottom

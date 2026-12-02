@@ -551,6 +551,10 @@ This interactive showcase is not the future visual application editor.
 
 In the development checkout after beta 7, Backspace corrections in `DataGrid`
 and `Inspector` reach your application as clean text or a parsed number.
+In the workspace table, a focus outline follows the active cell as you move
+with the arrow keys. Select a project name and press F2 or Enter to edit it.
+On read-only cells such as **Team**, both keys leave the active cell and row data
+in place. With only a row selected, either key opens its first editable column.
 Run `python examples/property_grid_demo.py` and click the **Opacity** value
 (`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
 In `PropertyGrid` and `Inspector`, clicking an active value again keeps the draft.
