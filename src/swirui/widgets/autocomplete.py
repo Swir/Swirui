@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from itertools import islice
 from typing import Any
 
@@ -419,35 +419,25 @@ class Autocomplete(Input):
             return ()
 
         normalized_prefix = prefix if self._case_sensitive else prefix.casefold()
-        current_identity = (
-            self._value if self._case_sensitive else self._value.casefold()
-        )
-        candidates: list[str] = list(self._items)
-        if self._provider is not None:
-            provided = self._provider(self._value, self._caret)
-            candidates.extend(
-                str(item) for item in islice(provided, _MAX_PROVIDER_SCAN)
-            )
-
         suggestions: list[str] = []
         seen: set[str] = set()
-        for candidate in candidates:
-            normalized = str(candidate)
-            if not normalized:
+        for candidate in self._iter_candidates():
+            identity = candidate if self._case_sensitive else candidate.casefold()
+            if not identity.startswith(normalized_prefix) or identity == normalized_prefix:
                 continue
-            identity = normalized if self._case_sensitive else normalized.casefold()
             if identity in seen:
                 continue
             seen.add(identity)
-            if identity == current_identity:
-                continue
-            comparable = normalized if self._case_sensitive else normalized.casefold()
-            if normalized_prefix and not comparable.startswith(normalized_prefix):
-                continue
-            suggestions.append(normalized)
+            suggestions.append(candidate)
             if len(suggestions) >= self._max_suggestions:
                 break
         return tuple(suggestions)
+
+    def _iter_candidates(self) -> Iterator[str]:
+        yield from self._items
+        if self._provider is not None:
+            provided = self._provider(self._value, self._caret)
+            yield from (str(item) for item in islice(provided, _MAX_PROVIDER_SCAN))
 
     def _popup_row_height(self) -> float:
         return max(self._line_height(), self._font_size + 8.0)

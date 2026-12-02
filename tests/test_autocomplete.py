@@ -213,6 +213,51 @@ def test_autocomplete_provider_is_bounded_deduplicated_and_receives_caret() -> N
     assert len(control.suggestions) == 3
 
 
+def test_static_matches_can_fill_the_popup_without_calling_the_provider() -> None:
+    def provider(value: str, caret: int):
+        pytest.fail("Static matches already filled the popup")
+
+    control = Autocomplete(
+        "ap",
+        bounds=Rect(0.0, 0.0, 320.0, 44.0),
+        items=("AP", "Apple", "APPLE", "Banana", "Apricot"),
+        provider=provider,
+        max_suggestions=2,
+    )
+    control.open_suggestions()
+    assert control.suggestions == ("Apple", "Apricot")
+
+
+def test_provider_iteration_stops_as_soon_as_the_last_slot_is_filled() -> None:
+    def provider(value: str, caret: int):
+        yield from ("Apple", "pear", "AP", "Apricot")
+        pytest.fail("Fetching another candidate after filling the last slot")
+
+    control = Autocomplete(
+        "ap",
+        bounds=Rect(0.0, 0.0, 320.0, 44.0),
+        items=("APPLE",),
+        provider=provider,
+        max_suggestions=2,
+    )
+    control.open_suggestions()
+    assert control.suggestions == ("APPLE", "Apricot")
+
+
+def test_provider_scan_limit_applies_even_with_no_matches() -> None:
+    examined = []
+
+    def provider(value: str, caret: int):
+        for index in range(1025):
+            examined.append(index)
+            yield "Apricot" if index == 1024 else "Pear"
+
+    control = Autocomplete("ap", bounds=Rect(0, 0, 320, 44), provider=provider)
+    control.open_suggestions()
+    assert not control.suggestions and not control.suggestions_open
+    assert len(examined) == 1024
+
+
 def test_autocomplete_case_sensitive_matching_and_focus_loss() -> None:
     control = Autocomplete(
         "Sw",
