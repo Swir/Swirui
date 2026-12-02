@@ -42,6 +42,48 @@ def test_property_grid_preserves_selection_by_stable_key() -> None:
     assert grid.accessible_value_text == "Opacity, property 2 of 3"
 
 
+def test_entering_an_active_property_editor_preserves_the_draft_and_start_event():
+    grid = Inspector(_items(), bounds=Rect(0, 0, 420, 220))
+    starts = []
+    grid.on("edit_started", lambda event: starts.append(event.data["key"]))
+    grid.begin_edit("title").set_edit_buffer("North studio")
+    grid.begin_edit("title").begin_edit()
+    assert starts == ["title"]
+    assert grid.edit_buffer == "North studio"
+    grid.cancel_edit().begin_edit("title")
+    assert grid.edit_buffer == "Canvas" and starts == ["title", "title"]
+
+
+@pytest.mark.parametrize("key", ["gain", None])
+def test_property_refresh_keeps_a_numeric_draft_with_its_key(key):
+    gain = PropertyItem(key, "Gain", 10)
+    grid = PropertyGrid([gain, PropertyItem("mode", "Mode", "Local")], bounds=Rect(0, 0, 400, 160))
+    grid.begin_edit().set_edit_buffer("-")
+    grid.set_items([PropertyItem("mode", "Mode", "Preview"), PropertyItem(key, "Volume", 10)])
+    assert grid.editing_index == grid.selected_index == 1
+    assert grid.edit_buffer == "-"
+    assert grid.accessibility_snapshot().children[1].children[1].value_text == "-"
+    grid.set_edit_buffer("-12").commit_edit()
+    assert grid.items[1].value == -12
+
+
+def test_property_refresh_honors_external_values_and_editor_changes():
+    grid = Inspector([PropertyItem("n", "Count", 0)], bounds=Rect(0, 0, 400, 160))
+    grid.begin_edit().set_edit_buffer("9")
+    grid.set_items([PropertyItem("n", "Count", 1)])
+    assert grid.edit_buffer == "1"
+    grid.set_edit_buffer("99")
+    grid.set_items([PropertyItem("n", "Count", True)])
+    assert grid.editing_item is None and grid.edit_buffer == ""
+    assert grid.items[0].value is True
+    grid.set_items([PropertyItem("n", "Count", 2)]).begin_edit().set_edit_buffer("8")
+    grid.set_items([PropertyItem("n", "Count", 2, read_only=True)])
+    assert grid.editing_item is None and grid.edit_buffer == ""
+    grid.set_items([PropertyItem("n", "Count", 2)]).begin_edit().set_edit_buffer("7")
+    grid.set_items([])
+    assert grid.editing_item is None and grid.edit_buffer == ""
+
+
 def test_property_grid_edits_typed_values_and_reports_changes() -> None:
     grid = PropertyGrid(_items(), bounds=Rect(0.0, 0.0, 520.0, 220.0))
     changes: list[tuple[object, object]] = []

@@ -553,6 +553,9 @@ In the development checkout after beta 7, Backspace corrections in `DataGrid`
 and `Inspector` reach your application as clean text or a parsed number.
 Run `python examples/property_grid_demo.py` and click the **Opacity** value
 (`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
+In `PropertyGrid` and `Inspector`, clicking an active value again keeps the draft.
+When refreshing properties with `set_items()`, reuse their keys so unsaved text
+follows its row through a reorder. A new backing value replaces that row's draft.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
