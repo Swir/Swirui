@@ -125,6 +125,60 @@ def test_split_view_drag_continues_when_pointer_moves_over_child_pane() -> None:
     assert split.dragging is False
 
 
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+def test_release_outside_split_applies_final_position_and_ends_drag(orientation):
+    split = SplitView(bounds=Rect(20, 20, 300, 180), orientation=orientation, divider_size=10)
+    window = Window(width=500, height=300)
+    mount(window, split)
+    divider = split.divider_bounds
+    # Grab off-center. Release over empty space without sending an intermediate move.
+    x, y = divider.x + 2, divider.y + 2
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_DOWN, handle,
+                                              x=x, y=y, button=PointerButton.LEFT))
+    if orientation == "horizontal":
+        x, y = x + 58, 250
+    else:
+        x, y = 450, y + 34
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_UP, handle,
+                                              x=x, y=y, button=PointerButton.LEFT))
+    assert split.split_ratio == pytest.approx(.7)
+    assert not split.dragging and window.pointer_capture_component is None
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle,
+                                              x=divider.x + 3, y=divider.y + 3))
+    assert split.split_ratio == pytest.approx(.7)
+
+
+@pytest.mark.parametrize("cancel", ["focus", "release", "remove", "orientation", "hide", "disable"])
+def test_interrupted_divider_drag_releases_capture_and_ignores_later_motion(cancel):
+    split = SplitView(bounds=Rect(20, 20, 300, 180))
+    root = Component().add(split)
+    window = Window()
+    mount(window, root)
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_DOWN, handle,
+                                              x=170, y=80, button=PointerButton.LEFT))
+    assert window.pointer_capture_component is split and split.dragging
+    if cancel == "focus":
+        window.focus_component(None)
+    elif cancel == "release":
+        window.release_pointer_capture()
+    elif cancel == "remove":
+        root.remove(split)
+        root.add(split)
+    elif cancel == "orientation":
+        split.orientation = "vertical"
+    elif cancel == "hide":
+        split.visible = False
+        split.visible = True
+    else:
+        split.enabled = False
+        split.enabled = True
+    assert not split.dragging and window.pointer_capture_component is None
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=280, y=50))
+    assert split.split_ratio == .5
+
+
 def test_split_view_keyboard_and_accessibility_semantics() -> None:
     window = Window(width=520, height=300)
     root = Component("root")
