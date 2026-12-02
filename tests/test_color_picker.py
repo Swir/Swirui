@@ -7,7 +7,7 @@ import pytest
 from swirui import FUTURE_DARK, FUTURE_LIGHT, ColorPicker, Panel, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering import Color, Rect
+from swirui.rendering import Color, Rect, SceneNode
 
 
 @pytest.mark.parametrize(("theme", "accent", "role"), [
@@ -204,6 +204,47 @@ def test_color_picker_scene_uses_stable_channel_keys() -> None:
     alpha_track = picker.track_bounds("alpha")
     assert hue_track.width == pytest.approx(472.0)
     assert alpha_track.y > hue_track.y
+
+
+def test_adding_gradient_and_checker_tiles_takes_at_most_linear_comparisons(monkeypatch):
+    compare = SceneNode.__eq__
+    comparisons = 0
+
+    def counted(left, right):
+        nonlocal comparisons
+        if isinstance(right, SceneNode) and (":track:" in right.key or ":checker:" in right.key):
+            comparisons += 1
+        return compare(left, right)
+
+    monkeypatch.setattr(SceneNode, "__eq__", counted)
+    picker = ColorPicker(bounds=Rect(0, 0, 488, 282), key="ink")
+    nodes = picker.build_scene_node().children
+    tiles = [node for node in nodes if ":track:" in node.key or ":checker:" in node.key]
+    assert len(tiles) > 500
+    assert comparisons <= 2 * len(tiles)
+
+
+def test_picker_reuses_strip_geometry_across_color_edits_and_resizes_it_to_fit() -> None:
+    picker = ColorPicker(bounds=Rect(13.5, 19, 488.3, 282), key="ink")
+    before = {node.key: node for node in picker.build_scene_node().children}
+    picker.set_channel_value("hue", .25)
+    after = {node.key: node for node in picker.build_scene_node().children}
+
+    first = before["ink:track:saturation:0"]
+    assert first.path is not None and first.path is before["ink:track:saturation:1"].path
+    assert after[first.key].path is first.path
+    assert after[first.key] is not first and after[first.key].fill != first.fill
+    assert list(after) == list(before)
+
+    picker.bounds = Rect(20.5, 30, 344.7, 170)
+    resized = picker.build_scene_node()
+    strips = [node for node in resized.children if node.key.startswith("ink:track:saturation:")]
+    track = picker.track_bounds("saturation")
+    assert strips[0].path is not first.path and strips[0].bounds.x == track.x
+    assert strips[-1].bounds.right == pytest.approx(track.right)
+    for node in strips:
+        assert node.path is not None
+        assert node.path.bounds == Rect(0, 0, node.bounds.width, node.bounds.height)
 
 
 def test_color_picker_accessibility_exposes_each_channel() -> None:

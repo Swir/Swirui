@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import colorsys
 import math
+from functools import lru_cache
 from string import hexdigits
 from typing import Literal
 
@@ -71,6 +72,11 @@ def _linear_color(color: Color) -> Color:
     def channel(value: float) -> float:
         return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
     return Color(channel(color.r), channel(color.g), channel(color.b), color.a)
+
+
+@lru_cache(maxsize=32)
+def _tile_path(width: float, height: float) -> Path2D:
+    return Path2D((Point(0, 0), Point(width, 0), Point(width, height), Point(0, height)))
 
 
 def _hex_channel(value: float) -> int:
@@ -480,13 +486,12 @@ class ColorPicker(Widget):
             x = track.x + index * segment_width
             width = segment_width if index < segments - 1 else track.right - x
             ratio = (index + 0.5) / segments
-            root.add(
+            root.children.append(
                 SceneNode(
                     key=f"{self.key}:track:{channel}:{index}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(x, track.y, max(0.0, width), track.height),
-                    path=Path2D((Point(0, 0), Point(width, 0),
-                                 Point(width, track.height), Point(0, track.height))),
+                    path=_tile_path(width, track.height),
                     fill=(_linear_color(self._gradient_color(channel, ratio))
                           if self.enabled else self._disabled_surface),
                     z_index=2,
@@ -563,11 +568,10 @@ class ColorPicker(Widget):
         columns = min(32, max(1, math.ceil(bounds.width / 8)))
         rows = min(8, max(1, math.ceil(bounds.height / 8)))
         width, height = bounds.width / columns, bounds.height / rows
-        path = Path2D((Point(0, 0), Point(width, 0),
-                       Point(width, height), Point(0, height)))
+        path = _tile_path(width, height)
         for row in range(rows):
             for column in range(columns):
-                root.add(SceneNode(
+                root.children.append(SceneNode(
                     key=f"{self.key}:checker:{name}:{row}:{column}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(bounds.x + column * width, bounds.y + row * height, width, height),
