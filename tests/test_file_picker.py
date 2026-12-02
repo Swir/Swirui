@@ -5,8 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from swirui import FUTURE_DARK, FUTURE_LIGHT, FileFilter, FilePicker, FolderPicker, Panel
+from swirui import (
+    FUTURE_DARK,
+    FUTURE_LIGHT,
+    FileFilter,
+    FilePicker,
+    FolderPicker,
+    Panel,
+    ScrollView,
+    Window,
+    mount,
+)
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
 from swirui.widgets.measurement import measure_line_width
 
@@ -189,6 +200,52 @@ def test_file_picker_validates_filters_and_directory(tmp_path: Path) -> None:
             bounds=Rect(0.0, 0.0, 320.0, 200.0),
             directory=tmp_path / "missing",
         )
+
+
+@pytest.mark.parametrize("picker_type", [FilePicker, FolderPicker])
+def test_picker_tracks_precision_scroll_and_clicks_the_visible_entry(tmp_path, picker_type):
+    for index in range(12):
+        (tmp_path / f"set-{index:02}").mkdir()
+    picker = picker_type(bounds=Rect(0, 0, 240, 175), directory=tmp_path, row_height=30)
+    window = Window()
+    mount(window, picker)
+    body = picker.body_bounds()
+    handle = NativeWindowHandle(1)
+    for _ in range(8):
+        window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_SCROLL, handle,
+                                                  x=30, y=body.y + 20, delta_y=6))
+    assert picker.row_bounds(0).y == body.y - 48 and picker.scroll_row == 1
+    assert list(picker.visible_range()) == [1, 2, 3, 4]
+    assert [node.row_index for node in picker.accessibility_snapshot().children] == [1, 2, 3, 4]
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_DOWN, handle,
+                                              x=30, y=body.y + 20, button=PointerButton.LEFT))
+    assert picker.selected_index == 2
+    picker.select_index(0)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_SCROLL, handle,
+                                              x=30, y=body.y + 20, delta_y=48))
+    assert picker.row_bounds(0).y == body.y - 48
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x24))
+    assert picker.selected_index == 0 and picker.row_bounds(0).y == body.y
+
+
+def test_picker_passes_only_unused_scroll_to_its_parent(tmp_path):
+    for index in range(4):
+        (tmp_path / f"set-{index}").mkdir()
+    picker = FilePicker(bounds=Rect(0, 0, 240, 175), directory=tmp_path, row_height=30)
+    parent = ScrollView(bounds=Rect(0, 0, 320, 240), content_height=500, content_width=600)
+    parent.add(picker)
+    window = Window()
+    mount(window, parent)
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_SCROLL, handle,
+                                              x=30, y=70, delta_y=48))
+    assert picker.row_bounds(3).bottom == picker.body_bounds().bottom
+    assert parent.scroll_y == 13
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_SCROLL, handle,
+                                              x=30, y=70, delta_y=11, shift=True))
+    assert parent.scroll_x == 11 and parent.scroll_y == 13
+    picker.bounds = Rect(0, 0, 240, 300)
+    assert picker.scroll_row == 0 and picker.row_bounds(0).y == picker.body_bounds().y
 
 
 @pytest.mark.parametrize("picker_type", [FilePicker, FolderPicker])

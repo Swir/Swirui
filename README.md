@@ -567,6 +567,10 @@ In beta 7, `FilePicker` and `FolderPicker`
 inherit your application’s theme. Switching appearance keeps the current
 directory, selected entry and scroll position. [Try both pickers in a light theme](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#theme-the-file-and-folder-pickers).
 
+In the development checkout, small trackpad movements scroll the file and folder
+lists by a fraction of a row. In a surrounding `ScrollView`, continuing a gesture
+past the list's edge scrolls the surrounding view by the remaining distance.
+
 In the development checkout after beta 7, press **Backspace** in either picker
 to go up one level with the folder you just left selected and in view.
 [Try keyboard folder navigation](docs/development-0.2.md#return-to-the-folder-you-just-left).

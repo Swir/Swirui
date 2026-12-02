@@ -16,7 +16,9 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .command_viewport import CommandViewport
 from .measurement import measure_line_width, shorten_middle
+from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 if TYPE_CHECKING:
     from swirui.window import Window
@@ -130,7 +132,7 @@ class _PathPicker(Widget):
         self._path_label = ""
         self._row_labels: tuple[str, ...] = ()
         self._selected: int | None = None
-        self._scroll = 0
+        self._row_viewport = CommandViewport()
         self._error: str | None = None
         super().__init__(
             bounds=bounds,
@@ -207,7 +209,7 @@ class _PathPicker(Widget):
 
     @property
     def scroll_row(self) -> int:
-        return self._scroll
+        return int(self._viewport().offset // self._row_height)
 
     @property
     def row_height(self) -> float:
@@ -239,7 +241,7 @@ class _PathPicker(Widget):
             previous = self._directory
             self._directory = target
             self._selected = None
-            self._scroll = 0
+            self._row_viewport.offset = 0.0
             self._refresh_entries(previous if target == previous.parent else None)
             self.emit("directory_changed", directory=target, previous=previous)
         return self
@@ -266,8 +268,7 @@ class _PathPicker(Widget):
         self._selected = self._find(preferred_path)
         if self._selected is None:
             self._selected = 0 if entries else None
-        self._scroll = max(0, min(self._scroll, self._max_scroll()))
-        self._ensure_visible()
+        self._viewport().reveal(self._selected)
         self._sync_a11y()
         self.invalidate(reason="filesystem")
         self.emit("entries_changed", directory=self._directory, count=len(entries))
@@ -276,10 +277,12 @@ class _PathPicker(Widget):
         normalized = int(index)
         if not 0 <= normalized < len(self._entries):
             raise IndexError("Picker entry index is out of range.")
+        viewport = self._viewport()
+        previous_offset = viewport.offset
+        viewport.reveal(normalized)
         if normalized != self._selected:
             previous = self.selected_entry
             self._selected = normalized
-            self._ensure_visible()
             self._sync_a11y()
             self.invalidate(reason="selection")
             entry = self._entries[normalized]
@@ -290,6 +293,8 @@ class _PathPicker(Widget):
                 entry=entry,
                 previous=previous,
             )
+        elif viewport.offset != previous_offset:
+            self.invalidate(reason="scroll")
         return self
 
     def select_path(self, path: str | Path) -> Self:
@@ -337,17 +342,27 @@ class _PathPicker(Widget):
     def row_bounds(self, index: int) -> Rect:
         if not 0 <= index < len(self._entries):
             raise IndexError("Picker entry index is out of range.")
-        body = self.body_bounds()
+        viewport = self._viewport()
+        body = viewport.bounds
         return Rect(
             body.x,
-            body.y + (index - self._scroll) * self._row_height,
+            body.y + index * self._row_height - viewport.offset,
             body.width,
             self._row_height,
         )
 
     def visible_range(self) -> range:
-        count = self._capacity(include_partial=True)
-        return range(self._scroll, min(len(self._entries), self._scroll + count))
+        viewport = self._viewport()
+        if viewport.bounds.height <= 0:
+            return range(0)
+        # Entries remain in the accessibility tree even when their labels have zero width.
+        first = int(viewport.offset // self._row_height)
+        stop = math.ceil((viewport.offset + viewport.bounds.height) / self._row_height)
+        return range(first, min(stop, len(self._entries)))
+
+    def _viewport(self) -> CommandViewport:
+        self._row_viewport.configure(self.body_bounds(), self._row_height, len(self._entries))
+        return self._row_viewport
 
     def on_unmount(self, window: Window) -> None:
         self._label_key = None
@@ -507,7 +522,7 @@ class _PathPicker(Widget):
         body = self.body_bounds()
         if not self._contains(body, native.x, native.y):
             return
-        index = self._scroll + int((native.y - body.y) // self._row_height)
+        index = int((native.y - body.y + self._viewport().offset) // self._row_height)
         if 0 <= index < len(self._entries):
             entry = self._entries[index]
             if index == self._selected and entry.is_directory:
@@ -517,16 +532,16 @@ class _PathPicker(Widget):
             event.prevent_default()
 
     def _pointer_scroll(self, event: Event) -> None:
-        native = self._native_event(event, PlatformEventKind.POINTER_SCROLL)
-        if not self.enabled or native is None or native.delta_y == 0.0:
+        if not self.enabled or not self.visible or self.body_bounds().height <= 0:
             return
-        rows = max(1, round(abs(native.delta_y) / max(1.0, self._row_height)))
-        before = self._scroll
-        self._scroll += rows if native.delta_y > 0.0 else -rows
-        self._scroll = max(0, min(self._scroll, self._max_scroll()))
-        if self._scroll != before:
+        deltas = routed_scroll_deltas(event)
+        if deltas is None:
+            return
+        dx, dy = deltas
+        consumed = self._viewport().scroll_by(dy)
+        if consumed:
             self.invalidate(reason="scroll")
-            event.prevent_default()
+        update_scroll_residual(event, delta_x=dx, delta_y=dy - consumed, consumed=consumed != 0)
 
     def _key_down(self, event: Event) -> None:
         native = self._native_event(event, PlatformEventKind.KEY_DOWN)
@@ -557,7 +572,7 @@ class _PathPicker(Widget):
             return None
         current = self._selected or 0
         if key in {_VK_PRIOR, _VK_NEXT}:
-            step = max(1, self._capacity(include_partial=True) - 1)
+            step = max(1, math.ceil(self.body_bounds().height / self._row_height) - 1)
             step = -step if key == _VK_PRIOR else step
         else:
             step = -1 if key == _VK_UP else 1
@@ -574,26 +589,6 @@ class _PathPicker(Widget):
             return None
         target = path.absolute()
         return next((i for i, entry in enumerate(self._entries) if entry.path == target), None)
-
-    def _capacity(self, *, include_partial: bool = False) -> int:
-        height = self.body_bounds().height
-        if height <= 0:
-            return 0
-        count = height / self._row_height
-        return max(1, math.ceil(count) if include_partial else math.floor(count))
-
-    def _max_scroll(self) -> int:
-        return max(0, len(self._entries) - self._capacity())
-
-    def _ensure_visible(self) -> None:
-        capacity = self._capacity()
-        if self._selected is None or capacity <= 0:
-            return
-        if self._selected < self._scroll:
-            self._scroll = self._selected
-        elif self._selected >= self._scroll + capacity:
-            self._scroll = self._selected - capacity + 1
-        self._scroll = max(0, min(self._scroll, self._max_scroll()))
 
     def _sync_a11y(self) -> None:
         selected = self._confirmation()
