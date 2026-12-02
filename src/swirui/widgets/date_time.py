@@ -171,8 +171,8 @@ class Calendar(_DateTimeWidget):
         self._selected_date = self._clamp(initial)
         month_seed = displayed_month or self._selected_date
         self._displayed_month = date(month_seed.year, month_seed.month, 1)
-        self._grid_font_key: tuple[object, ...] | None = None
-        self._grid_text_widths: dict[tuple[str, float], float] = {}
+        self._label_font_key: tuple[object, ...] | None = None
+        self._label_widths: dict[tuple[str, float], float] = {}
         self._font_family = self._validate_family(
             font_family if font_family is not None else "Segoe UI"
         )
@@ -304,48 +304,13 @@ class Calendar(_DateTimeWidget):
                 hit_testable=False,
             )
         )
-        title = f"{_MONTHS[self._displayed_month.month - 1]} {self._displayed_month.year}"
-        root.add(
-            _text(
-                f"{self.key}:month-title",
-                Rect(
-                    self.bounds.x + 48.0,
-                    self.bounds.y + 9.0,
-                    max(0.0, self.bounds.width - 96.0),
-                    24.0,
-                ),
-                title,
-                15.0,
-                self._foreground,
-                self._font_family,
-            )
-        )
-        root.add(
-            _text(
-                f"{self.key}:prev",
-                Rect(self.bounds.x + 12.0, self.bounds.y + 10.0, 24.0, 22.0),
-                "‹",
-                20.0,
-                self._accent,
-                self._font_family,
-            )
-        )
-        root.add(
-            _text(
-                f"{self.key}:next",
-                Rect(self.bounds.right - 36.0, self.bounds.y + 10.0, 24.0, 22.0),
-                "›",
-                20.0,
-                self._accent,
-                self._font_family,
-            )
-        )
+        self._add_month_header(root)
         weekday_width = self.bounds.width / 7.0
         weekday_y = self.bounds.y + self._HEADER_HEIGHT
         for column in range(7):
             weekday = _WEEKDAYS[(self._first_weekday + column) % 7]
             root.add(
-                self._grid_label(
+                self._centered_label(
                     f"{self.key}:weekday:{column}",
                     Rect(
                         self.bounds.x + column * weekday_width,
@@ -388,7 +353,7 @@ class Calendar(_DateTimeWidget):
             else:
                 color = self._foreground
             root.add(
-                self._grid_label(
+                self._centered_label(
                     f"{self.key}:cell:{index}:label",
                     cell,
                     str(current.day),
@@ -399,23 +364,56 @@ class Calendar(_DateTimeWidget):
         self._add_theme_focus_frame(root)
         return root
 
-    def _grid_label(
-        self, key: str, cell: Rect, label: str, size: float, color: Color
-    ) -> SceneNode:
+    def _month_button_width(self) -> float:
+        return min(48.0, self.bounds.width / 4)
+
+    def _add_month_header(self, root: SceneNode) -> None:
+        button = self._month_button_width()
+        x, y, height = self.bounds.x, self.bounds.y, self._HEADER_HEIGHT
+        previous = Rect(x, y, button, height)
+        following = Rect(self.bounds.right - button, y, button, height)
+        center = Rect(previous.right, y, self.bounds.width - 2 * button, height)
+        month = _MONTHS[self._displayed_month.month - 1]
+        year = str(self._displayed_month.year)
+        title = f"{month} {year}"
+        if self._label_width(title, 15.0) > center.width:
+            title = f"{month[:3]} {year}"
+            if self._label_width(title, 15.0) > center.width:
+                title = month[:3]
+                center = Rect(center.x, y, center.width, height / 2)
+                year_cell = Rect(center.x, center.bottom, center.width, height / 2)
+                root.add(self._centered_label(
+                    f"{self.key}:month-year", year_cell, year, 15.0, self._foreground,
+                ))
+        root.add(
+            self._centered_label(f"{self.key}:month-title", center, title, 15.0, self._foreground),
+            self._centered_label(f"{self.key}:prev", previous, "‹", 20.0, self._accent),
+            self._centered_label(f"{self.key}:next", following, "›", 20.0, self._accent),
+        )
+
+    def _label_width(self, label: str, size: float) -> float:
         window = self.mounted_window
         scale = window.scale if window else 1.0
         shaper = window._text_shaper if window else None
         font_key = (self._font_family, scale, shaper)
-        if self._grid_font_key != font_key:
-            self._grid_text_widths.clear()
-            self._grid_font_key = font_key
+        if self._label_font_key != font_key:
+            self._label_widths.clear()
+            self._label_font_key = font_key
         metric = (label, size)
-        if metric not in self._grid_text_widths:
-            self._grid_text_widths[metric] = measure_line_width(
+        if metric not in self._label_widths:
+            # Browsing many years introduces an open-ended set of month titles.
+            if len(self._label_widths) >= 128:
+                self._label_widths.clear()
+            self._label_widths[metric] = measure_line_width(
                 label, size, self._font_family, scale, shaper,
             )
         # Allow a physical pixel for rounding fractional glyph advances at the text clip.
-        width = min(cell.width, self._grid_text_widths[metric] + 1.0 / scale)
+        return self._label_widths[metric] + 1.0 / scale
+
+    def _centered_label(
+        self, key: str, cell: Rect, label: str, size: float, color: Color
+    ) -> SceneNode:
+        width = min(cell.width, self._label_width(label, size))
         height = min(cell.height, size * 1.35)
         bounds = Rect(
             cell.x + (cell.width - width) / 2,
@@ -426,7 +424,7 @@ class Calendar(_DateTimeWidget):
         return _text(key, bounds, label, size, color, self._font_family)
 
     def on_unmount(self, window: Window) -> None:
-        self._grid_font_key = None
+        self._label_font_key = None
         super().on_unmount(window)
 
     def accessibility_snapshot(
@@ -478,10 +476,11 @@ class Calendar(_DateTimeWidget):
         local_x = platform.x - self.bounds.x
         local_y = platform.y - self.bounds.y
         if local_y < self._HEADER_HEIGHT:
-            if local_x < 48.0:
+            button_width = self._month_button_width()
+            if local_x < button_width:
                 self.previous_month()
                 event.prevent_default()
-            elif local_x >= self.bounds.width - 48.0:
+            elif local_x >= self.bounds.width - button_width:
                 self.next_month()
                 event.prevent_default()
             return

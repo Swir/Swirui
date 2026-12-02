@@ -162,5 +162,18 @@ def test_calendar_and_pickers_native_input_keep_persistent_wgpu_context() -> Non
                 spans.append(max(xs) - min(xs) + 1)
             ink_widths.append(spans)
         assert ink_widths[1] == pytest.approx(ink_widths[0], abs=1)
+
+        calendar.bounds = Rect(80, 40, 100, 246)
+        renderer.render(window, root)
+        title = {node.key: node.text for node in window.scene.walk()}
+        assert title["native-calendar:month-title"] == "Sep"
+        assert title["native-calendar:month-year"] == "2026"
+        # The left part of the title used to be inside the previous-month hit region.
+        for local_x, expected in ((38, 9), (90, 10), (10, 9)):
+            _send_click(user32, hwnd, round((calendar.bounds.x + local_x) * window.scale),
+                        round((calendar.bounds.y + 20) * window.scale))
+            app.process_events()
+            assert calendar.displayed_month == date(2026, expected, 1)
+            assert calendar.selected_date == date(2026, 9, 15)
     finally:
         app.stop()

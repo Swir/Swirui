@@ -7,6 +7,7 @@ import pytest
 from swirui import Calendar, DatePicker, TimePicker
 from swirui.core import AccessibilityRole
 from swirui.rendering import Rect
+from swirui.widgets.measurement import measure_line_width
 
 
 def test_calendar_visible_grid_selection_and_month_navigation() -> None:
@@ -85,6 +86,34 @@ def test_calendar_range_validation_and_clamping() -> None:
         calendar.set_selected_date(date(2026, 10, 1))
     with pytest.raises(IndexError, match="cell"):
         calendar.date_at_cell(6, 0)
+
+
+@pytest.mark.parametrize(("width", "month", "year"), [
+    (336, "September 2026", None),
+    (168, "Sep 2026", None),
+    (100, "Sep", "2026"),
+])
+def test_calendar_keeps_the_year_between_month_navigation_buttons(width, month, year):
+    calendar = Calendar(
+        bounds=Rect(11, 17, width, 246), selected_date=date(2026, 9, 21), key="date",
+    )
+    nodes = {node.key: node for node in calendar.build_scene_node().walk()}
+    title = nodes["date:month-title"]
+    assert title.text == month
+    labels = [title]
+    if year is None:
+        assert "date:month-year" not in nodes
+    else:
+        year_label = nodes["date:month-year"]
+        assert year_label.text == year and title.bounds.bottom <= year_label.bounds.y
+        labels.append(year_label)
+    for label in labels:
+        assert nodes["date:prev"].bounds.right <= label.bounds.x
+        assert label.bounds.right <= nodes["date:next"].bounds.x
+        assert label.bounds.x + label.bounds.width / 2 == pytest.approx(11 + width / 2)
+        assert measure_line_width(label.text, label.font_size, label.font_family, 1, None) <= (
+            label.bounds.width
+        )
 
 
 @pytest.mark.parametrize("width", [196, 392])

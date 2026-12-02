@@ -63,6 +63,9 @@ uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 In the development checkout after beta 7, a 196-DIP calendar gives each weekday
 a 28-DIP column. Day numbers and weekday captions are centered using the active
 font. Two-digit dates use the available column width as the panel narrows.
+The header measures the month and year in that font. For example, September 2026
+can shorten to **Sep 2026** and then to **Sep** above **2026**. Clicking the
+title keeps the current month. Use the arrows at either side to browse.
 
 ```python
 from datetime import date
