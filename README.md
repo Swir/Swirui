@@ -593,6 +593,9 @@ only `help`, `status` and `clear` in Python and never executes shell commands.
 In the development checkout after beta 7, click inside **Console**, type `status`
 and press Enter to see the Workbench reply. Press ↑ to recall the command and ↓
 to return to your unfinished input. [See the console after a command](docs/screenshots/workbench-console-input.png).
+When handling a typed character, Backspace or Delete in a terminal `changed` listener,
+read `terminal.caret_index` for the new insertion position and `event.data["input_event"]`
+for the key or text event that caused the edit.
 
 The current native core preserves painter order between interleaved primitive
 types in ordinary scenes, including glass boundaries. Older native wheels and

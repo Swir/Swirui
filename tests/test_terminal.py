@@ -132,6 +132,55 @@ def test_window_routes_console_edits_submission_and_history() -> None:
     assert window.focused_component is button
 
 
+def test_backspace_updates_the_displayed_caret_and_edit_event_together() -> None:
+    window = Window(width=400, height=200)
+    terminal = Terminal(bounds=Rect(0, 0, 400, 200), key="console")
+    mount(window, terminal)
+    window.focus_component(terminal)
+    terminal.input_text = "staxtus"
+
+    def caret_x():
+        return next(n.bounds.x for n in window.scene.walk() if n.key == "console:caret")
+
+    left = _event(PlatformEventKind.KEY_DOWN, key_code=0x25)
+    for _ in range(4):
+        window._apply_platform_event(left)
+    insertion_x = caret_x()
+    window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x27))
+    edits = []
+    terminal.on("changed", lambda e: edits.append((
+        e.data["old_value"], e.data["value"], terminal.caret_index, e.data["input_event"],
+    )))
+    backspace = _event(PlatformEventKind.KEY_DOWN, key_code=0x08)
+    delete = _event(PlatformEventKind.KEY_DOWN, key_code=0x2E)
+    typed = _event(PlatformEventKind.TEXT_INPUT, text="X")
+    window._apply_platform_event(backspace)
+    assert caret_x() == insertion_x
+    window._apply_platform_event(delete)
+    assert caret_x() == insertion_x
+    window._apply_platform_event(typed)
+
+    assert [edit[:3] for edit in edits] == [
+        ("staxtus", "status", 3), ("status", "staus", 3), ("staus", "staXus", 4),
+    ]
+    assert [edit[3].data["event"] for edit in edits] == [backspace, delete, typed]
+
+
+def test_backspace_respects_a_changed_listener_replacing_the_draft() -> None:
+    terminal = Terminal(bounds=Rect(0, 0, 400, 200))
+    terminal.input_text = "ab"
+
+    def clear_draft(event):
+        if event.data["value"] == "a":
+            terminal.input_text = ""
+
+    terminal.on("changed", clear_draft)
+    terminal.emit("key_down", platform_event=_event(PlatformEventKind.KEY_DOWN, key_code=0x08))
+    assert terminal.input_text == "" and terminal.caret_index == 0
+    terminal.emit("text_input", platform_event=_event(PlatformEventKind.TEXT_INPUT, text="xy"))
+    assert terminal.input_text == "xy" and terminal.caret_index == 2
+
+
 def test_terminal_scene_virtualizes_scrollback_and_exposes_accessibility() -> None:
     terminal = Terminal(
         bounds=Rect(12.0, 24.0, 360.0, 92.0),

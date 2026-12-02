@@ -529,12 +529,11 @@ class Terminal(Widget):
         elif key == _VK_BACK:
             if self._caret <= 0:
                 return
-            self._replace_input(self._input[: self._caret - 1] + self._input[self._caret :])
-            self._caret -= 1
+            self._replace_input_range(self._caret - 1, self._caret, "", event)
         elif key == _VK_DELETE:
             if self._caret >= len(self._input):
                 return
-            self._replace_input(self._input[: self._caret] + self._input[self._caret + 1 :])
+            self._replace_input_range(self._caret, self._caret + 1, "", event)
         elif key == _VK_LEFT:
             self._move_caret(self._caret - 1)
         elif key == _VK_RIGHT:
@@ -562,13 +561,7 @@ class Terminal(Widget):
         text = self._normalize_input(platform_event.text)
         if not text:
             return
-        old_value = self._input
-        self._input = f"{self._input[: self._caret]}{text}{self._input[self._caret :]}"
-        self._caret += len(text)
-        self._reset_history_navigation()
-        self._sync_accessibility()
-        self.invalidate(reason="terminal_input")
-        self.emit("changed", old_value=old_value, value=self._input, input_event=event)
+        self._replace_input_range(self._caret, self._caret, text, event)
         event.prevent_default()
 
     def _on_focus_gained(self, _event: Event) -> None:
@@ -581,14 +574,15 @@ class Terminal(Widget):
             self._focused = False
             self.invalidate(reason="focus_lost")
 
-    def _replace_input(self, value: str) -> None:
+    def _replace_input_range(self, start: int, end: int, text: str, event: Event) -> None:
         old_value = self._input
+        value = old_value[:start] + text + old_value[end:]
         self._input = value
+        self._caret = start + len(text)
         self._reset_history_navigation()
         self._sync_accessibility()
         self.invalidate(reason="terminal_input")
-        if old_value != self._input:
-            self.emit("changed", old_value=old_value, value=self._input, input_event=None)
+        self.emit("changed", old_value=old_value, value=value, input_event=event)
 
     def _move_caret(self, value: int) -> None:
         target = max(0, min(int(value), len(self._input)))
