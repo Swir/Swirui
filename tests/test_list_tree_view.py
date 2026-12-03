@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import ListItem, ListView, TreeNode, TreeView, Window, mount
+from swirui import ListItem, ListView, ScrollView, TreeNode, TreeView, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
@@ -60,6 +60,54 @@ def test_list_view_virtualizes_large_collection_and_accessibility() -> None:
     assert snapshot.row_count == 2_000
     assert len(snapshot.children) <= 4
     assert any(child.selected for child in snapshot.children)
+
+
+@pytest.mark.parametrize("tree", [False, True])
+def test_wheel_scrolls_rows_and_passes_only_unused_motion_to_parent(tree: bool) -> None:
+    parent = ScrollView(bounds=Rect(0, 0, 240, 140), content_width=400, content_height=400)
+    bounds = Rect(16, 10, 160, 75)
+    if tree:
+        nodes = (TreeNode("root", "Root", tuple(TreeNode(i, str(i)) for i in range(9))),)
+        view = TreeView(nodes, expanded_keys=("root",), bounds=bounds, item_height=20)
+    else:
+        view = ListView(_items(10), bounds=bounds, item_height=20)
+    parent.add(view)
+    window = Window()
+    mount(window, parent)
+    window.focus_component(parent)
+    view.select_index(2)
+    changes = []
+    view.on("selection_changed", changes.append)
+
+    def wheel(dx: float, dy: float, *, shift: bool = False) -> None:
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_SCROLL, NativeWindowHandle(1),
+            x=64, y=45, delta_x=dx, delta_y=dy, shift=shift,
+        ))
+
+    wheel(6.5, 17.25)
+    assert view.scroll_offset == 17.25 and parent.scroll_x == 6.5 and parent.scroll_y == 0
+    wheel(0, 120)
+    assert view.scroll_offset == 125 and parent.scroll_y == 12.25
+    wheel(0, 3.5)
+    assert view.scroll_offset == 125 and parent.scroll_y == 15.75
+    wheel(0, 5, shift=True)
+    assert parent.scroll_x == 11.5 and view.scroll_offset == 125
+    assert view.selected_index == 2 and not changes and window.focused_component is parent
+
+
+def test_wheel_reverses_immediately_after_growing_a_list_at_its_lower_edge() -> None:
+    view = ListView(_items(10), bounds=Rect(0, 0, 160, 40), item_height=20)
+    window = Window()
+    mount(window, view)
+    view.scroll_to_index(9)
+    assert view.scroll_offset == 160
+    view.bounds = Rect(0, 0, 160, 100)
+    assert view.scroll_offset == 100
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_SCROLL, NativeWindowHandle(1), x=20, y=30, delta_y=-3.75,
+    ))
+    assert view.scroll_offset == 96.25
 
 
 def test_single_selection_events_do_not_probe_unrelated_row_keys() -> None:

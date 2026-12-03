@@ -229,7 +229,7 @@ class Workspace(Panel):
             self.search.visible = self.tabs.selected_key == "projects"
             self.hint.text = {
                 "projects": "F2 edits project names · Enter commits · Ctrl+click adds selection",
-                "assets": "Home / End jumps through the library · Ctrl+click adds selection",
+                "assets": "Wheel to browse · Home / End to jump · Ctrl+click to add to selection",
                 "files": "Left / Right collapses or expands folders · Up / Down selects",
             }[self.tabs.selected_key]
 

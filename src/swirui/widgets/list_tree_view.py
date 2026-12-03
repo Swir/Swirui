@@ -14,6 +14,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 ListViewSelectionMode = Literal["single", "multiple"]
 
@@ -170,6 +171,7 @@ class ListView(Widget):
         )
         self._enable_theme_focus_frame()
         self.on("pointer_down", self._on_pointer_down)
+        self.on("pointer_scroll", self._on_pointer_scroll)
         self.on("key_down", self._on_key_down)
         self._sync_accessibility_value()
 
@@ -354,7 +356,7 @@ class ListView(Widget):
         normalized = float(delta)
         if not math.isfinite(normalized):
             raise ValueError("ListView scroll delta must be finite.")
-        return self._set_scroll_offset(self._scroll_offset + normalized)
+        return self._set_scroll_offset(self.scroll_offset + normalized)
 
     def scroll_to_index(self, index: int) -> ListView:
         normalized = self._normalize_required_index(index)
@@ -492,6 +494,18 @@ class ListView(Widget):
             children=children,
             row_count=len(self._items),
         )
+
+    def _on_pointer_scroll(self, event: Event) -> None:
+        if not self.enabled or not self.visible:
+            return
+        deltas = routed_scroll_deltas(event)
+        if deltas is None:
+            return
+        dx, dy = deltas
+        before = self.scroll_offset
+        self.scroll_by(dy)
+        consumed = self.scroll_offset - before
+        update_scroll_residual(event, delta_x=dx, delta_y=dy - consumed, consumed=consumed != 0.0)
 
     def _on_pointer_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)

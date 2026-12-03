@@ -550,6 +550,9 @@ Escape closes, restoring focus to the command launcher. Sample data stays local 
 In lists and expanded trees, Home and End select the first and last enabled rows.
 Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
 Hold Shift in a multi-select list or tree to extend the selection.
+In the development checkout, scroll over the asset list or file tree with the mouse
+wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,
+scrolling continues in the surrounding panel when you reach the first or last row.
 This interactive showcase is not the future visual application editor.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
