@@ -223,27 +223,29 @@ class ListView(Widget):
         return range(first, min(len(self._items), first + count))
 
     def set_items(self, items: Sequence[ListItem]) -> ListView:
-        """Replace items while preserving selection by stable item key."""
+        """Replace items, preserving selections whose keys remain selectable."""
 
         normalized = self._validate_items(items)
         if normalized == self._items:
             return self
-        primary_key = None if self.selected_item is None else self.selected_item.key
-        anchor_key = self._key_at_index(self._selection_anchor)
+        enabled = {item.key: index for index, item in enumerate(normalized) if not item.disabled}
+        previous_count = len(self._selected_keys)
+        if self._selected_index is not None:
+            self._selected_index = enabled.get(self._items[self._selected_index].key)
+        if self._selection_anchor is not None:
+            self._selection_anchor = enabled.get(self._items[self._selection_anchor].key)
         self._items = normalized
-        available = {item.key for item in normalized}
-        self._selected_keys.intersection_update(available)
-        self._selected_index = self._index_for_key(primary_key)
+        self._selected_keys.intersection_update(enabled)
+        selection_lost = len(self._selected_keys) < previous_count
         if self._selected_index is None and self._selected_keys:
-            self._selected_index = next(
-                index for index, item in enumerate(normalized) if item.key in self._selected_keys
-            )
-        self._selection_anchor = self._index_for_key(anchor_key)
+            self._selected_index = min(enabled[key] for key in self._selected_keys)
         if self._selection_anchor is None:
             self._selection_anchor = self._selected_index
         self._scroll_offset = min(self._scroll_offset, self._max_scroll_offset())
         self._sync_accessibility_value()
         self.invalidate(reason="items")
+        if selection_lost:
+            self._emit_selection_changed()
         return self
 
     def select_index(
@@ -608,14 +610,17 @@ class ListView(Widget):
         if not changed:
             return self
         self.invalidate(reason="selection")
+        self._emit_selection_changed()
+        return self
+
+    def _emit_selection_changed(self) -> None:
         self.emit(
             "selection_changed",
-            index=primary_index,
-            item=None if primary_index is None else self._items[primary_index],
+            index=self.selected_index,
+            item=self.selected_item,
             indices=self.selected_indices,
             items=self.selected_items,
         )
-        return self
 
     def _set_scroll_offset(self, value: float) -> ListView:
         normalized = min(max(0.0, float(value)), self._max_scroll_offset())
@@ -699,19 +704,6 @@ class ListView(Widget):
     def _handle_special_key(self, platform_event: PlatformEvent) -> bool:
         _ = platform_event
         return False
-
-    def _key_at_index(self, index: int | None) -> Hashable | None:
-        if index is None or not 0 <= index < len(self._items):
-            return None
-        return self._items[index].key
-
-    def _index_for_key(self, key: Hashable | None) -> int | None:
-        if key is None:
-            return None
-        for index, item in enumerate(self._items):
-            if item.key == key:
-                return index
-        return None
 
     def _nearest_selected_index(
         self,

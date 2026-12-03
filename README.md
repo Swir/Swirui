@@ -552,6 +552,9 @@ Page Up and Page Down skip disabled rows and stop at the nearest selectable edge
 In an open tree folder, Right selects the first enabled direct child. Left
 collapses an open folder or moves to the nearest enabled parent.
 Hold Shift in a multi-select list or tree to extend the selection.
+When you refresh a list with `set_items()` or a tree with `set_nodes()`, selected
+rows keep their stable keys across reordering. If a selected row disappears or
+becomes disabled, `selection_changed` reports the remaining selection once.
 In the development checkout, scroll over the asset list or file tree with the mouse
 wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,
 scrolling continues in the surrounding panel when you reach the first or last row.

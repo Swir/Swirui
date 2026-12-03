@@ -38,6 +38,67 @@ def test_list_view_preserves_multi_selection_by_stable_key() -> None:
     assert view.accessible_value_text == "2 items selected of 3"
 
 
+@pytest.mark.parametrize("tree", [False, True])
+def test_refresh_drops_unavailable_selections_and_repairs_the_shift_anchor(tree: bool):
+    bounds = Rect(0, 0, 260, 220)
+    if tree:
+        view = TreeView([TreeNode(i, str(i)) for i in range(6)], bounds=bounds,
+                        selection_mode="multiple")
+        replace_rows = view.set_nodes
+        make_row = TreeNode
+    else:
+        view = ListView(_items(6), bounds=bounds, selection_mode="multiple")
+        replace_rows = view.set_items
+        make_row = ListItem
+
+    view.select_indices((0, 2, 4, 5), primary_index=2)
+    changes = []
+    view.on("selection_changed", lambda e: changes.append((
+        e.data["index"], e.data["indices"], tuple(item.key for item in e.data["items"]),
+        view.accessible_value_text,
+    )))
+    # Key 5 was removed. The old primary and range anchor (key 2) is now disabled.
+    replace_rows([make_row(i, str(i), disabled=(i == 2)) for i in (4, 1, 2, 0, 3)])
+    assert changes == [(0, (0, 3), (4, 0), "2 items selected of 5")]
+    snapshot = view.accessibility_snapshot(focused=view)
+    assert snapshot.children[0].active and not snapshot.children[2].selected
+    view.select_index(1, extend=True)
+    assert tuple(item.key for item in view.selected_items) == (4, 1)
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_refresh_clears_single_selection_when_its_row_is_unavailable(remove: bool):
+    view = ListView(_items(3), bounds=Rect(0, 0, 260, 160))
+    view.select_index(1)
+    changes = []
+    view.on("selection_changed", lambda e: changes.append((e.data["item"], e.data["items"])))
+    rows = [ListItem(2, "Other")]
+    if not remove:
+        rows.append(ListItem(1, "Unavailable", disabled=True))
+    view.set_items(rows)
+    assert view.selected_index is None and view.selected_items == ()
+    assert changes == [(None, ())]
+    view.set_items(_items(3))
+    assert view.selected_index is None and len(changes) == 1
+
+
+def test_refresh_keeps_a_none_key_and_reports_only_lost_selections():
+    rows = [ListItem("first", "First"), ListItem(None, "Untitled"), ListItem("last", "Last")]
+    view = ListView(rows, bounds=Rect(0, 0, 260, 220), selection_mode="multiple")
+    view.select_indices((0, 1), primary_index=1)
+    changes = []
+    view.on("selection_changed", lambda e: changes.append(e.data["indices"]))
+    view.set_items([rows[0], rows[2], rows[1]])
+    assert view.selected_index == 2 and view.selected_item.key is None and changes == []
+    view.select_index(1, extend=True)
+    assert view.selected_indices == (1, 2)
+    view.set_items([ListItem(None, "Untitled", disabled=True)])
+    assert view.selected_item is None and view.selected_indices == ()
+    assert view.accessible_value_text == "0 items selected of 1" and changes == [(1, 2), ()]
+    view.set_items(rows)
+    assert view.selected_item is None and len(changes) == 2
+
+
 def test_list_view_virtualizes_large_collection_and_accessibility() -> None:
     view = ListView(
         _items(2_000),
