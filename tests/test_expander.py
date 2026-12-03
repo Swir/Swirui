@@ -2,7 +2,17 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import Accordion, Button, Expander, Label, Window, build_accessibility_tree, mount
+from swirui import (
+    Accordion,
+    Button,
+    Component,
+    Expander,
+    Input,
+    Label,
+    Window,
+    build_accessibility_tree,
+    mount,
+)
 from swirui.core import Event
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
@@ -151,6 +161,53 @@ def test_nested_header_and_button_handle_their_own_input() -> None:
     window._apply_platform_event(_platform_event(PlatformEventKind.POINTER_UP, x=30, y=75,
                                                  button=PointerButton.LEFT))
     assert not outer.pressed and outer.expanded and inner.expanded
+
+
+def test_collapsing_an_edited_section_returns_focus_to_its_header() -> None:
+    previous = Button("Back", bounds=Rect(0, 0, 140, 32))
+    field = Input("Working draft", bounds=Rect(0, 120, 200, 32))
+    inner = Expander("Details", bounds=Rect(0, 80, 200, 32), content=field, expanded=True)
+    header = Expander("Workspace", bounds=Rect(0, 40, 200, 32), content=inner, expanded=True)
+    window = Window()
+    mount(window, Component().add(previous, header))
+    window.focus_component(field)
+    field.select(0, 7)
+    header.collapse()
+    assert window.focused_component is header
+    assert field.selected_text == "Working"
+
+    window._apply_platform_event(_platform_event(PlatformEventKind.KEY_DOWN, key_code=0x27))
+    assert header.expanded
+    assert window.focus_next() is inner
+    assert window.focus_next() is field
+    assert field.selected_text == "Working"
+
+    window.focus_component(previous)
+    header.collapse()
+    assert window.focused_component is previous
+
+
+def test_refused_collapse_keeps_focus_in_required_accordion_content() -> None:
+    field = Input("Draft", bounds=Rect(0, 44, 200, 32))
+    header = Expander("Workspace", bounds=Rect(0, 0, 200, 32), content=field)
+    window = Window()
+    mount(window, Accordion(header, require_one=True))
+    window.focus_component(field)
+    header.collapse()
+    assert header.expanded and window.focused_component is field
+
+
+def test_collapsing_section_with_disabled_header_releases_focus() -> None:
+    field = Input("Draft", bounds=Rect(0, 44, 200, 32))
+    header = Expander("Workspace", bounds=Rect(0, 0, 200, 32), content=field, expanded=True)
+    window = Window()
+    mount(window, header)
+    window.focus_component(field)
+    field.select(0, 5)
+    header.enabled = False
+    header.collapse()
+    assert window.focused_component is None
+    assert field.selected_text == "Draft"
 
 
 def test_expander_rejects_multiple_managed_children() -> None:

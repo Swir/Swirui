@@ -218,6 +218,13 @@ class Expander(Widget):
         self.accessible_value_text = self._state_text()
         self.invalidate(reason="expanded")
         self.emit("expanded_changed", expanded=normalized)
+        # An exclusive accordion can reopen the panel during expanded_changed.
+        window = self.mounted_window
+        if not self._expanded and window is not None:
+            focus_path = window._component_path_for_component(window.focused_component)
+            if self._content in focus_path:
+                target = self if window._component_is_focus_candidate(self) else None
+                window.focus_component(target, preserve_selection=True)
         return self
 
     def expand(self) -> Expander:

@@ -240,6 +240,10 @@ You can click and type in a field inside an `Expander`.
 Arrow keys move the caret, and clicking the header folds the section.
 [Try the editable section in the gallery](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-field-inside-an-expander).
 
+On the development branch, calling `expander.collapse()` while editing inside
+the section returns keyboard focus to its header and preserves the field's text
+selection. Press Right to reopen the section, then Tab to return to its controls.
+
 Fields in a `SplitView` follow the pointer as you resize the panes. Select
 part of a filename and use the arrow keys to edit it. Focus the divider to
 resize with the keyboard.
