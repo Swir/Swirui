@@ -4,7 +4,7 @@ import pytest
 
 from swirui import ListItem, ListView, ScrollView, TreeNode, TreeView, Window, mount
 from swirui.core import AccessibilityRole
-from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
 
 
@@ -316,6 +316,42 @@ def _tree() -> tuple[TreeNode, ...]:
         ),
         TreeNode("other", "Other"),
     )
+
+
+@pytest.mark.parametrize("expanded", [False, True])
+def test_clicking_a_disabled_folder_preserves_its_children_and_selection(expanded: bool) -> None:
+    folder = TreeNode("src", "Source", (TreeNode("theme", "theme.py"),), disabled=True)
+    tree = TreeView(
+        (folder, TreeNode("assets", "Assets", (TreeNode("icons", "Icons"),))),
+        bounds=Rect(20, 20, 260, 160),
+        item_height=32,
+        expanded_keys=("src",) if expanded else (),
+    )
+    window = Window()
+    runtime = mount(window, tree)
+    try:
+        tree.select_index(1)
+        selected = tree.selected_node
+        changes = []
+        for name in ("expanded", "collapsed", "selection_changed"):
+            tree.on(name, changes.append)
+
+        def click(index: int) -> None:
+            window._apply_platform_event(PlatformEvent(
+                PlatformEventKind.POINTER_DOWN, NativeWindowHandle(1),
+                x=40, y=36 + index * 32, button=PointerButton.LEFT,
+            ))
+
+        click(0)
+        assert ("src" in tree.expanded_keys) == expanded
+        assert tree.selected_node is selected and changes == []
+        assert not tree.accessibility_snapshot(focused=tree).children[0].enabled
+
+        click(2 if expanded else 1)
+        assert "assets" in tree.expanded_keys
+        assert len(changes) == 1 and changes[0].data["key"] == "assets"
+    finally:
+        runtime.unmount()
 
 
 def test_tree_view_expansion_is_virtualized_and_selection_is_stable() -> None:

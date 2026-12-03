@@ -551,6 +551,7 @@ In lists and expanded trees, Home and End select the first and last enabled rows
 Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
 In an open tree folder, Right selects the first enabled direct child. Left
 collapses an open folder or moves to the nearest enabled parent.
+Clicking a disabled folder's arrow preserves its expansion and the current selection.
 Hold Shift in a multi-select list or tree to extend the selection.
 When you refresh a list with `set_items()` or a tree with `set_nodes()`, selected
 rows keep their stable keys across reordering. If a selected row disappears or

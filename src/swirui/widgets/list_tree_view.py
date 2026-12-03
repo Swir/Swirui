@@ -895,7 +895,7 @@ class TreeView(ListView):
 
     def _handle_disclosure_pointer(self, index: int, x: float) -> bool:
         row = self._tree_rows[index]
-        if not row.node.children:
+        if row.node.disabled or not row.node.children:
             return False
         disclosure_x = self.bounds.x + self._cell_padding + self._row_indent(index)
         if disclosure_x <= x < disclosure_x + self._indent_width:
