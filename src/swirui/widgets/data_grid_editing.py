@@ -354,27 +354,26 @@ class DataGrid(_DataGrid):
         if editor is None:
             return root
 
-        bounds = editor
-        root.add(
-            SceneNode(
-                key=f"{self.key}:editor:background",
-                kind=SceneNodeKind.RECTANGLE,
-                bounds=bounds,
-                fill=self._header_background,
-                z_index=6,
-                clip_to_bounds=True,
-                hit_testable=False,
+        cell, visible = editor
+        background = SceneNode(
+            key=f"{self.key}:editor:background",
+            kind=SceneNodeKind.RECTANGLE,
+            bounds=visible,
+            fill=self._header_background,
+            z_index=6,
+            clip_to_bounds=True,
+            hit_testable=False,
+        )
+        background.add(
+            self._text_node(
+                key=f"{self.key}:editor:text",
+                bounds=cell,
+                text=f"{self._editing_text}│",
+                color=self._header_foreground,
+                font_size=self._font_size,
             )
         )
-        text = self._text_node(
-            key=f"{self.key}:editor:text",
-            bounds=bounds,
-            text=f"{self._editing_text}│",
-            color=self._header_foreground,
-            font_size=self._font_size,
-        )
-        text.z_index = 7
-        root.add(text)
+        root.add(background)
         return root
 
     def _on_pointer_down(self, event: Event) -> None:
@@ -464,7 +463,8 @@ class DataGrid(_DataGrid):
         bounds = self._visible_cell_bounds(self._editing_row_index, self._editing_column_key)
         if bounds is None:
             return False
-        return bounds.x <= x < bounds.right and bounds.y <= y < bounds.bottom
+        _, visible = bounds
+        return visible.x <= x < visible.right and visible.y <= y < visible.bottom
 
     def _source_index_for_row(self, row: Mapping[str, object]) -> int:
         for index, source_row in enumerate(self._source_rows):

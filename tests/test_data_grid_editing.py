@@ -224,3 +224,57 @@ def test_pointer_navigation_cancels_uncommitted_cell_buffer() -> None:
 
     assert grid.is_editing is False
     assert grid.rows[0]["name"] == "Alpha"
+
+
+def test_scrolled_editor_clips_the_draft_without_moving_its_text() -> None:
+    grid = _grid()
+    grid.begin_edit(0, "name").set_edit_text("Draft")
+    grid.scroll_by(24)
+    grid.scroll_horizontal_by(80)
+    overlay = {
+        node.key: (node, clip)
+        for node, _, clip in grid.build_scene_node().walk_composited()
+        if node.key.startswith("orders:editor:")
+    }
+    background, clip = overlay["orders:editor:background"]
+    assert clip is not None and background.bounds.intersection(clip) == Rect(0, 40, 152, 12)
+    text, clip = overlay["orders:editor:text"]
+    assert clip is not None and clip.y >= 40 and clip.x >= 0
+    assert text.bounds.x == 2 and text.bounds.y < 40 and text.text == "Draft│"
+
+    grid.bounds = Rect(0, 0, 260, 76)
+    grid.scroll_to_row(2)
+    assert not any(":editor:" in node.key for node in grid.build_scene_node().walk())
+    grid.scroll_to_row(0)
+    assert grid.editing_cell == (0, "name", "Draft")
+    assert any(node.key == "orders:editor:text" for node in grid.build_scene_node().walk())
+
+
+def test_header_resize_above_scrolled_editor_cancels_the_draft() -> None:
+    window = Window(width=360, height=180)
+    grid = _grid()
+    runtime = mount(window, grid)
+    handle = NativeWindowHandle(1)
+    cancelled: list[Event] = []
+    grid.on("cell_edit_cancelled", cancelled.append)
+
+    def pointer(kind: PlatformEventKind, y: float) -> None:
+        window._apply_platform_event(
+            PlatformEvent(kind, handle, x=231, y=y, button=PointerButton.LEFT)
+        )
+
+    try:
+        window.focus_component(grid)
+        grid.begin_edit(0, "name").set_edit_text("Draft")
+        grid.scroll_by(24)
+        # The same x coordinate falls in the visible row or in the column resize handle.
+        pointer(PlatformEventKind.POINTER_DOWN, 42)
+        pointer(PlatformEventKind.POINTER_UP, 42)
+        assert grid.editing_cell == (0, "name", "Draft")
+        pointer(PlatformEventKind.POINTER_DOWN, 38)
+        assert not grid.is_editing and window.pointer_capture_component is grid
+        pointer(PlatformEventKind.POINTER_UP, 38)
+        assert [event.data["reason"] for event in cancelled] == ["pointer_navigation"]
+        assert grid.rows[0]["name"] == "Alpha"
+    finally:
+        runtime.unmount()

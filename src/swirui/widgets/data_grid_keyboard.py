@@ -99,27 +99,28 @@ class DataGrid(_DataGrid):
             value=None if row_index is None else self.rows[row_index].get(normalized),
         )
 
-    def _visible_cell_bounds(self, row_index: int | None, column_key: str | None) -> Rect | None:
+    def _visible_cell_bounds(
+        self, row_index: int | None, column_key: str | None,
+    ) -> tuple[Rect, Rect] | None:
+        """Return the full cell bounds and the portion visible below the header."""
         if row_index is None or column_key is None or row_index not in self.visible_row_range:
             return None
         for column, x, width in self._visible_columns():
             if column.key == column_key:
-                y = self.bounds.y + self._header_height + row_index * self._row_height
-                return Rect(x, y - self._effective_scroll_offset(), width, self._row_height)
+                body_top = self.bounds.y + self._header_height
+                y = body_top + row_index * self._row_height - self._effective_scroll_offset()
+                cell = Rect(x, y, width, self._row_height)
+                body = Rect(self.bounds.x, body_top, self.bounds.width, self._body_height())
+                visible = cell.intersection(body)
+                return (cell, visible) if visible is not None else None
         return None
 
     def _grid_focus_bounds(self) -> Rect:
-        cell = self._visible_cell_bounds(self.selected_index, self.active_column_key)
-        if cell is not None:
-            body = Rect(
-                self.bounds.x,
-                self.bounds.y + self._header_height,
-                self.bounds.width,
-                self._body_height(),
-            )
-            visible = cell.intersection(body)
+        bounds = self._visible_cell_bounds(self.selected_index, self.active_column_key)
+        if bounds is not None:
+            _, visible = bounds
             # Two 3px focus edges must fit inside the visible part of the cell.
-            if visible is not None and min(visible.width, visible.height) > 6:
+            if min(visible.width, visible.height) > 6:
                 return visible
         return self.bounds
 
