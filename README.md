@@ -553,6 +553,8 @@ Hold Shift in a multi-select list or tree to extend the selection.
 In the development checkout, scroll over the asset list or file tree with the mouse
 wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,
 scrolling continues in the surrounding panel when you reach the first or last row.
+Narrow lists can show an asset's name and type on two lines within the same row.
+[See the compact list example](docs/development-0.2.md#fit-asset-names-in-a-narrow-list).
 This interactive showcase is not the future visual application editor.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code

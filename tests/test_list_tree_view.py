@@ -110,6 +110,35 @@ def test_wheel_reverses_immediately_after_growing_a_list_at_its_lower_edge() -> 
     assert view.scroll_offset == 96.25
 
 
+@pytest.mark.parametrize(("height", "size"), [(24, 14), (40, 26)])
+def test_dense_narrow_rows_prioritize_names_and_expose_full_metadata(height: int, size: int):
+    view = ListView([ListItem("x", "Draft", "Modified today")], bounds=Rect(0, 0, 70, 80),
+                    item_height=height, font_size=size, key="files")
+    view.select_index(0)
+    nodes = {node.key: node for node in view.build_scene_node().walk()}
+    assert nodes["files:row:0:label"].bounds.width == 50
+    assert "files:row:0:secondary" not in nodes
+    entry, = view.accessibility_snapshot().children
+    assert entry.name == "Draft" and entry.description == "Modified today" and entry.selected
+
+
+def test_resizing_list_rows_preserves_the_viewport_and_selection() -> None:
+    view = ListView(_items(2000), bounds=Rect(24, 40, 520, 120), item_height=46, key="assets")
+    view.select_index(110)
+    view.scroll_by(7.25)
+    offset, visible = view.scroll_offset, view.visible_item_range
+    for width, stacked in ((248, True), (520, False)):
+        view.bounds = Rect(24, 40, width, 120)
+        nodes = {node.key: node for node in view.build_scene_node().walk()}
+        name, detail = (nodes[f"assets:row:110:{part}"].bounds for part in ("label", "secondary"))
+        if stacked:
+            assert name.bottom <= detail.y and name.width == detail.width == width - 20
+        else:
+            assert name.right <= detail.x
+        assert view.selected_indices == (110,) and view.scroll_offset == offset
+        assert view.visible_item_range == visible
+
+
 def test_single_selection_events_do_not_probe_unrelated_row_keys() -> None:
     class UnrelatedKey:
         probes = 0

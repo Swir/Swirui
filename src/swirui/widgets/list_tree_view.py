@@ -17,6 +17,7 @@ from .base import Widget
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 ListViewSelectionMode = Literal["single", "multiple"]
+_LINE_HEIGHT_FACTOR = 1.35
 
 _VK_SPACE = 0x20
 _VK_A = 0x41
@@ -406,26 +407,9 @@ class ListView(Widget):
             )
             prefix = self._row_prefix(index)
             indent = self._row_indent(index)
-            secondary_width = (
-                min(
-                    max(80.0, row_bounds.width * 0.35),
-                    max(0.0, row_bounds.width - 2.0 * self._cell_padding),
-                )
-                if item.secondary
-                else 0.0
-            )
-            label_bounds = Rect(
-                row_bounds.x + self._cell_padding + indent,
-                row_bounds.y,
-                max(
-                    0.0,
-                    row_bounds.width
-                    - (2.0 * self._cell_padding)
-                    - indent
-                    - secondary_width
-                    - (self._cell_padding if item.secondary else 0.0),
-                ),
-                row_bounds.height,
+            secondary_size = max(10.0, self._font_size - 1.0)
+            label_bounds, secondary_bounds = self._row_text_bounds(
+                row_bounds, indent, secondary_size if item.secondary else None,
             )
             row.add(
                 self._text_node(
@@ -438,13 +422,7 @@ class ListView(Widget):
                     font_size=self._font_size,
                 )
             )
-            if item.secondary:
-                secondary_bounds = Rect(
-                    row_bounds.x + row_bounds.width - secondary_width - self._cell_padding,
-                    row_bounds.y,
-                    secondary_width,
-                    row_bounds.height,
-                )
+            if secondary_bounds is not None and item.secondary:
                 row.add(
                     self._text_node(
                         key=f"{self.key}:row:{index}:secondary",
@@ -455,7 +433,7 @@ class ListView(Widget):
                         and selected
                         and "_secondary_foreground" not in self._theme_overrides
                         else self._secondary_foreground,
-                        font_size=max(10.0, self._font_size - 1.0),
+                        font_size=secondary_size,
                     )
                 )
             root.add(row)
@@ -650,6 +628,36 @@ class ListView(Widget):
     def _max_scroll_offset(self) -> float:
         return max(0.0, len(self._items) * self._item_height - self.bounds.height)
 
+    def _row_text_bounds(
+        self, row: Rect, indent: float, secondary_size: float | None,
+    ) -> tuple[Rect, Rect | None]:
+        padding = min(self._cell_padding, row.width / 4)
+        right = row.right - padding
+        left = min(right, row.x + padding + indent)
+        content = Rect(left, row.y, right - left, row.height)
+        if secondary_size is None:
+            return content, None
+
+        gap = min(padding, content.width / 10)
+        available = content.width - gap
+        detail_width = min(max(80.0, row.width * 0.35), available * 0.45)
+        title_width = available - detail_width
+        if title_width < 12 * self._font_size:
+            # Prefer two full-width lines when the title column has less than 12 em.
+            title_height = self._font_size * _LINE_HEIGHT_FACTOR
+            detail_height = secondary_size * _LINE_HEIGHT_FACTOR
+            block_height = title_height + 2.0 + detail_height
+            if block_height <= row.height:
+                top = row.y + (row.height - block_height) / 2
+                title = Rect(left, top, content.width, title_height)
+                return title, Rect(left, title.bottom + 2.0, content.width, detail_height)
+            if detail_width < 3 * secondary_size:
+                return content, None
+        return (
+            Rect(left, row.y, title_width, row.height),
+            Rect(right - detail_width, row.y, detail_width, row.height),
+        )
+
     def _text_node(
         self,
         *,
@@ -659,7 +667,7 @@ class ListView(Widget):
         color: Color,
         font_size: float,
     ) -> SceneNode:
-        line_height = min(bounds.height, font_size * 1.35)
+        line_height = min(bounds.height, font_size * _LINE_HEIGHT_FACTOR)
         y = bounds.y + max(0.0, (bounds.height - line_height) * 0.5)
         return SceneNode(
             key=key,

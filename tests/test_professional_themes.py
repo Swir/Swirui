@@ -254,5 +254,10 @@ def test_list_primary_and_secondary_text_have_separate_bounds(width):
     texts = [n for n in view.build_scene_node().walk() if n.kind is SceneNodeKind.TEXT]
     label = next(n for n in texts if n.key.endswith(":label"))
     secondary = next(n for n in texts if n.key.endswith(":secondary"))
-    assert label.bounds.right <= secondary.bounds.x
+    if width == 320:
+        assert label.bounds.right <= secondary.bounds.x
+    else:
+        assert label.bounds.bottom <= secondary.bounds.y
+        assert label.bounds.x == secondary.bounds.x
+        assert label.bounds.width == secondary.bounds.width == width - 20
     assert label.bounds.width >= 0 and secondary.bounds.right <= width

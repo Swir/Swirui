@@ -252,6 +252,31 @@ configured with `show_alpha=False` use and copy only RGB. Other clipboard
 text leaves the current color in place. A valid change goes through the
 usual `color_changed` event.
 
+## Fit asset names in a narrow list
+
+In the development checkout after beta 7, a `ListItem` can show its secondary
+text underneath its name when a panel gets narrow. Give the row enough height
+for both lines. This 248-DIP panel uses the same row height as the Workspace
+asset library.
+
+```python
+from swirui import ListItem, ListView
+from swirui.rendering import Rect
+
+assets = ListView(
+    [ListItem("horizon-004", "Horizon — visual exploration 004", "Illustration")],
+    bounds=Rect(0, 0, 248, 184),
+    item_height=46,
+)
+```
+
+![Four asset rows in the dark and light Workspace themes, with the names and their numbers above the asset types](screenshots/compact-asset-list.png)
+
+Widen the panel to return to two columns. The rows keep their height, selection
+and scroll position. In a row too short for two lines and too narrow for a
+readable second column, the name gets the available width. The full secondary
+text is still available in the accessibility description.
+
 ## Fit a heading to its panel
 
 In Studio, enter **Pracownia Światła Północy** as the project name and
