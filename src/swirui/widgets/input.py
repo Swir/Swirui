@@ -764,17 +764,21 @@ class _TextInputBase(Widget):
         if not inserted and start == end:
             return
         old_value = self._value
-        self._value = f"{self._value[:start]}{inserted}{self._value[end:]}"
-        self._caret = start + len(inserted)
+        new_value = f"{old_value[:start]}{inserted}{old_value[end:]}"
+        caret = start + len(inserted)
+        if new_value == old_value:
+            self._move_caret(caret, extend=False)
+            return
+        self._value = new_value
+        self._caret = caret
         self._selection_anchor = None
-        if self._value != old_value:
-            self.invalidate(reason="value")
-            self.emit(
-                "changed",
-                old_value=old_value,
-                value=self._value,
-                input_event=input_event,
-            )
+        self.invalidate(reason="value")
+        self.emit(
+            "changed",
+            old_value=old_value,
+            value=self._value,
+            input_event=input_event,
+        )
 
     def _horizontal_target(self, delta: int, *, by_word: bool) -> int:
         if by_word and self._mask_character is not None:

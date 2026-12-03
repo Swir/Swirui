@@ -114,6 +114,25 @@ def test_input_routes_text_editing_selection_delete_and_submit() -> None:
     assert runtime.generation >= 7
 
 
+@pytest.mark.parametrize("control", [Input, PasswordInput, TextArea])
+@pytest.mark.parametrize("start,end", [(1, 2), (2, 1)])
+def test_retyping_selected_character_repaints_without_changing_value(control, start, end):
+    window = Window()
+    field = control("Atlas", key="field", bounds=Rect(10, 10, 220, 80))
+    mount(window, field)
+    window.focus_component(field)
+    field.select(start, end)
+    assert any(n.key.startswith("field:selection") for n in window.scene.walk())
+    changed = []
+    field.on("changed", changed.append)
+
+    _send(window, PlatformEventKind.TEXT_INPUT, text="t")
+
+    assert field.value == "Atlas" and changed == []
+    assert field.caret_index == 2 and field.selected_text == ""
+    assert not any(n.key.startswith("field:selection") for n in window.scene.walk())
+
+
 def test_password_input_never_places_plaintext_in_scene_nodes() -> None:
     field = PasswordInput(
         "secret",
