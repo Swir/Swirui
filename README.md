@@ -240,6 +240,10 @@ You can click and type in a field inside an `Expander`.
 Arrow keys move the caret, and clicking the header folds the section.
 [Try the editable section in the gallery](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-field-inside-an-expander).
 
+In a development checkout, run `python examples/expander_accordion_demo.py` to
+try a responsive accordion. Each description wraps to the window width and
+the following headers move down to make room for it.
+
 Fields in a `SplitView` follow the pointer as you resize the panes. Select
 part of a filename and use the arrow keys to edit it. Focus the divider to
 resize with the keyboard.
