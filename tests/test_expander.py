@@ -210,6 +210,53 @@ def test_collapsing_section_with_disabled_header_releases_focus() -> None:
     assert field.selected_text == "Draft"
 
 
+@pytest.mark.parametrize("operation", ["replace", "remove", "clear"])
+def test_replacing_or_removing_edited_content_keeps_keyboard_context(operation: str) -> None:
+    field = Input("Draft notes", bounds=Rect(0, 80, 200, 32))
+    old = Component().add(field)
+    new = Button("Apply", bounds=field.bounds)
+    header = Expander("Settings", bounds=Rect(0, 40, 200, 32), content=old, expanded=True)
+    before = Button("Back", bounds=Rect(0, 0, 200, 32))
+    after = Button("Next", bounds=Rect(0, 120, 200, 32))
+    window = Window()
+    runtime = mount(window, Component().add(before, header, after))
+    window.focus_component(field)
+    field.select(0, 5)
+    generation = runtime.generation
+    if operation == "replace":
+        header.set_content(new)
+    elif operation == "remove":
+        header.remove(old)
+    else:
+        header.clear()
+    assert runtime.generation == generation + 1
+    assert window.focused_component is header
+    assert field.selected_text == "Draft" and old.parent is None
+    assert window.focus_next() is (new if operation == "replace" else after)
+
+
+def test_rejected_expander_content_keeps_the_current_editor() -> None:
+    field = Input("Draft", bounds=Rect(0, 44, 200, 32))
+    header = Expander("Settings", bounds=Rect(0, 0, 200, 32), content=field, expanded=True)
+    root = Component().add(header)
+    window = Window()
+    mount(window, root)
+    window.focus_component(field)
+    with pytest.raises(ValueError, match="cycle"):
+        header.set_content(root)
+    assert header.content is field and field.parent is header
+    assert window.focused_component is field and field.mounted_window is window
+
+    class BrokenEditor(Component):
+        def on_mount(self, window: Window) -> None:
+            raise RuntimeError("editor failed to mount")
+
+    with pytest.raises(RuntimeError, match="failed to mount"):
+        header.set_content(BrokenEditor())
+    assert header.content is field and header.children == [field]
+    assert window.focused_component is field and field.mounted_window is window
+
+
 def test_expander_rejects_multiple_managed_children() -> None:
     expander = Expander("Advanced", bounds=Rect(10.0, 10.0, 220.0, 44.0))
     first = Label("First", bounds=Rect(0.0, 60.0, 100.0, 20.0))

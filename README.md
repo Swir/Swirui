@@ -243,6 +243,9 @@ Arrow keys move the caret, and clicking the header folds the section.
 On the development branch, calling `expander.collapse()` while editing inside
 the section returns keyboard focus to its header and preserves the field's text
 selection. Press Right to reopen the section, then Tab to return to its controls.
+Replacing an open section's editor with `expander.set_content(new_editor)`
+also returns focus to the header if the old editor had focus. Press Tab to
+continue in the new editor.
 
 Fields in a `SplitView` follow the pointer as you resize the panes. Select
 part of a filename and use the arrow keys to edit it. Focus the divider to
