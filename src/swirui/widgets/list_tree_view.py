@@ -515,10 +515,10 @@ class ListView(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform_event is None or not self._items:
             return
+        if platform_event.alt or platform_event.meta:
+            return
         if self._handle_special_key(platform_event):
             event.prevent_default()
-            return
-        if platform_event.alt or platform_event.meta:
             return
         if (
             self._selection_mode == "multiple"
@@ -912,27 +912,36 @@ class TreeView(ListView):
         return False
 
     def _handle_special_key(self, platform_event: PlatformEvent) -> bool:
-        if self.selected_index is None or platform_event.ctrl or platform_event.alt:
+        current = self.selected_index
+        if current is None or platform_event.ctrl:
             return False
-        row = self._tree_rows[self.selected_index]
+        row = self._tree_rows[current]
         if platform_event.key_code == _VK_RIGHT:
-            if row.node.children and row.node.key not in self._expanded_keys:
+            if not row.node.children:
+                return False
+            if row.node.key not in self._expanded_keys:
                 self.expand(row.node.key)
                 return True
-            if row.node.children:
-                child_key = row.node.children[0].key
-                child_index = self._index_for_key(child_key)
-                if child_index is not None:
-                    self.select_index(child_index)
+            for index in range(current + 1, len(self._tree_rows)):
+                child = self._tree_rows[index]
+                if child.depth <= row.depth:
+                    break
+                if child.depth == row.depth + 1 and not child.node.disabled:
+                    self.select_index(index)
                     return True
-        if platform_event.key_code == _VK_LEFT:
+        elif platform_event.key_code == _VK_LEFT:
             if row.node.key in self._expanded_keys:
                 self.collapse(row.node.key)
                 return True
-            parent_index = self._index_for_key(row.parent_key)
-            if parent_index is not None:
-                self.select_index(parent_index)
-                return True
+            for index in range(current - 1, -1, -1):
+                if row.depth == 0:
+                    break
+                parent = self._tree_rows[index]
+                if parent.node.key == row.parent_key:
+                    if not parent.node.disabled:
+                        self.select_index(index)
+                        return True
+                    row = parent
         return False
 
     def _flatten(

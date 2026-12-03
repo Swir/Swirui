@@ -549,6 +549,8 @@ with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
 In lists and expanded trees, Home and End select the first and last enabled rows.
 Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
+In an open tree folder, Right selects the first enabled direct child. Left
+collapses an open folder or moves to the nearest enabled parent.
 Hold Shift in a multi-select list or tree to extend the selection.
 In the development checkout, scroll over the asset list or file tree with the mouse
 wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,

@@ -136,7 +136,8 @@ def test_tree_view_native_hierarchy_navigation_keeps_virtualized_wgpu_scene_boun
     root = TreeNode(
         "root",
         "Root",
-        tuple(TreeNode(f"child-{index}", f"Child {index}") for index in range(1_500)),
+        tuple(TreeNode(f"child-{index}", f"Child {index}", disabled=index == 0)
+              for index in range(1_500)),
     )
     tree = TreeView(
         (root, TreeNode("other", "Other")),
@@ -176,7 +177,7 @@ def test_tree_view_native_hierarchy_navigation_keeps_virtualized_wgpu_scene_boun
         _send_key(user32, hwnd, 0x27)
         app.process_events()
         assert tree.selected_node is not None
-        assert tree.selected_node.key == "child-0"
+        assert tree.selected_node.key == "child-1"
 
         app.invalidate(window)
         assert app.render_pending(time.monotonic() + 1.0) == 1

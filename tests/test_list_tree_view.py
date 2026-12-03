@@ -327,3 +327,54 @@ def test_tree_view_rejects_duplicate_keys_across_branches() -> None:
             ),
             bounds=Rect(0.0, 0.0, 240.0, 120.0),
         )
+
+
+def test_tree_arrows_skip_disabled_relatives_within_the_current_branch() -> None:
+    locked = TreeNode("locked", "Locked", (
+        TreeNode("nested", "Nested", (TreeNode("leaf", "Leaf"),), disabled=True),
+    ), disabled=True)
+    tree = TreeView(
+        (TreeNode("project", "Project", (TreeNode("first", "First", disabled=True), locked,
+                                         TreeNode("notes", "Notes"))),
+         TreeNode("other", "Other")),
+        bounds=Rect(0, 0, 240, 60), item_height=20, expanded_keys=("locked", "nested"),
+    )
+    window = Window()
+    mount(window, tree)
+    window.focus_component(tree)
+    tree.select_index(0)
+    changes = []
+    tree.on("selection_changed", lambda event: changes.append(event.data["item"].key))
+
+    def press(code: int, *, meta: bool = False) -> None:
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=code, meta=meta,
+        ))
+
+    press(0x27, meta=True)
+    assert tree.expanded_keys == {"locked", "nested"}
+    press(0x27)
+    assert tree.selected_node.key == "project" and "project" in tree.expanded_keys
+    press(0x27)
+    assert tree.selected_node.key == "notes" and changes == ["notes"]
+    assert tree.selected_index in tree.visible_item_range
+    tree.select_index(next(i for i, v in enumerate(tree.items) if v.key == "leaf"))
+    press(0x25)
+    assert tree.selected_node.key == "project" and changes == ["notes", "leaf", "project"]
+    assert tree.selected_index in tree.visible_item_range
+    active, = (n for n in tree.accessibility_snapshot(focused=tree).children if n.active)
+    assert active.name == "Project" and window.focused_component is tree
+
+
+def test_tree_arrows_leave_unavailable_destinations_to_the_application() -> None:
+    tree = TreeView(
+        (TreeNode("root", "Root", (TreeNode("blocked", "Blocked", disabled=True),)),
+         TreeNode("other", "Other", (TreeNode("leaf", "Leaf"),), disabled=True)),
+        bounds=Rect(0, 0, 240, 120), expanded_keys=("root", "other"),
+    )
+    for current, code in ((0, 0x27), (3, 0x25)):
+        tree.select_index(current)
+        event = tree.emit("key_down", event=PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=code,
+        ))
+        assert not event.default_prevented and tree.selected_index == current
