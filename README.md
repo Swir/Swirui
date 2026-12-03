@@ -549,6 +549,24 @@ with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
 This interactive showcase is not the future visual application editor.
 
+In the development checkout after beta 7, Backspace corrections in `DataGrid`
+and `Inspector` reach your application as clean text or a parsed number.
+In the workspace table, a focus outline follows the active cell as you move
+with the arrow keys. Select a project name and press F2 or Enter to edit it.
+On read-only cells such as **Team**, both keys leave the active cell and row data
+in place. With only a row selected, either key opens its first editable column.
+You can scroll away from a draft and back to continue typing. Press Enter to save
+it before clicking a header to sort or resize a column.
+Saving one cell in a multi-row selection keeps the other selected rows, even
+when sorting moves the edited row or a filter hides it.
+Inside a `sort_changed` handler, `selected_rows` and `selected_indices` already
+reflect the new sort order. The handler can read or change that selection.
+Run `python examples/property_grid_demo.py` and click the **Opacity** value
+(`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
+In `PropertyGrid` and `Inspector`, clicking an active value again keeps the draft.
+When refreshing properties with `set_items()`, reuse their keys so unsaved text
+follows its row through a reorder. A new backing value replaces that row's draft.
+
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
 In beta 5, Page Up and Page Down move through multiline notes.

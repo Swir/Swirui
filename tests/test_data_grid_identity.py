@@ -128,3 +128,42 @@ def test_row_key_column_cannot_be_editable() -> None:
             ({"id": 1, "name": "Alpha", "status": "queued"},),
             editable_columns=("id",),
         )
+
+
+@pytest.mark.parametrize("sorted_view", [False, True])
+def test_commit_preserves_bulk_selection_without_pairwise_key_comparisons(sorted_view) -> None:
+    comparisons = 0
+
+    class RowID(int):
+        __hash__ = int.__hash__
+
+        def __eq__(self, other):
+            nonlocal comparisons
+            comparisons += 1
+            return super().__eq__(other)
+
+    rows = [{"id": RowID(i), "name": str(i).zfill(3)} for i in range(192)]
+    grid = _grid(rows, editable_columns=("name",))
+    if sorted_view:
+        grid.sort_by("name")
+    grid.activate_cell(12, "name").select_all().begin_edit().set_edit_text("Zulu")
+    comparisons = 0
+    grid.commit_edit()
+    assert comparisons <= 4 * len(rows)
+    assert grid.selected_indices == tuple(range(len(rows)))
+    assert grid.selected_index == (len(rows) - 1 if sorted_view else 12)
+    assert grid.selected_row is not None and grid.selected_row["id"] == 12
+
+
+def test_failed_filter_during_commit_preserves_source_and_draft_for_retry() -> None:
+    grid = _grid(({"id": 1, "name": "20"}, {"id": 2, "name": "10"}), editable_columns=("name",))
+    grid.set_filter(lambda row: int(str(row["name"])) > 0)
+    grid.begin_edit(1, "name").set_edit_text("?")
+    with pytest.raises(ValueError):
+        grid.commit_edit()
+    assert grid.editing_cell == (1, "name", "?")
+    assert grid.selected_row is not None and grid.selected_row["name"] == "10"
+    grid.cancel_edit().clear_filter()
+    assert grid.rows[1]["name"] == "10"
+    grid.begin_edit(1, "name").set_edit_text("15").commit_edit()
+    assert grid.rows[1]["name"] == "15"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from typing import Self
 
 from swirui.core import Event
 from swirui.platforms import PlatformEventKind, PointerButton
@@ -10,6 +11,7 @@ from swirui.rendering.geometry import Color, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
+from ._text_input import strip_key_controls
 from .data_grid import DataGridColumn
 from .data_grid_accessibility import DataGrid as _DataGrid
 from .data_grid_selection import DataGridSelectionMode
@@ -259,40 +261,40 @@ class DataGrid(_DataGrid):
         else:
             new_value = value
 
-        selected_source_indices = tuple(
-            self._source_index_for_row(self.rows[index]) for index in self.selected_indices
-        )
-        primary_source_index = (
-            None
-            if self.selected_index is None
-            else self._source_index_for_row(self.rows[self.selected_index])
-        )
-        anchor_row = self._row_at_index(self._selection_anchor)
-        anchor_source_index = None if anchor_row is None else self._source_index_for_row(anchor_row)
-
+        editing_primary = self._editing_row_index == self.selected_index
+        old_row = self._source_rows[source_index]
         source_rows = list(self._source_rows)
-        updated_row = dict(source_rows[source_index])
+        updated_row = dict(old_row)
         updated_row[column_key] = new_value
         source_rows[source_index] = updated_row
-        self._source_rows = tuple(source_rows)
-        self._rows = self._apply_sort(self._source_rows)
+        new_source = tuple(source_rows)
+        new_view = self._apply_sort(new_source)
 
-        selected_rows = tuple(self._source_rows[index] for index in selected_source_indices)
-        primary_row = (
-            None if primary_source_index is None else self._source_rows[primary_source_index]
-        )
-        anchor_row_after = (
-            None if anchor_source_index is None else self._source_rows[anchor_source_index]
-        )
-        self._restore_selection(
-            selected_rows,
-            primary=primary_row,
-            anchor=anchor_row_after,
-        )
+        selected = self._selected_indices
+        primary = self.selected_index
+        anchor = self._selection_anchor
+        new_row_index: int | None = source_index
+        if self.rows is not self._source_rows or new_view is not new_source:
+            # Filtering and sorting retain source-row objects. Only the edited one was replaced.
+            selected_ids = {id(self.rows[i]) for i in selected}
+            positions: dict[int, int] = {}
+            new_row_index = None
+            for index, row in enumerate(new_view):
+                if row is updated_row:
+                    new_row_index = index
+                    row = old_row
+                identity = id(row)
+                if identity in selected_ids:
+                    positions[identity] = index
+            selected = set(positions.values())
+            primary = positions.get(id(self.selected_row))
+            anchor = positions.get(id(self._row_at_index(anchor)))
 
-        new_row_index = self._find_matching_row(self._rows, updated_row)
+        self._source_rows = new_source
+        self._rows = new_view
+        self._restore_selection_indices(selected, primary, anchor)
         self._clear_edit_state()
-        if new_row_index is not None and primary_source_index == source_index:
+        if new_row_index is not None and editing_primary:
             self.scroll_to_row(new_row_index)
         self.invalidate(reason="cell_edit_committed")
         self.emit(
@@ -337,7 +339,7 @@ class DataGrid(_DataGrid):
         super().set_rows(rows)
         return self
 
-    def sort_by(self, column_key: str | None, *, descending: bool = False) -> DataGrid:
+    def sort_by(self, column_key: str | None, *, descending: bool = False) -> Self:
         """Sort rows, cancelling a stale edit before visual row indices move."""
 
         if self.is_editing:
@@ -349,31 +351,30 @@ class DataGrid(_DataGrid):
         """Compile the virtualized grid plus a retained visible edit overlay."""
 
         root = super().build_scene_node()
-        editor = self._editing_cell_bounds()
+        editor = self._visible_cell_bounds(self._editing_row_index, self._editing_column_key)
         if editor is None:
             return root
 
-        bounds = editor
-        root.add(
-            SceneNode(
-                key=f"{self.key}:editor:background",
-                kind=SceneNodeKind.RECTANGLE,
-                bounds=bounds,
-                fill=self._header_background,
-                z_index=6,
-                clip_to_bounds=True,
-                hit_testable=False,
+        cell, visible = editor
+        background = SceneNode(
+            key=f"{self.key}:editor:background",
+            kind=SceneNodeKind.RECTANGLE,
+            bounds=visible,
+            fill=self._header_background,
+            z_index=6,
+            clip_to_bounds=True,
+            hit_testable=False,
+        )
+        background.add(
+            self._text_node(
+                key=f"{self.key}:editor:text",
+                bounds=cell,
+                text=f"{self._editing_text}│",
+                color=self._header_foreground,
+                font_size=self._font_size,
             )
         )
-        text = self._text_node(
-            key=f"{self.key}:editor:text",
-            bounds=bounds,
-            text=f"{self._editing_text}│",
-            color=self._header_foreground,
-            font_size=self._font_size,
-        )
-        text.z_index = 7
-        root.add(text)
+        root.add(background)
         return root
 
     def _on_pointer_down(self, event: Event) -> None:
@@ -436,7 +437,7 @@ class DataGrid(_DataGrid):
         platform_event = self._platform_event(event, PlatformEventKind.TEXT_INPUT)
         if platform_event is None or platform_event.text is None:
             return
-        text = platform_event.text.replace("\r", "").replace("\n", "")
+        text = strip_key_controls(platform_event.text).replace("\r", "").replace("\n", "")
         if not text:
             return
         self.set_edit_text(f"{self._editing_text}{text}")
@@ -453,37 +454,18 @@ class DataGrid(_DataGrid):
         if row_index is None:
             return None
         column_key = self.active_column_key
-        if column_key in self._editable_column_keys:
-            return row_index, column_key
-        for candidate in self.editable_column_keys:
-            return row_index, candidate
-        return None
-
-    def _editing_cell_bounds(self) -> Rect | None:
-        row_index = self._editing_row_index
-        column_key = self._editing_column_key
-        if row_index is None or column_key is None or row_index not in self.visible_row_range:
+        if column_key is None:
+            column_key = next(iter(self.editable_column_keys), None)
+        if column_key is None or column_key not in self._editable_column_keys:
             return None
-        visible = next(
-            (
-                (x, width)
-                for column, x, width in self._visible_columns()
-                if column.key == column_key
-            ),
-            None,
-        )
-        if visible is None:
-            return None
-        x, width = visible
-        body_top = self.bounds.y + self._header_height
-        y = body_top + (row_index * self._row_height) - self._effective_scroll_offset()
-        return Rect(x, y, width, self._row_height)
+        return row_index, column_key
 
     def _point_hits_editing_cell(self, x: float, y: float) -> bool:
-        bounds = self._editing_cell_bounds()
+        bounds = self._visible_cell_bounds(self._editing_row_index, self._editing_column_key)
         if bounds is None:
             return False
-        return bounds.x <= x < bounds.right and bounds.y <= y < bounds.bottom
+        _, visible = bounds
+        return visible.x <= x < visible.right and visible.y <= y < visible.bottom
 
     def _source_index_for_row(self, row: Mapping[str, object]) -> int:
         for index, source_row in enumerate(self._source_rows):

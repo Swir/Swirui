@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from swirui.core import Event
 from swirui.platforms import PlatformEventKind, PointerButton
+from swirui.rendering.geometry import Rect
 
 from .data_grid_drag import DataGrid as _DataGrid
 
@@ -97,6 +98,31 @@ class DataGrid(_DataGrid):
             column_key=normalized,
             value=None if row_index is None else self.rows[row_index].get(normalized),
         )
+
+    def _visible_cell_bounds(
+        self, row_index: int | None, column_key: str | None,
+    ) -> tuple[Rect, Rect] | None:
+        """Return the full cell bounds and the portion visible below the header."""
+        if row_index is None or column_key is None or row_index not in self.visible_row_range:
+            return None
+        for column, x, width in self._visible_columns():
+            if column.key == column_key:
+                body_top = self.bounds.y + self._header_height
+                y = body_top + row_index * self._row_height - self._effective_scroll_offset()
+                cell = Rect(x, y, width, self._row_height)
+                body = Rect(self.bounds.x, body_top, self.bounds.width, self._body_height())
+                visible = cell.intersection(body)
+                return (cell, visible) if visible is not None else None
+        return None
+
+    def _grid_focus_bounds(self) -> Rect:
+        bounds = self._visible_cell_bounds(self.selected_index, self.active_column_key)
+        if bounds is not None:
+            _, visible = bounds
+            # Two 3px focus edges must fit inside the visible part of the cell.
+            if min(visible.width, visible.height) > 6:
+                return visible
+        return self.bounds
 
     def _on_pointer_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)

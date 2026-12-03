@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+import pytest
+
 from swirui import DataGrid, DataGridColumn
 from swirui.core import Event
 from swirui.rendering import Rect
@@ -120,3 +122,57 @@ def test_changing_filter_cancels_stale_edit_buffer() -> None:
     assert grid.is_editing is False
     assert cancelled[-1].data["reason"] == "filter_changed"
     assert [row["id"] for row in grid.rows] == [3, 4]
+
+
+def test_commit_that_filters_out_primary_preserves_other_rows_and_range_anchor() -> None:
+    grid = _grid(row_filter=_qty_at_least(4))
+    grid.sort_by("qty", descending=True)
+    grid.select_row(2).select_row(0, extend=True)
+    commits: list[Event] = []
+    grid.on("cell_edit_committed", commits.append)
+    grid.begin_edit(1, "qty").set_edit_text("1").commit_edit()
+    assert [row["id"] for row in grid.selected_rows] == [4, 2]
+    assert grid.selected_index == 0
+    assert commits[0].data["row_index"] is None and commits[0].data["source_index"] == 2
+    grid.select_row(1, extend=True)
+    assert [row["id"] for row in grid.selected_rows] == [2]
+
+
+def test_filter_does_not_transfer_selection_to_an_equal_visible_row() -> None:
+    grid = DataGrid(
+        (DataGridColumn("value", "Value"),),
+        ({"value": True}, {"value": 1}, {"value": 2}),
+        bounds=Rect(0, 0, 240, 120),
+        selection_mode="multiple",
+    )
+    grid.select_rows((0, 2), primary_index=0)
+    grid.set_filter(lambda row: type(row["value"]) is int)
+    assert grid.selected_indices == (1,)
+    assert grid.selected_row is not None and grid.selected_row["value"] == 2
+    assert grid.accessible_value_text == "1 row selected of 2"
+
+
+def test_failed_view_change_keeps_sort_filter_and_selection_available_for_retry() -> None:
+    grid = _grid()
+    grid.select_rows((0, 2), primary_index=2)
+    reject = True
+
+    def predicate(row: Mapping[str, object]) -> bool:
+        if reject:
+            raise ValueError("Invalid filter input")
+        return row["id"] != 2
+
+    with pytest.raises(ValueError, match="Invalid filter input"):
+        grid.set_filter(predicate)
+    assert grid.row_filter is None and grid.selected_indices == (0, 2)
+    reject = False
+    grid.set_filter(predicate)
+    expected_view = grid.rows
+    reject = True
+    with pytest.raises(ValueError, match="Invalid filter input"):
+        grid.sort_by("qty", descending=True)
+    assert grid.sort_column_key is None and not grid.sort_descending
+    assert grid.rows is expected_view and grid.selected_indices == (0, 1)
+    reject = False
+    grid.sort_by("qty", descending=True)
+    assert [row["id"] for row in grid.selected_rows] == [3, 1]

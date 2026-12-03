@@ -92,6 +92,15 @@ def test_property_grid_native_input_keeps_persistent_wgpu_context() -> None:
         assert inspector.editing_item.key == "title"
 
         user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0102, ord("!"), 0)
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0102, ord("?"), 0)
+        # Let the native message pump translate Backspace into its WM_CHAR as well.
+        post = user32.PostMessageW
+        post.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        post.restype = ctypes.c_int
+        assert post(hwnd, 0x0100, 0x08, 1)
+        assert post(hwnd, 0x0101, 0x08, 0xC0000001)
+        app.process_events()
+        assert inspector.edit_buffer == "Canvas!"
         _send_key(user32, hwnd, 0x0D)
         app.process_events()
         assert next(item for item in inspector.items if item.key == "title").value == "Canvas!"

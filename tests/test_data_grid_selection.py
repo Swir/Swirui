@@ -174,3 +174,19 @@ def test_invalid_selection_mode_and_select_all_guard() -> None:
         assert "multiple" in str(exc)
     else:
         raise AssertionError("select_all must require multiple mode")
+
+
+def test_sort_changed_exposes_final_selection_and_keeps_the_handlers_selection() -> None:
+    grid = _grid()
+    grid.select_rows((1, 2), primary_index=2)
+    observed = []
+
+    def after_sort(_: Event) -> None:
+        observed.append(([row["id"] for row in grid.selected_rows], grid.selected_index))
+        grid.select_row(3)
+
+    grid.on("sort_changed", after_sort)
+    grid.sort_by("group")
+    assert observed == [([1, 2], 5)]
+    assert grid.selected_indices == (3,)
+    assert grid.selected_row is not None and grid.selected_row["id"] == 7
