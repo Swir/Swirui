@@ -473,6 +473,11 @@ class App(EventEmitter):
         def invalidate_window(_event: Event) -> None:
             self.invalidate(window)
 
+        def resume_window(_event: Event) -> None:
+            scheduler = self._frame_schedulers.get(window)
+            if scheduler is not None and window.visible and not window.minimized:
+                scheduler.resume()
+
         def resize_surface(_event: Event) -> None:
             if self.running and window.native_handle is not None:
                 self.renderer.resize_surface(window, window.pixel_width, window.pixel_height)
@@ -490,8 +495,8 @@ class App(EventEmitter):
         self._window_unsubscribers[window] = [
             window.on("root_changed", invalidate_window),
             window.on("scene_changed", invalidate_window),
-            window.on("shown", invalidate_window),
-            window.on("minimized_changed", invalidate_window),
+            window.on("shown", resume_window),
+            window.on("minimized_changed", resume_window),
             window.on("resized", resize_surface),
             window.on("scale_changed", resize_surface),
             window.on("display_changed", display_changed),

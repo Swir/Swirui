@@ -742,6 +742,11 @@ restored. Other windows continue rendering. Subscribe with
 `window.on("minimized_changed", callback)` and read `event.data["minimized"]`
 in the callback. This API is available on the development branch.
 
+When a window is restored, or shown again after `window.hide()`, its
+`AnimationController` resumes from the last visible animation sample. The first
+`frame_rendered` event after the pause has `frame_delta=None`. The next frame
+reports the elapsed time since presentation resumed.
+
 ### Reactive runtime
 
 ```python
