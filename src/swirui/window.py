@@ -78,6 +78,7 @@ class Window(EventEmitter):
         self.focused_component: Component | None = None
         self.pointer_capture_component: Component | None = None
         self.visible = False
+        self.minimized = False
         self.closed = False
         self.focused = False
         self.native_handle: NativeWindowHandle | None = None
@@ -438,13 +439,18 @@ class Window(EventEmitter):
         if event.kind is PlatformEventKind.RESIZE:
             if event.width is None or event.height is None:
                 return
-            width = max(round(self.physical_to_logical(event.width)), self.min_width)
-            height = max(round(self.physical_to_logical(event.height)), self.min_height)
-            if (width, height) != (self.width, self.height):
-                old_size = (self.width, self.height)
-                self.width = width
-                self.height = height
-                self.emit("resized", old_size=old_size, size=(width, height))
+            was_minimized = self.minimized
+            self.minimized = event.minimized
+            if not self.minimized:
+                width = max(round(self.physical_to_logical(event.width)), self.min_width)
+                height = max(round(self.physical_to_logical(event.height)), self.min_height)
+                if (width, height) != (self.width, self.height):
+                    old_size = (self.width, self.height)
+                    self.width = width
+                    self.height = height
+                    self.emit("resized", old_size=old_size, size=(width, height))
+            if self.minimized != was_minimized:
+                self.emit("minimized_changed", minimized=self.minimized)
             return
 
         if event.kind is PlatformEventKind.DPI_CHANGED:

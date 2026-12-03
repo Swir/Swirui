@@ -80,3 +80,4 @@ class PlatformEvent:
     ctrl: bool = False
     alt: bool = False
     meta: bool = False
+    minimized: bool = False
