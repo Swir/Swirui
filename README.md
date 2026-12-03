@@ -570,6 +570,9 @@ directory, selected entry and scroll position. [Try both pickers in a light them
 `python examples/picker_gallery.py` opens Details, a synchronized calendar/date/time
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
+In the development checkout, the time picker starts at `10:30:58` with
+five-minute and two-second steps. Tab to the time picker, press Right to
+select seconds, then Up to reach `10:35:00`. Down returns to `10:30:58`.
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
 convert to the renderer's linear RGB, preserving alpha. In beta 6,
 you can choose a hue while the swatch is gray, then raise saturation to apply it.
