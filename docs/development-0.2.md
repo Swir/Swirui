@@ -947,6 +947,12 @@ then **Tab** or **Enter**, to accept the full suggestion.
 
 ![Compose on Windows after Shift+Tab, with Des in the ideas field and keyboard focus on the code editor](screenshots/compose-autocomplete-backtab.png)
 
+You can also press a suggestion anywhere across its row. Releasing the left mouse
+button on the same suggestion inserts it and keeps focus in the field. Drag outside
+the row before releasing to keep your draft.
+
+![Pressing the second suggestion in Compose with the dark and light themes](screenshots/compose-autocomplete-click.png)
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.

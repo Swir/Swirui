@@ -5,8 +5,8 @@ import pytest
 from swirui import Autocomplete as PublicAutocomplete
 from swirui import AutocompleteProvider as PublicAutocompleteProvider
 from swirui import Button, Panel, Window, mount
-from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
-from swirui.rendering.geometry import Rect
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
+from swirui.rendering.geometry import Point, Rect
 from swirui.rendering.scene import SceneNodeKind
 from swirui.widgets import Autocomplete as WidgetsAutocomplete
 from swirui.widgets import AutocompleteProvider as WidgetsAutocompleteProvider
@@ -187,6 +187,79 @@ def test_autocomplete_ctrl_space_forces_open_and_escape_closes() -> None:
     )
     assert escaped.default_prevented
     assert not control.suggestions_open
+
+
+@pytest.mark.parametrize("release", ["same", "another row", "outside", "capture lost", "changed"])
+def test_popup_click_accepts_only_the_pressed_suggestion(release: str) -> None:
+    window = Window()
+    panel = Panel(bounds=Rect(0, 0, 400, 240))
+    field = Autocomplete("Sw", items=("SwirUI", "SwirEngine", "SwirRoot"),
+                         bounds=Rect(16, 12, 260, 42), z_index=5, key="ideas")
+    field.visual_offset = Point(10, 20)
+    underneath = Button("Underlying action", bounds=Rect(12, 54, 300, 140))
+    panel.add(underneath, field)
+    mount(window, panel)
+    window.focus_component(field)
+    accepted = []
+    clicks = []
+    field.on("suggestion_accepted", lambda event: accepted.append(event.data["suggestion"]))
+    underneath.on("click", lambda _: clicks.append(True))
+    assert window.scene is not None
+    rows = {node.key: node.bounds for node in window.scene.walk()}
+    middle = rows["ideas:suggestion:1"]
+    y = middle.y + middle.height / 2
+    # The entire row is clickable, including the padding to the left of the text.
+    x = rows["ideas:suggestions"].x + 2
+
+    def pointer(kind: PlatformEventKind, y: float) -> None:
+        window._apply_platform_event(PlatformEvent(
+            kind, _WINDOW, x=x, y=y, button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, y)
+    assert window.pointer_capture_component is field and window.focused_component is field
+    assert field.selected_suggestion == "SwirEngine" and field.value == "Sw"
+    if release == "outside":
+        y = underneath.bounds.bottom - 2
+    elif release == "another row":
+        y += middle.height
+    elif release == "capture lost":
+        window.release_pointer_capture()
+    elif release == "changed":
+        field.items = ("SwirUI", "SwirStudio", "SwirRoot")
+    pointer(PlatformEventKind.POINTER_UP, y)
+    assert window.pointer_capture_component is None
+    assert window.focused_component is field and not clicks
+    if release == "same":
+        assert accepted == ["SwirEngine"] and field.value == "SwirEngine"
+        assert not field.suggestions_open
+    else:
+        assert not accepted and field.value == "Sw" and field.suggestions_open
+
+
+@pytest.mark.parametrize("mode", ["right button", "read only", "disabled parent"])
+def test_non_editing_popup_clicks_preserve_the_query(mode: str) -> None:
+    window = Window()
+    panel = Panel(bounds=Rect(0, 0, 400, 240))
+    field = Autocomplete("Sw", items=("SwirUI",), bounds=Rect(16, 12, 260, 42),
+                         read_only=mode == "read only")
+    panel.add(field)
+    mount(window, panel)
+    field.open_suggestions()
+    if mode == "disabled parent":
+        panel.set_enabled(False)
+    assert window.scene is not None
+    row = next(node for node in window.scene.walk() if node.key.endswith(":suggestion:0"))
+    x, y = row.bounds.x + 2, row.bounds.y + 4
+    if mode == "disabled parent":
+        assert window.scene.hit_test_xy(x, y) is None
+    for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+        window._apply_platform_event(PlatformEvent(
+            kind, _WINDOW, x=x, y=y,
+            button=PointerButton.RIGHT if mode == "right button" else PointerButton.LEFT,
+        ))
+        assert window.pointer_capture_component is None
+    assert field.value == "Sw" and field.selected_suggestion is None
 
 
 def test_autocomplete_provider_is_bounded_deduplicated_and_receives_caret() -> None:
