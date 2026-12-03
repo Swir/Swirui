@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Self
 
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
@@ -284,10 +285,9 @@ class DataGrid(Widget):
         )
         return self
 
-    def sort_by(self, column_key: str | None, *, descending: bool = False) -> DataGrid:
+    def sort_by(self, column_key: str | None, *, descending: bool = False) -> Self:
         """Apply stable deterministic row sorting or restore source order with ``None``."""
 
-        selected = self.selected_row
         if column_key is None:
             normalized_key = None
             normalized_descending = False
@@ -303,10 +303,15 @@ class DataGrid(Widget):
         ):
             return self
 
+        previous_order = self._sort_column_key, self._sort_descending
         self._sort_column_key = normalized_key
         self._sort_descending = normalized_descending
-        self._rows = self._apply_sort(self._source_rows)
-        self._selected_index = self._find_matching_row(self._rows, selected)
+        try:
+            view = self._apply_sort(self._source_rows)
+        except Exception:
+            self._sort_column_key, self._sort_descending = previous_order
+            raise
+        self._set_view_rows(view)
         self._scroll_offset = min(self._scroll_offset, self._max_scroll_offset())
         self.invalidate(reason="sort")
         self.emit(
@@ -711,6 +716,12 @@ class DataGrid(Widget):
                 reverse=self._sort_descending,
             )
         )
+
+    def _set_view_rows(self, rows: tuple[Mapping[str, object], ...]) -> None:
+        """Install a sorted or filtered view of the same source-row objects."""
+        selected = self.selected_row
+        self._rows = rows
+        self._selected_index = self._find_matching_row(rows, selected)
 
     @staticmethod
     def _sort_value(value: object) -> tuple[int, str, float]:

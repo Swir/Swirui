@@ -559,6 +559,8 @@ You can scroll away from a draft and back to continue typing. Press Enter to sav
 it before clicking a header to sort or resize a column.
 Saving one cell in a multi-row selection keeps the other selected rows, even
 when sorting moves the edited row or a filter hides it.
+Inside a `sort_changed` handler, `selected_rows` and `selected_indices` already
+reflect the new sort order. The handler can read or change that selection.
 Run `python examples/property_grid_demo.py` and click the **Opacity** value
 (`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
 In `PropertyGrid` and `Inspector`, clicking an active value again keeps the draft.

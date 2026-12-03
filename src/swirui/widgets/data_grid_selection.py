@@ -218,15 +218,19 @@ class DataGrid(_DataGrid):
         self._restore_selection(selected, primary=primary, anchor=anchor)
         return self
 
-    def sort_by(self, column_key: str | None, *, descending: bool = False) -> DataGrid:
-        """Sort while preserving the complete multi-selection by row snapshot."""
-
-        selected = self.selected_rows
+    def _set_view_rows(self, rows: tuple[Mapping[str, object], ...]) -> None:
+        # Sorting and filtering reorder existing snapshots. Equal rows can still be distinct.
+        selected_ids = {id(self.rows[index]) for index in self._selected_indices}
         primary = self.selected_row
         anchor = self._row_at_index(self._selection_anchor)
-        super().sort_by(column_key, descending=descending)
-        self._restore_selection(selected, primary=primary, anchor=anchor)
-        return self
+        positions = (
+            {id(row): index for index, row in enumerate(rows) if id(row) in selected_ids}
+            if selected_ids else {}
+        )
+        self._rows = rows
+        self._restore_selection_indices(
+            set(positions.values()), positions.get(id(primary)), positions.get(id(anchor))
+        )
 
     def build_scene_node(self) -> SceneNode:
         """Compile the base virtualized scene and paint all selected visible rows."""

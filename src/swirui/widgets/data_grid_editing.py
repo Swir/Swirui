@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from typing import Self
 
 from swirui.core import Event
 from swirui.platforms import PlatformEventKind, PointerButton
@@ -338,7 +339,7 @@ class DataGrid(_DataGrid):
         super().set_rows(rows)
         return self
 
-    def sort_by(self, column_key: str | None, *, descending: bool = False) -> DataGrid:
+    def sort_by(self, column_key: str | None, *, descending: bool = False) -> Self:
         """Sort rows, cancelling a stale edit before visual row indices move."""
 
         if self.is_editing:
