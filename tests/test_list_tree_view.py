@@ -15,6 +15,72 @@ def _items(count: int) -> tuple[ListItem, ...]:
     )
 
 
+def _type_text(window: Window, text: str, **modifiers: bool) -> None:
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.TEXT_INPUT, NativeWindowHandle(1), text=text, **modifiers,
+    ))
+
+
+def test_list_typeahead_refines_cycles_wraps_and_keeps_the_match_visible(monkeypatch) -> None:
+    now = 10.0
+    monkeypatch.setattr("swirui.widgets.list_tree_view.monotonic", lambda: now)
+    labels = ("Prism", "Atlas", "Ähre", "Sora", "Solstice", "Solar", "Ärger")
+    view = ListView(
+        [ListItem(i, name, disabled=(name == "Solstice")) for i, name in enumerate(labels)],
+        bounds=Rect(0, 0, 240, 40), item_height=20, selection_mode="multiple",
+    )
+    window = Window()
+    runtime = mount(window, view)
+    try:
+        window.focus_component(view)
+        view.select_indices((0, 1))
+        _type_text(window, "s")
+        assert view.selected_indices == (3,)
+        _type_text(window, "O")
+        _type_text(window, "l")
+        assert view.selected_index == 5 and 5 in view.visible_item_range
+        now += 2.0
+        _type_text(window, "ä")
+        assert view.selected_index == 6
+        _type_text(window, "Ä")
+        assert view.selected_index == 2
+        _type_text(window, "unmatched")
+        assert view.selected_index == 2
+        for flags in ({"ctrl": True}, {"meta": True}):
+            _type_text(window, "solar", **flags)
+        _type_text(window, "\t")
+        assert view.selected_index == 2
+        _type_text(window, "SoL")
+        assert view.selected_index == 5
+    finally:
+        runtime.unmount()
+
+
+def test_tree_typeahead_resets_on_focus_change_and_navigation_and_skips_hidden_rows() -> None:
+    tree = TreeView(
+        (TreeNode("src", "Source", (TreeNode("hidden", "Target A"),)),
+         TreeNode("spec", "Specs"), TreeNode("target", "Target B")),
+        bounds=Rect(0, 0, 240, 100),
+    )
+    window = Window()
+    runtime = mount(window, tree)
+    try:
+        window.focus_component(tree)
+        _type_text(window, "s")
+        assert tree.selected_node.key == "src"
+        window.focus_component(None)
+        window.focus_component(tree)
+        _type_text(window, "t")
+        assert tree.selected_node.key == "target" and tree.expanded_keys == frozenset()
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x24,
+        ))
+        _type_text(window, "sp")
+        assert tree.selected_node.key == "spec"
+    finally:
+        runtime.unmount()
+
+
 def test_list_view_preserves_multi_selection_by_stable_key() -> None:
     view = ListView(
         _items(4),

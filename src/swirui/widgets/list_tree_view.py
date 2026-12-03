@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
+from time import monotonic
 from typing import Literal, cast
 
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
@@ -18,6 +19,7 @@ from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 ListViewSelectionMode = Literal["single", "multiple"]
 _LINE_HEIGHT_FACTOR = 1.35
+_TYPEAHEAD_TIMEOUT = 1.0
 
 _VK_SPACE = 0x20
 _VK_A = 0x41
@@ -130,6 +132,8 @@ class ListView(Widget):
         self._selected_keys: set[Hashable] = set()
         self._selected_index: int | None = None
         self._selection_anchor: int | None = None
+        self._typeahead_prefix = ""
+        self._typeahead_deadline = 0.0
         self._scroll_offset = 0.0
 
         super().__init__(
@@ -174,6 +178,8 @@ class ListView(Widget):
         self.on("pointer_down", self._on_pointer_down)
         self.on("pointer_scroll", self._on_pointer_scroll)
         self.on("key_down", self._on_key_down)
+        self.on("text_input", self._on_text_input)
+        self.on("focus_gained", self._start_typeahead_session)
         self._sync_accessibility_value()
 
     @property
@@ -228,6 +234,7 @@ class ListView(Widget):
         normalized = self._validate_items(items)
         if normalized == self._items:
             return self
+        self._typeahead_prefix = ""
         enabled = {item.key: index for index, item in enumerate(normalized) if not item.disabled}
         previous_count = len(self._selected_keys)
         if self._selected_index is not None:
@@ -552,6 +559,37 @@ class ListView(Widget):
         )
         event.prevent_default()
 
+    def _start_typeahead_session(self, _event: Event) -> None:
+        self._typeahead_prefix = ""
+
+    def _on_text_input(self, event: Event) -> None:
+        if event.source is not self or event.default_prevented or not self.enabled:
+            return
+        native = self._platform_event(event, PlatformEventKind.TEXT_INPUT)
+        if native is None or not native.text or not native.text.isprintable():
+            return
+        if native.meta or (native.ctrl and not native.alt):
+            return
+        now = monotonic()
+        previous = self._typeahead_prefix if now < self._typeahead_deadline else ""
+        text = native.text.casefold()
+        cycle = len(native.text) == 1 and text == previous
+        prefix = text if cycle else previous + text
+        current = self._selected_index
+        start = 0 if current is None else current
+        if current is not None and (not previous or cycle):
+            start += 1
+        for offset in range(len(self._items)):
+            index = (start + offset) % len(self._items)
+            item = self._items[index]
+            if not item.disabled and item.label.casefold().startswith(prefix):
+                self.select_index(index)
+                self._typeahead_prefix = prefix
+                self._typeahead_deadline = now + _TYPEAHEAD_TIMEOUT
+                event.prevent_default()
+                return
+        self._typeahead_prefix = ""
+
     def _navigation_target(self, key_code: int | None) -> int | None:
         current = self._selected_index
         if key_code == _VK_HOME:
@@ -596,6 +634,7 @@ class ListView(Widget):
     ) -> ListView:
         old_keys = self._selected_keys
         old_primary = self._selected_index
+        self._typeahead_prefix = ""
         if primary_index is not None:
             primary_index = self._normalize_required_index(primary_index)
             if self._items[primary_index].key not in selected_keys:

@@ -548,6 +548,9 @@ tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palet
 with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
 In lists and expanded trees, Home and End select the first and last enabled rows.
+In the development checkout, type the start of a row's name to select it and bring
+it into view. Repeat the first letter to cycle through matches. After a one-second
+pause, typing starts a new search. Tree searches skip children of collapsed folders.
 Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
 In an open tree folder, Right selects the first enabled direct child. Left
 collapses an open folder or moves to the nearest enabled parent.
