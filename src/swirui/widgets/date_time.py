@@ -978,17 +978,16 @@ class TimePicker(_SegmentPicker):
         direction = 1 if int(amount) > 0 else -1 if int(amount) < 0 else 0
         if direction == 0:
             return
-        seconds = self._value.hour * 3600 + self._value.minute * 60 + self._value.second
+        hour, minute, second = self._value.hour, self._value.minute, self._value.second
         if self.active_segment == "hour":
-            delta = 3600 * direction
+            hour += direction
         elif self.active_segment == "minute":
-            delta = self._minute_step * 60 * direction
+            minute += self._minute_step * direction
         else:
-            delta = self._second_step * direction
-        seconds = (seconds + delta) % 86400
-        hour, remainder = divmod(seconds, 3600)
-        minute, second = divmod(remainder, 60)
-        self.set_value(time(hour, minute, second))
+            minute_carry, second = divmod(second + self._second_step * direction, 60)
+            minute += minute_carry * self._minute_step
+        hour_carry, minute = divmod(minute, 60)
+        self.set_value(time((hour + hour_carry) % 24, minute, second))
 
     def _activate(self) -> None:
         self.emit("time_activated", value=self._value)

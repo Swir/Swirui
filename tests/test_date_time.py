@@ -4,8 +4,9 @@ from datetime import date, time
 
 import pytest
 
-from swirui import Calendar, DatePicker, TimePicker
+from swirui import Calendar, DatePicker, TimePicker, Window, mount
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
 
 
@@ -136,6 +137,38 @@ def test_time_picker_steps_wraps_and_accessibility() -> None:
     assert snapshot.value_text == "00:00:58"
     assert snapshot.column_count == 3
     assert snapshot.children[1].selected is True
+
+
+@pytest.mark.parametrize(("minute_step", "second_step", "start", "following"), [
+    (5, 2, time(10, 30, 58), time(10, 35)),
+    (15, 15, time(10, 45, 45), time(11, 0)),
+    (30, 30, time(23, 30, 30), time(0, 0)),
+    (1, 1, time(23, 59, 59), time(0, 0)),
+])
+def test_seconds_reach_the_next_allowed_minute_and_step_back(
+    minute_step, second_step, start, following,
+):
+    picker = TimePicker(bounds=Rect(0, 0, 260, 62), value=start, show_seconds=True,
+                        minute_step=minute_step, second_step=second_step)
+    window = Window()
+    mount(window, picker)
+    window.focus_component(picker)
+    changes = []
+    picker.on("time_changed", lambda e: changes.append((e.data["previous"], e.data["value"])))
+
+    def press(key):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key,
+        ))
+
+    press(0x27)  # Right selects seconds.
+    press(0x26)
+    assert picker.value == following
+    snapshot = picker.accessibility_snapshot(focused=picker)
+    assert snapshot.value_text == following.isoformat() and snapshot.children[2].active
+    press(0x28)
+    assert picker.value == start
+    assert changes == [(start, following), (following, start)]
 
 
 def test_time_picker_validates_steps() -> None:
