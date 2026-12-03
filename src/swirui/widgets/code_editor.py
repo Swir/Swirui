@@ -192,6 +192,7 @@ class CodeEditor(TextArea):
         self._minimap_viewport = minimap_viewport or _DEFAULT_MINIMAP_VIEWPORT
         self._minimap_separator = minimap_separator or _DEFAULT_MINIMAP_SEPARATOR
         self._minimap_dragging = False
+        self._minimap_grab_fraction: float | None = None
         self._minimap_cache_value: str | None = None
         self._minimap_cache_bucket_count = 0
         self._minimap_cache: tuple[tuple[float, float], ...] = ()
@@ -841,7 +842,7 @@ class CodeEditor(TextArea):
         )
 
         buckets = self._minimap_buckets(bounds)
-        document_height = min(bounds.height, self.line_count * _MINIMAP_ROW_HEIGHT)
+        document_height, viewport = self._minimap_geometry(bounds)
         if buckets:
             row_height = document_height / len(buckets)
             inner_x = bounds.x + min(3.0, bounds.width)
@@ -872,21 +873,11 @@ class CodeEditor(TextArea):
                     )
                 )
 
-        capacity = self._visible_line_capacity()
-        first = self._first_visible_line_index(capacity)
-        total = max(1, self.line_count)
-        viewport_y = bounds.y + ((first / total) * document_height)
-        viewport_height = min(
-            document_height, max(4.0, (min(capacity, total) / total) * document_height)
-        )
-        viewport_y = min(
-            max(bounds.y, viewport_y), bounds.y + document_height - viewport_height
-        )
         root.add(
             SceneNode(
                 key=f"{self.key}:minimap:viewport",
                 kind=SceneNodeKind.RECTANGLE,
-                bounds=Rect(bounds.x, viewport_y, bounds.width, viewport_height),
+                bounds=viewport,
                 z_index=4,
                 fill=self._minimap_viewport,
                 hit_testable=False,
@@ -937,11 +928,27 @@ class CodeEditor(TextArea):
         width = min(self._minimap_width, available)
         return Rect(content.right - width, content.y, width, content.height)
 
+    def _minimap_geometry(self, bounds: Rect) -> tuple[float, Rect]:
+        total = self.line_count
+        capacity = self._visible_line_capacity()
+        document_height = min(bounds.height, total * _MINIMAP_ROW_HEIGHT)
+        height = min(document_height, max(4.0, document_height * capacity / total))
+        max_offset = self._max_scroll_offset(capacity)
+        progress = min(1.0, self._scroll_offset / max_offset) if max_offset else 0.0
+        top = bounds.y + progress * (document_height - height)
+        return document_height, Rect(bounds.x, top, bounds.width, height)
+
     def _scroll_minimap_to_y(self, y: float) -> bool:
         bounds = self._minimap_bounds()
-        document_height = min(bounds.height, self.line_count * _MINIMAP_ROW_HEIGHT)
+        document_height, viewport = self._minimap_geometry(bounds)
         if document_height <= 0.0:
             return False
+        if self._minimap_grab_fraction is not None:
+            travel = document_height - viewport.height
+            delta = y - (viewport.y + self._minimap_grab_fraction * viewport.height)
+            if travel <= 0.0 or math.isclose(delta, 0.0, abs_tol=1e-9):
+                return False
+            return self._scroll_by_dips(delta / travel * self._max_scroll_offset())
         ratio = min(1.0, max(0.0, (float(y) - bounds.y) / document_height))
         capacity = self._visible_line_capacity()
         max_start = max(0, self.line_count - capacity)
@@ -971,6 +978,11 @@ class CodeEditor(TextArea):
                     path = window._component_path_for_component(self)
                     if not path or any(not item.visible or not item.enabled for item in path):
                         return
+                document_height, viewport = self._minimap_geometry(bounds)
+                self._minimap_grab_fraction = None
+                if (0.0 < viewport.height < document_height
+                        and viewport.y <= native.y <= viewport.bottom):
+                    self._minimap_grab_fraction = (native.y - viewport.y) / viewport.height
                 self._minimap_dragging = True
                 if window is not None:
                     window.capture_pointer(self)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from swirui import AccessibilityRole, Button, CodeEditor, Component, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, Rect
@@ -402,6 +404,44 @@ def test_code_editor_minimap_click_and_drag_scroll_without_moving_caret() -> Non
     )
     assert up.default_prevented
     assert editor.caret_index == caret_before
+
+
+@pytest.mark.parametrize("line_count", [60, 12_000])
+@pytest.mark.parametrize("grip_fraction", [0.15, 0.85])
+def test_dragging_the_minimap_viewport_keeps_the_grab_point(line_count, grip_fraction):
+    window = Window(width=500, height=260)
+    editor = CodeEditor("\n".join(str(i) for i in range(line_count)),
+                        bounds=Rect(10, 10, 470, 220), show_minimap=True)
+    mount(window, editor)
+    window.focus_component(editor)
+    editor.select(1, 0)
+    editor.scroll_to_line(line_count // 3)
+    window._apply_platform_event(_event(PlatformEventKind.POINTER_SCROLL, x=120, y=100,
+                                        delta_y=2.5))
+
+    def viewport():
+        return next(n.bounds for n in window.scene.walk() if n.key.endswith(":minimap:viewport"))
+
+    initial = viewport()
+    original_offset = editor._scroll_offset
+    x = initial.x + initial.width / 2
+    y = initial.y + initial.height * grip_fraction
+
+    def pointer(kind, py):
+        button = None if kind is PlatformEventKind.POINTER_MOVE else PointerButton.LEFT
+        window._apply_platform_event(_event(kind, x=x, y=py, button=button))
+
+    pointer(PlatformEventKind.POINTER_DOWN, y)
+    assert editor._scroll_offset == original_offset
+    pointer(PlatformEventKind.POINTER_MOVE, y + 14)
+    assert viewport().y == pytest.approx(initial.y + 14)
+    pointer(PlatformEventKind.POINTER_MOVE, window.height + 100)
+    assert editor.visible_line_range[1] == line_count
+    pointer(PlatformEventKind.POINTER_MOVE, -100)
+    assert editor.first_visible_line == 1
+    pointer(PlatformEventKind.POINTER_UP, y)
+    assert editor._scroll_offset == pytest.approx(original_offset)
+    assert editor.selected_text == "0" and window.pointer_capture_component is None
 
 
 def test_minimap_drag_tracks_outside_the_editor_then_ignores_hover() -> None:
