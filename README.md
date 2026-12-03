@@ -736,6 +736,12 @@ counter.set(1)
 app.run()
 ```
 
+On Windows, `window.minimized` tracks whether the native window is minimized.
+SwirUI keeps its last logical size and pauses rendering that window until it is
+restored. Other windows continue rendering. Subscribe with
+`window.on("minimized_changed", callback)` and read `event.data["minimized"]`
+in the callback. This API is available on the development branch.
+
 ### Reactive runtime
 
 ```python

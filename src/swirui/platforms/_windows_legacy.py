@@ -28,6 +28,9 @@ _SWP_NOACTIVATE = 0x0010
 
 _WM_MOVE = 0x0003
 _WM_SIZE = 0x0005
+_SIZE_RESTORED = 0
+_SIZE_MINIMIZED = 1
+_SIZE_MAXIMIZED = 2
 _WM_SETFOCUS = 0x0007
 _WM_KILLFOCUS = 0x0008
 _WM_CLOSE = 0x0010
@@ -558,13 +561,14 @@ class Win32PlatformBackend:
                 return 0
             if message in (_WM_MOVE, _WM_DISPLAYCHANGE):
                 self._events.append(PlatformEvent(PlatformEventKind.DISPLAY_CHANGED, handle))
-            if message == _WM_SIZE:
+            if message == _WM_SIZE and wparam in (_SIZE_RESTORED, _SIZE_MINIMIZED, _SIZE_MAXIMIZED):
                 self._events.append(
                     PlatformEvent(
                         PlatformEventKind.RESIZE,
                         handle,
                         width=int(lparam) & 0xFFFF,
                         height=(int(lparam) >> 16) & 0xFFFF,
+                        minimized=wparam == _SIZE_MINIMIZED,
                     )
                 )
             elif message == _WM_DPICHANGED:

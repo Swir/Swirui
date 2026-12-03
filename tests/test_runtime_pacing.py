@@ -2,7 +2,7 @@ import pytest
 
 from swirui import App, AppConfig, Component, Window
 from swirui.core import Event
-from swirui.platforms import NullPlatformBackend
+from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
 from swirui.rendering import NullRenderer
 
 
@@ -93,3 +93,33 @@ def test_frame_event_reports_active_target_and_interval_after_retarget() -> None
     assert event.data["frame_interval"] == pytest.approx(1 / 120)
 
     app.stop()
+
+
+def test_minimized_window_defers_its_frame_while_another_window_renders() -> None:
+    app, first, _renderer = _running_app()
+    second = app.add_window(Window())
+    try:
+        handle = first.native_handle
+        assert handle is not None
+        changes = []
+        first.on("minimized_changed", lambda event: changes.append(event.data["minimized"]))
+        minimized = PlatformEvent(
+            PlatformEventKind.RESIZE, handle, width=0, height=0, minimized=True
+        )
+        app._dispatch_platform_event(minimized)
+        app._dispatch_platform_event(minimized)
+        assert first.minimized and first.visible and not second.minimized
+        due = app._frame_schedulers[first].stats.last_frame_time + 1
+        assert app.render_pending(due) == 1
+        app.invalidate(first)
+        assert app.seconds_until_next_frame(due + 1) is None
+        assert app.render_pending(due + 1) == 0
+        app._dispatch_platform_event(
+            PlatformEvent(PlatformEventKind.RESIZE, handle, width=870, height=470)
+        )
+        assert not first.minimized and (first.width, first.height) == (870, 470)
+        assert changes == [True, False]
+        assert app.render_pending(due + 2) == 1
+        assert app.render_pending(due + 3) == 0
+    finally:
+        app.stop()

@@ -240,7 +240,7 @@ class App(EventEmitter):
         frame_time = time.monotonic() if now is None else now
         waits: list[float] = []
         for window, scheduler in self._frame_schedulers.items():
-            if window.closed or not window.visible:
+            if window.closed or not window.visible or window.minimized:
                 continue
             wait = scheduler.seconds_until_due(frame_time)
             if wait is not None:
@@ -256,7 +256,7 @@ class App(EventEmitter):
         frame_time = time.monotonic() if now is None else now
         frames = 0
         for window, scheduler in tuple(self._frame_schedulers.items()):
-            if window.closed or not window.visible:
+            if window.closed or not window.visible or window.minimized:
                 continue
             if scheduler.consume(frame_time):
                 rendered_quality = self.effective_visual_quality
@@ -491,6 +491,7 @@ class App(EventEmitter):
             window.on("root_changed", invalidate_window),
             window.on("scene_changed", invalidate_window),
             window.on("shown", invalidate_window),
+            window.on("minimized_changed", invalidate_window),
             window.on("resized", resize_surface),
             window.on("scale_changed", resize_surface),
             window.on("display_changed", display_changed),
