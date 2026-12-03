@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from swirui import AccessibilityRole, CodeEditor
+import pytest
+
+from swirui import AccessibilityRole, Button, CodeEditor, Component, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, Rect
 from swirui.rendering.scene import SceneNodeKind
@@ -123,6 +125,59 @@ def test_code_editor_tab_shift_tab_undo_and_redo() -> None:
     )
     assert unindent.default_prevented
     assert editor.value == original
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_tab_leaves_read_only_or_escaped_editor(read_only: bool, reverse: bool) -> None:
+    window = Window()
+    root = Component("root")
+    before = Button("Before", bounds=Rect(0, 0, 100, 40))
+    editor = CodeEditor("pass", bounds=Rect(0, 50, 300, 100), read_only=read_only)
+    after = Button("After", bounds=Rect(0, 160, 100, 40))
+    root.add(before, editor, after)
+    mount(window, root)
+    window.focus_component(editor)
+    if not read_only:
+        window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x1B))
+        window._apply_platform_event(_event(PlatformEventKind.TEXT_INPUT, text="\x1b"))
+    if reverse:
+        window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x10, shift=True))
+    window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x09, shift=reverse))
+    assert window.focused_component is (before if reverse else after)
+    assert editor.value == "pass" and not editor.can_undo
+
+    window._apply_platform_event(
+        _event(PlatformEventKind.KEY_DOWN, key_code=0x09, shift=not reverse)
+    )
+    assert window.focused_component is editor
+    if not read_only:
+        window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x09))
+        assert window.focused_component is editor and editor.value == "pass    "
+
+
+def test_editing_or_refocusing_cancels_escape_before_tab() -> None:
+    window = Window()
+    editor = CodeEditor("draft", bounds=Rect(0, 0, 300, 100), insert_spaces=False)
+    mount(window, editor)
+    window.focus_component(editor)
+
+    def press(key: int) -> None:
+        window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=key))
+
+    press(0x1B)
+    press(0x25)  # Left resumes caret navigation.
+    press(0x09)
+    assert editor.value == "draf\tt"
+    press(0x1B)
+    window._apply_platform_event(_event(PlatformEventKind.TEXT_INPUT, text="x"))
+    press(0x09)
+    assert editor.value == "draf\tx\tt"
+    press(0x1B)
+    window.focus_component(None)
+    window.focus_component(editor)
+    press(0x09)
+    assert editor.value == "draf\tx\t\tt"
 
 
 def test_code_editor_indents_selected_lines_as_one_edit() -> None:

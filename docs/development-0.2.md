@@ -935,6 +935,14 @@ keeps its horizontal position when the destination line is long enough.
 The same shortcuts work in an editable or read-only `TextArea`. Tab out of
 Notes and the passage stays in view. Click a visible line to resume there.
 
+In the same example, Tab from **Notes** into **Code**. Tab indents code and
+Shift+Tab removes indentation. To leave the editor, press Escape, release it,
+then press Tab for **Ideas** or Shift+Tab for **Notes**. When you return to
+**Code**, Tab indents again. A read-only `CodeEditor` lets you move directly
+to either neighboring control with Tab or Shift+Tab.
+Inside a dialog, Escape then Tab stays within the dialog. Press Escape twice
+to dismiss a dialog that supports Escape while editing code.
+
 ![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
 
 ### Edit a prefilled note on the first click
