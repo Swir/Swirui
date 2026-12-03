@@ -945,6 +945,11 @@ calmer canvas**. Press **Shift+Tab** to return to the code editor. The popup
 closes and the field keeps `Des`. Focus the field again and press **Down**,
 then **Tab** or **Enter**, to accept the full suggestion.
 
+With the field empty, press **Down** to highlight **Build a new workspace**,
+then type `D`. The list shows **Design a calmer canvas** with no selection.
+Press **Tab** to reach the appearance button with `D` still in the field.
+If a provider reorders its results, the highlight follows the exact text you chose.
+
 ![Compose on Windows after Shift+Tab, with Des in the ideas field and keyboard focus on the code editor](screenshots/compose-autocomplete-backtab.png)
 
 You can also press a suggestion anywhere across its row. Releasing the left mouse

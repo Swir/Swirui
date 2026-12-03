@@ -198,14 +198,16 @@ class Autocomplete(Input):
         forced = bool(force)
         suggestions = self._collect_suggestions(force=forced)
         should_open = bool(suggestions)
+        results_changed = suggestions != self._suggestions
         selected = self._selected_suggestion_index
-        if selected >= len(suggestions):
-            selected = len(suggestions) - 1
-        if selected < -1:
-            selected = -1
+        if results_changed and selected >= 0:
+            try:
+                selected = suggestions.index(self._suggestions[selected])
+            except ValueError:
+                selected = -1
 
         changed = (
-            suggestions != self._suggestions
+            results_changed
             or should_open != self._suggestions_open
             or selected != self._selected_suggestion_index
             or forced != self._forced_open

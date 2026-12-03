@@ -568,7 +568,8 @@ examined 1024 provider entries. A generator lets your app produce results on dem
 In the development checkout after beta 7, **Shift+Tab** returns to the previous
 control and keeps your typed query. **Tab** or **Enter** accepts a highlighted
 suggestion. Click a popup row to accept it with the mouse, or drag off the row
-before releasing to keep your draft.
+before releasing to keep your draft. When results change, the highlight follows
+the same suggestion. If it disappears, **Tab** keeps your text and moves focus.
 [Try it in Compose](docs/development-0.2.md#keep-a-partial-autocomplete-query).
 
 In beta 7, `FilePicker` and `FolderPicker`

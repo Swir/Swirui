@@ -158,6 +158,44 @@ def test_shift_tab_leaves_highlighted_suggestion_without_committing() -> None:
     assert window.focused_component is after
 
 
+def test_tab_leaves_a_filtered_query_when_its_highlighted_suggestion_disappears() -> None:
+    window = Window()
+    field = Autocomplete(items=("Build a new workspace", "Design a calmer canvas"),
+                         bounds=Rect(10, 10, 300, 44), open_on_focus=True)
+    after = Button("Appearance", bounds=Rect(10, 130, 120, 32))
+    root = Panel(bounds=Rect(0, 0, 400, 200))
+    root.add(field, after)
+    mount(window, root)
+    window.focus_component(field)
+    accepted = []
+    field.on("suggestion_accepted", lambda event: accepted.append(event.data["suggestion"]))
+
+    window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x28))
+    assert field.selected_suggestion == "Build a new workspace"
+    window._apply_platform_event(_event(PlatformEventKind.TEXT_INPUT, text="D"))
+    assert field.suggestions == ("Design a calmer canvas",) and field.suggestions_open
+    assert field.selected_suggestion is None
+    assert "selected" not in (field.accessible_value_text or "")
+    window._apply_platform_event(_event(PlatformEventKind.KEY_DOWN, key_code=0x09))
+    assert window.focused_component is after and field.value == "D"
+    assert not accepted and not field.suggestions_open
+
+
+def test_provider_reordering_keeps_the_highlight_on_the_chosen_text() -> None:
+    matches = ["Swift", "SwirUI", "Switch"]
+    field = Autocomplete("Sw", bounds=Rect(10, 10, 300, 44), provider=lambda *_: matches)
+    field.emit("focus_gained")
+    for _ in range(2):
+        field.emit("key_down", event=_event(PlatformEventKind.KEY_DOWN, key_code=0x28))
+    assert field.selected_suggestion == "SwirUI"
+    matches[:] = ["Swatch", "Switch", "SwirUI", "Swift"]
+    field.refresh_suggestions()
+    assert field.selected_suggestion == "SwirUI"
+    assert "selected 3: SwirUI" in (field.accessible_value_text or "")
+    field.emit("key_down", event=_event(PlatformEventKind.KEY_DOWN, key_code=0x0D))
+    assert field.value == "SwirUI"
+
+
 def test_autocomplete_ctrl_space_forces_open_and_escape_closes() -> None:
     control = Autocomplete(
         "",
