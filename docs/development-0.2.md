@@ -81,6 +81,30 @@ below show Wednesday, October 28 selected in a native Windows/wgpu frame.
 
 ![October 2026 at 196 DIP in dark and light themes, with 28 centered under Wed](screenshots/compact-calendar.png)
 
+## Fit date and time in a toolbar
+
+In the development checkout, set the height of a `DatePicker` or `TimePicker`
+below 48 DIP to place values and segment names on one line. As the width
+decreases, names shorten to units such as **YR** or **MIN**. When only the
+numbers fit, the accessibility tree still exposes each segment's full name.
+
+```python
+from datetime import date, time
+
+from swirui import DatePicker, TimePicker
+from swirui.rendering import Rect
+
+day = DatePicker(bounds=Rect(32, 574, 214, 32), value=date(2026, 10, 16))
+clock = TimePicker(bounds=Rect(254, 574, 214, 32), value=time(10, 30), show_seconds=True)
+```
+
+Click the upper half of a segment to increase it or the lower half to decrease
+it. With keyboard focus, use Left and Right to choose the segment and Up and
+Down to change it. The two rows below show the same fields in dark and light
+appearance in the Details gallery on Windows.
+
+![A 32-DIP toolbar with date and time fields in dark and light appearances](screenshots/compact-date-time.png)
+
 ## Theme the file and folder pickers
 
 From the beta 7 source checkout, run `python examples/file_picker_demo.py`.

@@ -574,6 +574,8 @@ In the development checkout after beta 7, `Calendar` centers dates beneath their
 weekday headings even in a 196-DIP sidebar. The header shortens long month names
 and moves the year to a second line when space is tight.
 [See the compact calendar in both appearances](docs/development-0.2.md#fit-a-calendar-in-a-sidebar).
+Short `DatePicker` and `TimePicker` controls can share a toolbar row. At 32 DIP
+high, values and segment names sit side by side. [See the compact date and time fields](docs/development-0.2.md#fit-date-and-time-in-a-toolbar).
 
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
 convert to the renderer's linear RGB, preserving alpha. In beta 6,

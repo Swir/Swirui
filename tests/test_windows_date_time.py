@@ -175,5 +175,27 @@ def test_calendar_and_pickers_native_input_keep_persistent_wgpu_context() -> Non
             app.process_events()
             assert calendar.displayed_month == date(2026, expected, 1)
             assert calendar.selected_date == date(2026, 9, 15)
+
+        # Compare the rendered digits, not just their layout boxes, in a short toolbar.
+        ink_heights = []
+        for h in (64, 32):
+            for picker in (date_picker, time_picker):
+                b = picker.bounds
+                picker.bounds = Rect(b.x, b.y, 214, h)
+            renderer.render(window, root)
+            width, _, rgba = renderer._contexts[hwnd].read_scene_rgba()
+            nodes = {n.key: n for n in window.scene.walk()}
+            heights = []
+            for picker in (date_picker, time_picker):
+                box = nodes[f"{picker.key}:segment:0:value"].bounds
+                scale = window.scale
+                rows = [y for y in range(round(box.y * scale),
+                                         round(min(box.bottom, picker.bounds.bottom) * scale))
+                        if any(rgba[4 * (y * width + x) + 1] > 150 for x in
+                               range(round(box.x * scale), round(box.right * scale)))]
+                heights.append(max(rows) - min(rows) + 1 if rows else 0)
+            ink_heights.append(heights)
+        assert min(ink_heights[0]) > 5
+        assert ink_heights[1] == pytest.approx(ink_heights[0], abs=1)
     finally:
         app.stop()

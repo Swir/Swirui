@@ -190,6 +190,36 @@ def test_time_picker_steps_wraps_and_accessibility() -> None:
     assert snapshot.children[1].selected is True
 
 
+@pytest.mark.parametrize(("control", "kwargs"), [
+    (DatePicker, {"value": date(2026, 10, 16)}),
+    (TimePicker, {"value": time(10, 30, 58), "show_seconds": True}),
+    (TimePicker, {"value": time(10, 30)}),
+])
+def test_segment_text_fits_a_compact_row_after_resize(control, kwargs):
+    picker = control(bounds=Rect(12, 8, 360, 64), **kwargs)
+    original = picker.accessibility_snapshot()
+    count = len(original.children)
+    for width, height in ((360, 32), (count * 41, 28), (360, 64)):
+        picker.bounds = Rect(12, 8, width, height)
+        nodes = {node.key: node for node in picker.build_scene_node().walk()}
+        for i, segment in enumerate(original.children):
+            value = nodes[f"{picker.key}:segment:{i}:value"]
+            label = nodes.get(f"{picker.key}:segment:{i}:label")
+            assert value.text == segment.value_text
+            assert value.bounds.y >= picker.bounds.y and value.bounds.bottom <= picker.bounds.bottom
+            assert picker.bounds.x + i * width / count <= value.bounds.x
+            assert value.bounds.right <= picker.bounds.x + (i + 1) * width / count
+            if height == 64:
+                assert label.bounds.bottom <= value.bounds.y
+            elif width == 360:
+                assert label.text == segment.name.upper()
+                assert label.bounds.x >= value.bounds.right
+                assert label.bounds.y < value.bounds.bottom
+            else:
+                assert label is None
+        assert picker.accessibility_snapshot() == original
+
+
 def test_time_picker_validates_steps() -> None:
     with pytest.raises(ValueError, match="minute_step"):
         TimePicker(bounds=Rect(0.0, 0.0, 240.0, 60.0), minute_step=7)

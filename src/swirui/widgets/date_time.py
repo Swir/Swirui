@@ -120,6 +120,8 @@ class _DateTimeWidget(Widget):
     _font_family: str
 
     def _bind_picker_theme(self, theme: Theme | None, font_family: str | None) -> None:
+        self._label_font_key: tuple[object, ...] | None = None
+        self._label_widths: dict[tuple[str, float], float] = {}
         self._bind_theme(
             theme,
             {
@@ -138,6 +140,28 @@ class _DateTimeWidget(Widget):
             {"_font_family": self._font_family if font_family is not None else None},
         )
         self._enable_theme_focus_frame()
+
+    def _label_width(self, label: str, size: float) -> float:
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        font_key = (self._font_family, scale, shaper)
+        if self._label_font_key != font_key:
+            self._label_widths.clear()
+            self._label_font_key = font_key
+        metric = (label, size)
+        if metric not in self._label_widths:
+            if len(self._label_widths) >= 128:
+                self._label_widths.clear()
+            self._label_widths[metric] = measure_line_width(
+                label, size, self._font_family, scale, shaper,
+            )
+        # Allow a physical pixel for rounding fractional glyph advances at the text clip.
+        return self._label_widths[metric] + 1.0 / scale
+
+    def on_unmount(self, window: Window) -> None:
+        self._label_font_key = None
+        super().on_unmount(window)
 
 
 class Calendar(_DateTimeWidget):
@@ -171,8 +195,6 @@ class Calendar(_DateTimeWidget):
         self._selected_date = self._clamp(initial)
         month_seed = displayed_month or self._selected_date
         self._displayed_month = date(month_seed.year, month_seed.month, 1)
-        self._label_font_key: tuple[object, ...] | None = None
-        self._label_widths: dict[tuple[str, float], float] = {}
         self._font_family = self._validate_family(
             font_family if font_family is not None else "Segoe UI"
         )
@@ -391,25 +413,6 @@ class Calendar(_DateTimeWidget):
             self._centered_label(f"{self.key}:next", following, "›", 20.0, self._accent),
         )
 
-    def _label_width(self, label: str, size: float) -> float:
-        window = self.mounted_window
-        scale = window.scale if window else 1.0
-        shaper = window._text_shaper if window else None
-        font_key = (self._font_family, scale, shaper)
-        if self._label_font_key != font_key:
-            self._label_widths.clear()
-            self._label_font_key = font_key
-        metric = (label, size)
-        if metric not in self._label_widths:
-            # Browsing many years introduces an open-ended set of month titles.
-            if len(self._label_widths) >= 128:
-                self._label_widths.clear()
-            self._label_widths[metric] = measure_line_width(
-                label, size, self._font_family, scale, shaper,
-            )
-        # Allow a physical pixel for rounding fractional glyph advances at the text clip.
-        return self._label_widths[metric] + 1.0 / scale
-
     def _centered_label(
         self, key: str, cell: Rect, label: str, size: float, color: Color
     ) -> SceneNode:
@@ -422,10 +425,6 @@ class Calendar(_DateTimeWidget):
             height,
         )
         return _text(key, bounds, label, size, color, self._font_family)
-
-    def on_unmount(self, window: Window) -> None:
-        self._label_font_key = None
-        super().on_unmount(window)
 
     def accessibility_snapshot(
         self,
@@ -591,6 +590,13 @@ class Calendar(_DateTimeWidget):
 class _SegmentPicker(_DateTimeWidget):
     """Shared retained segmented-picker interaction and rendering contract."""
 
+    _STACKED_TEXT_HEIGHT = 48.0
+    _INLINE_GAP = 6.0
+    _SHORT_CAPTIONS = {
+        "year": "YR", "month": "MO", "day": "DAY",
+        "hour": "HR", "minute": "MIN", "second": "SEC",
+    }
+
     def __init__(
         self,
         *,
@@ -629,6 +635,32 @@ class _SegmentPicker(_DateTimeWidget):
     def active_segment(self) -> str:
         return self._segments[self._active_segment]
 
+    def _captions(self, values: tuple[str, ...], cell_width: float) -> tuple[str, ...]:
+        captions = tuple(segment.upper() for segment in self._segments)
+        if self.bounds.height >= self._STACKED_TEXT_HEIGHT:
+            return captions
+        room = cell_width - 8.0 - self._INLINE_GAP
+        for labels in (captions, tuple(self._SHORT_CAPTIONS[s] for s in self._segments)):
+            if all(self._label_width(label, 9.0) + self._label_width(value, 16.0) <= room
+                   for label, value in zip(labels, values, strict=True)):
+                return labels
+        return ("",) * len(captions)
+
+    def _text_bounds(self, cell: Rect, label: str, value: str) -> tuple[Rect, Rect]:
+        if cell.height >= self._STACKED_TEXT_HEIGHT:
+            width = max(0.0, cell.width - 16.0)
+            return (Rect(cell.x + 8.0, cell.y + 7.0, width, 15.0),
+                    Rect(cell.x + 8.0, cell.y + 24.0, width, 24.0))
+        value_width = min(cell.width, self._label_width(value, 16.0))
+        label_width = self._label_width(label, 9.0) if label else 0.0
+        gap = self._INLINE_GAP if label else 0.0
+        x = cell.x + (cell.width - value_width - gap - label_width) / 2
+        center = cell.y + cell.height / 2
+        label_height = min(15.0, cell.height)
+        value_height = min(24.0, cell.height)
+        return (Rect(x + value_width + gap, center - label_height / 2, label_width, label_height),
+                Rect(x, center - value_height / 2, value_width, value_height))
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -642,9 +674,9 @@ class _SegmentPicker(_DateTimeWidget):
             hit_testable=self.enabled,
         )
         width = self.bounds.width / len(self._segments)
-        for index, (label, value) in enumerate(
-            zip(self._segments, self._value_texts(), strict=True)
-        ):
+        values = self._value_texts()
+        captions = self._captions(values, width)
+        for index, (label, value) in enumerate(zip(captions, values, strict=True)):
             cell = Rect(
                 self.bounds.x + index * width,
                 self.bounds.y,
@@ -684,31 +716,21 @@ class _SegmentPicker(_DateTimeWidget):
                         hit_testable=False,
                     )
                 )
-            root.add(
-                _text(
+            label_bounds, value_bounds = self._text_bounds(cell, label, value)
+            if label:
+                root.add(_text(
                     f"{self.key}:segment:{index}:label",
-                    Rect(
-                        cell.x + 8.0,
-                        cell.y + 7.0,
-                        max(0.0, cell.width - 16.0),
-                        15.0,
-                    ),
-                    label.upper(),
+                    label_bounds,
+                    label,
                     9.0,
                     (self._disabled if not self.enabled else self._selected_foreground
                      if index == self._active_segment else self._muted),
                     self._font_family,
-                )
-            )
+                ))
             root.add(
                 _text(
                     f"{self.key}:segment:{index}:value",
-                    Rect(
-                        cell.x + 8.0,
-                        cell.y + 24.0,
-                        max(0.0, cell.width - 16.0),
-                        24.0,
-                    ),
+                    value_bounds,
                     value,
                     16.0,
                     (self._disabled if not self.enabled else self._selected_foreground
