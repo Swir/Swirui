@@ -9,9 +9,9 @@ import token as token_module
 import tokenize
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from swirui.core import Event
+from swirui.core import Component, Event
 from swirui.platforms import PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
@@ -19,6 +19,9 @@ from swirui.theme import ColorRole, Theme
 
 from .input import TextArea
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _VK_TAB = 0x09
 _VK_Y = 0x59
@@ -291,7 +294,7 @@ class CodeEditor(TextArea):
             return
         self._show_minimap = normalized
         if not normalized:
-            self._minimap_dragging = False
+            self._end_minimap_drag(self.mounted_window)
         self._clamp_scroll_offset()
         self._sync_editor_accessibility()
         self.invalidate(reason="minimap_visibility")
@@ -946,6 +949,8 @@ class CodeEditor(TextArea):
         return self.scroll_to_line(target_start + 1)
 
     def _on_pointer_down(self, event: Event) -> None:
+        if event.source is not self or event.default_prevented:
+            return
         native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (
             self.enabled
@@ -961,8 +966,16 @@ class CodeEditor(TextArea):
                 and bounds.x <= native.x <= bounds.right
                 and bounds.y <= native.y <= bounds.bottom
             ):
+                window = self.mounted_window
+                if window is not None:
+                    path = window._component_path_for_component(self)
+                    if not path or any(not item.visible or not item.enabled for item in path):
+                        return
                 self._minimap_dragging = True
-                self._scroll_minimap_to_y(native.y)
+                if window is not None:
+                    window.capture_pointer(self)
+                if self._minimap_dragging:
+                    self._scroll_minimap_to_y(native.y)
                 event.prevent_default()
                 return
         super()._on_pointer_down(event)
@@ -988,14 +1001,33 @@ class CodeEditor(TextArea):
             return
         if self.enabled and native.y is not None:
             self._scroll_minimap_to_y(native.y)
-        self._minimap_dragging = False
+        self._end_minimap_drag(self.mounted_window)
         event.prevent_default()
         self.invalidate(reason="minimap_pointer_up")
 
     def _on_minimap_focus_lost(self, _event: Event) -> None:
         if self._minimap_dragging:
-            self._minimap_dragging = False
+            self._end_minimap_drag(self.mounted_window)
             self.invalidate(reason="minimap_focus_lost")
+
+    def _selection_capture_lost(self, event: Event) -> None:
+        self._minimap_dragging = False
+        super()._selection_capture_lost(event)
+
+    def on_unmount(self, window: Window) -> None:
+        self._end_minimap_drag(window)
+        super().on_unmount(window)
+
+    def on_update(self, *, reason: str, source: Component) -> None:
+        super().on_update(reason=reason, source=source)
+        if self._minimap_dragging and not (self.enabled and self.visible):
+            self._end_minimap_drag(self.mounted_window)
+
+    def _end_minimap_drag(self, window: Window | None) -> None:
+        if self._minimap_dragging:
+            self._minimap_dragging = False
+            if window is not None:
+                window.release_pointer_capture(self)
 
     def _content_bounds(self) -> Rect:
         content = super()._content_bounds()

@@ -551,6 +551,9 @@ This interactive showcase is not the future visual application editor.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
+To try minimap scrolling in the development checkout, paste a long file into
+the Code pane. Drag its minimap and release over Notes. The editor stays at
+the release position and keeps your text selection.
 In beta 5, Page Up and Page Down move through multiline notes.
 Hold Shift to select a passage by the page. [Try it in Compose](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#page-through-a-text-area).
 You can also click straight into a prefilled note and replace a word on the

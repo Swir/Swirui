@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from swirui import AccessibilityRole, CodeEditor
+from swirui import AccessibilityRole, Button, CodeEditor, Component, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, Rect
 from swirui.rendering.scene import SceneNodeKind
@@ -402,6 +402,76 @@ def test_code_editor_minimap_click_and_drag_scroll_without_moving_caret() -> Non
     )
     assert up.default_prevented
     assert editor.caret_index == caret_before
+
+
+def test_minimap_drag_tracks_outside_the_editor_then_ignores_hover() -> None:
+    window = Window(width=500, height=240)
+    editor = CodeEditor("\n".join(str(i) for i in range(300)),
+                        bounds=Rect(220, 20, 260, 160), show_minimap=True)
+    notes = Button("Notes", bounds=Rect(0, 0, 200, 240))
+    mount(window, Component().add(notes, editor))
+    editor.select(1, 0)
+    track = editor._minimap_bounds()
+    x = track.x + track.width / 2
+    down, move, up = (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_MOVE,
+                      PlatformEventKind.POINTER_UP)
+    window._apply_platform_event(_event(down, x=x, y=track.y + 20, button=PointerButton.LEFT))
+    first = editor.first_visible_line
+    window._apply_platform_event(_event(move, x=100, y=track.y + 90))
+    assert editor.first_visible_line > first
+    window._apply_platform_event(_event(up, x=-20, y=300, button=PointerButton.LEFT))
+    last_range = editor.visible_line_range
+    assert last_range[1] == 300 and window.pointer_capture_component is None
+    window._apply_platform_event(_event(move, x=x, y=track.y))
+    assert editor.visible_line_range == last_range
+    assert editor.selected_text == "0" and editor.caret_index == 0
+
+
+def test_minimap_releases_capture_on_cancel_and_keeps_text_drag_separate() -> None:
+    window = Window()
+    editor = CodeEditor("\n".join(str(i) for i in range(300)),
+                        bounds=Rect(0, 0, 300, 150), show_minimap=True)
+    other = Button("Other", bounds=Rect(0, 160, 100, 40))
+    root = Component().add(editor, other)
+    mount(window, root)
+    track = editor._minimap_bounds()
+    x = track.x + track.width / 2
+
+    def begin_drag() -> None:
+        window._apply_platform_event(_event(PlatformEventKind.POINTER_DOWN, x=x, y=track.y + 32,
+                                            button=PointerButton.LEFT))
+        assert window.pointer_capture_component is editor
+
+    begin_drag()
+    window.capture_pointer(other)
+    window.release_pointer_capture(other)
+    first = editor.first_visible_line
+    window._apply_platform_event(_event(PlatformEventKind.POINTER_MOVE, x=x, y=track.bottom))
+    assert editor.first_visible_line == first
+    begin_drag()
+    editor.show_minimap = False
+    assert window.pointer_capture_component is None
+    editor.show_minimap = True
+    begin_drag()
+    window.focus_component(other)
+    assert window.pointer_capture_component is None
+    begin_drag()
+    editor.enabled = False
+    assert window.pointer_capture_component is None
+    editor.enabled = True
+    editor.focusable = False
+    begin_drag()
+    root.remove(editor)
+    assert window.pointer_capture_component is None
+    root.add(editor)
+    editor.focusable = True
+    window._apply_platform_event(_event(PlatformEventKind.POINTER_DOWN, x=90, y=30,
+                                        button=PointerButton.LEFT))
+    editor.show_minimap = False
+    assert window.pointer_capture_component is editor
+    window._apply_platform_event(_event(PlatformEventKind.POINTER_UP, x=90, y=30,
+                                        button=PointerButton.LEFT))
+    assert window.pointer_capture_component is None
 
 
 def test_code_editor_minimap_can_toggle_without_changing_document_state() -> None:
