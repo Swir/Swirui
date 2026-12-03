@@ -557,6 +557,8 @@ On read-only cells such as **Team**, both keys leave the active cell and row dat
 in place. With only a row selected, either key opens its first editable column.
 You can scroll away from a draft and back to continue typing. Press Enter to save
 it before clicking a header to sort or resize a column.
+Saving one cell in a multi-row selection keeps the other selected rows, even
+when sorting moves the edited row or a filter hides it.
 Run `python examples/property_grid_demo.py` and click the **Opacity** value
 (`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
 In `PropertyGrid` and `Inspector`, clicking an active value again keeps the draft.

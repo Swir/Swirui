@@ -260,40 +260,40 @@ class DataGrid(_DataGrid):
         else:
             new_value = value
 
-        selected_source_indices = tuple(
-            self._source_index_for_row(self.rows[index]) for index in self.selected_indices
-        )
-        primary_source_index = (
-            None
-            if self.selected_index is None
-            else self._source_index_for_row(self.rows[self.selected_index])
-        )
-        anchor_row = self._row_at_index(self._selection_anchor)
-        anchor_source_index = None if anchor_row is None else self._source_index_for_row(anchor_row)
-
+        editing_primary = self._editing_row_index == self.selected_index
+        old_row = self._source_rows[source_index]
         source_rows = list(self._source_rows)
-        updated_row = dict(source_rows[source_index])
+        updated_row = dict(old_row)
         updated_row[column_key] = new_value
         source_rows[source_index] = updated_row
-        self._source_rows = tuple(source_rows)
-        self._rows = self._apply_sort(self._source_rows)
+        new_source = tuple(source_rows)
+        new_view = self._apply_sort(new_source)
 
-        selected_rows = tuple(self._source_rows[index] for index in selected_source_indices)
-        primary_row = (
-            None if primary_source_index is None else self._source_rows[primary_source_index]
-        )
-        anchor_row_after = (
-            None if anchor_source_index is None else self._source_rows[anchor_source_index]
-        )
-        self._restore_selection(
-            selected_rows,
-            primary=primary_row,
-            anchor=anchor_row_after,
-        )
+        selected = self._selected_indices
+        primary = self.selected_index
+        anchor = self._selection_anchor
+        new_row_index: int | None = source_index
+        if self.rows is not self._source_rows or new_view is not new_source:
+            # Filtering and sorting retain source-row objects. Only the edited one was replaced.
+            selected_ids = {id(self.rows[i]) for i in selected}
+            positions: dict[int, int] = {}
+            new_row_index = None
+            for index, row in enumerate(new_view):
+                if row is updated_row:
+                    new_row_index = index
+                    row = old_row
+                identity = id(row)
+                if identity in selected_ids:
+                    positions[identity] = index
+            selected = set(positions.values())
+            primary = positions.get(id(self.selected_row))
+            anchor = positions.get(id(self._row_at_index(anchor)))
 
-        new_row_index = self._find_matching_row(self._rows, updated_row)
+        self._source_rows = new_source
+        self._rows = new_view
+        self._restore_selection_indices(selected, primary, anchor)
         self._clear_edit_state()
-        if new_row_index is not None and primary_source_index == source_index:
+        if new_row_index is not None and editing_primary:
             self.scroll_to_row(new_row_index)
         self.invalidate(reason="cell_edit_committed")
         self.emit(

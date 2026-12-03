@@ -120,3 +120,17 @@ def test_changing_filter_cancels_stale_edit_buffer() -> None:
     assert grid.is_editing is False
     assert cancelled[-1].data["reason"] == "filter_changed"
     assert [row["id"] for row in grid.rows] == [3, 4]
+
+
+def test_commit_that_filters_out_primary_preserves_other_rows_and_range_anchor() -> None:
+    grid = _grid(row_filter=_qty_at_least(4))
+    grid.sort_by("qty", descending=True)
+    grid.select_row(2).select_row(0, extend=True)
+    commits: list[Event] = []
+    grid.on("cell_edit_committed", commits.append)
+    grid.begin_edit(1, "qty").set_edit_text("1").commit_edit()
+    assert [row["id"] for row in grid.selected_rows] == [4, 2]
+    assert grid.selected_index == 0
+    assert commits[0].data["row_index"] is None and commits[0].data["source_index"] == 2
+    grid.select_row(1, extend=True)
+    assert [row["id"] for row in grid.selected_rows] == [2]
