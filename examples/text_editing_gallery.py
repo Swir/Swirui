@@ -89,7 +89,7 @@ def main() -> int:
         appearance,
         Label(
             "Page Up / Page Down to move through notes. Hold Shift to select. "
-            "Ctrl + Z to undo in code.",
+            "Ctrl+Z to undo in code. Esc then Tab to leave code.",
             bounds=Rect(32, 700, 1100, 32),
             font_size=15,
         ),

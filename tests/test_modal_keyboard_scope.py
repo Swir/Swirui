@@ -1,4 +1,4 @@
-from swirui import Button, Component, Dialog, RadioButton, Window, mount
+from swirui import Button, CodeEditor, Component, Dialog, RadioButton, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
 
@@ -87,3 +87,30 @@ def test_nested_dialog_owns_tab_without_outer_dialog_moving_focus_again():
             assert window.focused_component is inner_button
     finally:
         runtime.unmount()
+
+
+def test_escape_then_tab_from_code_reaches_dialog_action_without_dismissing():
+    bounds = Rect(0, 0, 150, 40)
+    editor = CodeEditor("pass", bounds=bounds)
+    save = Button("Save", bounds=bounds)
+    dialog = Dialog(bounds=Rect(0, 0, 500, 400), dialog_bounds=Rect(20, 20, 440, 340),
+                    content=Component().add(editor, save))
+    window = Window()
+    mount(window, Component().add(Button("Outside", bounds=bounds), dialog))
+    window.focus_component(editor)
+
+    def escape(kind):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), key_code=0x1B))
+
+    escape(PlatformEventKind.KEY_DOWN)
+    escape(PlatformEventKind.KEY_DOWN)  # Autorepeat from holding Escape.
+    escape(PlatformEventKind.KEY_UP)
+    tab(window, reverse=True)
+    assert dialog.is_open and window.focused_component is save and editor.value == "pass"
+    tab(window)
+    assert window.focused_component is editor
+    escape(PlatformEventKind.KEY_DOWN)
+    escape(PlatformEventKind.KEY_UP)
+    assert dialog.is_open
+    escape(PlatformEventKind.KEY_DOWN)
+    assert not dialog.is_open

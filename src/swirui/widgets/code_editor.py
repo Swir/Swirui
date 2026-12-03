@@ -21,6 +21,9 @@ from .input import TextArea
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 _VK_TAB = 0x09
+_VK_ESCAPE = 0x1B
+# Win32 virtual keys and X11 keysyms. Cocoa reports Shift as a modifier flag.
+_SHIFT_KEYS = frozenset({0x10, 0xA0, 0xA1, 0xFFE1, 0xFFE2})
 _VK_Y = 0x59
 _VK_Z = 0x5A
 
@@ -202,6 +205,8 @@ class CodeEditor(TextArea):
         self._undo_stack: list[_EditorSnapshot] = []
         self._redo_stack: list[_EditorSnapshot] = []
         self._history_suspended = False
+        self._tab_moves_focus = False
+        self._held_escape_key: int | None = None
 
         super().__init__(
             value,
@@ -245,9 +250,9 @@ class CodeEditor(TextArea):
             },
         )
         self.on("pointer_scroll", self._on_pointer_scroll)
+        self.on("key_up", self._on_key_up)
         self.on("pointer_move", self._on_minimap_pointer_move)
         self.on("pointer_up", self._on_minimap_pointer_up)
-        self.on("focus_lost", self._on_minimap_focus_lost)
         self._sync_editor_accessibility()
 
     def _apply_theme_values(self, theme: Theme | None) -> None:
@@ -946,6 +951,7 @@ class CodeEditor(TextArea):
         return self.scroll_to_line(target_start + 1)
 
     def _on_pointer_down(self, event: Event) -> None:
+        self._tab_moves_focus = False
         native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (
             self.enabled
@@ -992,7 +998,10 @@ class CodeEditor(TextArea):
         event.prevent_default()
         self.invalidate(reason="minimap_pointer_up")
 
-    def _on_minimap_focus_lost(self, _event: Event) -> None:
+    def _on_focus_lost(self, event: Event) -> None:
+        self._tab_moves_focus = False
+        self._held_escape_key = None
+        super()._on_focus_lost(event)
         if self._minimap_dragging:
             self._minimap_dragging = False
             self.invalidate(reason="minimap_focus_lost")
@@ -1071,6 +1080,7 @@ class CodeEditor(TextArea):
             self.invalidate(reason="editor_scroll")
 
     def _replace_range(self, start: int, end: int, text: str, *, input_event: Event) -> None:
+        self._tab_moves_focus = False
         previous_offset = self._scroll_offset
         before = self._capture_snapshot()
         old_value = self._value
@@ -1085,12 +1095,43 @@ class CodeEditor(TextArea):
         if previous_offset != self._scroll_offset:
             self.invalidate(reason="editor_scroll")
 
+    def _on_key_up(self, event: Event) -> None:
+        native = self._platform_event(event, PlatformEventKind.KEY_UP)
+        if native is not None and native.key_code == self._held_escape_key:
+            self._held_escape_key = None
+
     def _on_key_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if (event.default_prevented or not self.enabled or platform_event is None
+                or platform_event.key_code is None):
             return
 
         key = platform_event.key_code
+        window = self.mounted_window
+        escape = window._escape_key_code if window is not None else _VK_ESCAPE
+        plain = not (platform_event.ctrl or platform_event.alt or platform_event.meta)
+        if key == escape and plain and not platform_event.shift and not self._read_only:
+            if self._held_escape_key == key or not self._tab_moves_focus:
+                self._held_escape_key = key
+                self._tab_moves_focus = True
+                event.prevent_default()
+            else:
+                # A second, separate Escape is available to the enclosing dialog.
+                self._tab_moves_focus = False
+            return
+        if key == _VK_TAB and plain:
+            if self._read_only or self._tab_moves_focus:
+                self._tab_moves_focus = False
+                return
+            if platform_event.shift:
+                self._unindent(event)
+            else:
+                self._indent(event)
+            event.prevent_default()
+            return
+        if key not in _SHIFT_KEYS:
+            self._tab_moves_focus = False
+
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt
@@ -1107,17 +1148,6 @@ class CodeEditor(TextArea):
         if command_modifier and key == _VK_Y:
             if not self._read_only:
                 self.redo()
-            event.prevent_default()
-            return
-
-        if key == _VK_TAB and not (
-            platform_event.ctrl or platform_event.alt or platform_event.meta
-        ):
-            if not self._read_only:
-                if platform_event.shift:
-                    self._unindent(event)
-                else:
-                    self._indent(event)
             event.prevent_default()
             return
 
