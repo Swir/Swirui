@@ -226,6 +226,10 @@ def _clone_tree(node: SceneNode, source_root: str, target_root: str) -> SceneNod
         resource_id=node.resource_id,
         clip_to_bounds=node.clip_to_bounds,
         hit_testable=node.hit_testable,
+        pointer_target_key=(
+            _remap_key(node.pointer_target_key, source_root, target_root)
+            if node.pointer_target_key is not None else None
+        ),
         blur_radius=node.blur_radius,
     )
     clone.add(*(_clone_tree(child, source_root, target_root) for child in node.children))

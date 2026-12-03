@@ -711,7 +711,7 @@ class Window(EventEmitter):
 
         if self.root is None or scene_target is None:
             return ()
-        target = self.root.find(scene_target.key)
+        target = self.root.find(scene_target.pointer_target_key or scene_target.key)
         return self._component_path_for_component(target)
 
     def _component_path_for_component(

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from itertools import islice
 from typing import Any
 
 from swirui.core import Event
-from swirui.platforms import PlatformEventKind
+from swirui.platforms import PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 
@@ -28,6 +29,12 @@ _DEFAULT_POPUP_FOREGROUND = Color.from_hex("#F4FAFF")
 _DEFAULT_POPUP_SELECTED = Color.from_hex("#0D2A3E")
 _DEFAULT_POPUP_SELECTED_FOREGROUND = Color.from_hex("#62E5FF")
 _MAX_PROVIDER_SCAN = 1024
+
+
+@dataclass(slots=True)
+class _SuggestionRow(SceneNode):
+    index: int = 0
+    suggestion: str = ""
 
 
 class Autocomplete(Input):
@@ -82,6 +89,7 @@ class Autocomplete(Input):
         )
         self._suggestions: tuple[str, ...] = ()
         self._selected_suggestion_index = -1
+        self._pressed_suggestion: str | None = None
         self._suggestions_open = False
         self._forced_open = False
 
@@ -119,6 +127,7 @@ class Autocomplete(Input):
             },
         )
         self.on("changed", self._on_value_changed)
+        self.on("pointer_up", self._on_suggestion_release)
         self._sync_autocomplete_accessibility()
 
     @property
@@ -173,6 +182,8 @@ class Autocomplete(Input):
             or self._selected_suggestion_index != -1
             or self._forced_open
         )
+        if self._pressed_suggestion is not None and self.mounted_window is not None:
+            self.mounted_window.release_pointer_capture(self)
         self._suggestions_open = False
         self._selected_suggestion_index = -1
         self._forced_open = False
@@ -187,14 +198,16 @@ class Autocomplete(Input):
         forced = bool(force)
         suggestions = self._collect_suggestions(force=forced)
         should_open = bool(suggestions)
+        results_changed = suggestions != self._suggestions
         selected = self._selected_suggestion_index
-        if selected >= len(suggestions):
-            selected = len(suggestions) - 1
-        if selected < -1:
-            selected = -1
+        if results_changed and selected >= 0:
+            try:
+                selected = suggestions.index(self._suggestions[selected])
+            except ValueError:
+                selected = -1
 
         changed = (
-            suggestions != self._suggestions
+            results_changed
             or should_open != self._suggestions_open
             or selected != self._selected_suggestion_index
             or forced != self._forced_open
@@ -228,7 +241,8 @@ class Autocomplete(Input):
                 z_index=10,
                 fill=self._popup_border,
                 corner_radius=CornerRadius.uniform(popup_radius),
-                hit_testable=False,
+                hit_testable=self.enabled,
+                pointer_target_key=self.key,
             )
         )
         inner = Rect(
@@ -257,7 +271,8 @@ class Autocomplete(Input):
                 inner.width,
                 min(row_height, max(0.0, inner.bottom - y)),
             )
-            if index == self._selected_suggestion_index:
+            selected = index == self._selected_suggestion_index
+            if selected:
                 radius = min(
                     max(0.0, popup_radius - 1.0),
                     row_bounds.width / 2,
@@ -266,19 +281,21 @@ class Autocomplete(Input):
                 )
                 top_radius = radius if index == 0 else 0.0
                 bottom_radius = radius if index == len(self._suggestions) - 1 else 0.0
-                root.add(
-                    SceneNode(
-                        key=f"{self.key}:suggestion:{index}:selected",
-                        kind=SceneNodeKind.RECTANGLE,
-                        bounds=row_bounds,
-                        z_index=12,
-                        fill=self._popup_selected,
-                        corner_radius=CornerRadius(
-                            top_radius, top_radius, bottom_radius, bottom_radius
-                        ),
-                        hit_testable=False,
-                    )
-                )
+                row_radius = CornerRadius(top_radius, top_radius, bottom_radius, bottom_radius)
+            else:
+                row_radius = CornerRadius()
+            root.add(_SuggestionRow(
+                key=f"{self.key}:suggestion:{index}:" + ("selected" if selected else "row"),
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=row_bounds,
+                z_index=12,
+                fill=self._popup_selected if selected else None,
+                corner_radius=row_radius,
+                hit_testable=self.enabled,
+                pointer_target_key=self.key,
+                index=index,
+                suggestion=suggestion,
+            ))
             root.add(
                 SceneNode(
                     key=f"{self.key}:suggestion:{index}",
@@ -290,11 +307,7 @@ class Autocomplete(Input):
                         row_bounds.height,
                     ),
                     z_index=13,
-                    fill=(
-                        self._popup_selected_foreground
-                        if index == self._selected_suggestion_index
-                        else self._popup_foreground
-                    ),
+                    fill=self._popup_selected_foreground if selected else self._popup_foreground,
                     text=suggestion,
                     font_size=self._font_size,
                     font_family=self._font_family,
@@ -304,6 +317,48 @@ class Autocomplete(Input):
 
         self._sync_autocomplete_accessibility()
         return root
+
+    def _pointed_suggestion(self, event: Event, kind: PlatformEventKind) -> int | None:
+        hit = event.data.get("scene_target")
+        pointer = self._platform_event(event, kind)
+        if (event.default_prevented or event.source is not self or not self.enabled
+                or self.read_only or pointer is None or pointer.button is not PointerButton.LEFT):
+            return None
+        if (not self._suggestions_open or not isinstance(hit, _SuggestionRow)
+                or hit.pointer_target_key != self.key or hit.index >= len(self._suggestions)
+                or self._suggestions[hit.index] != hit.suggestion):
+            return None
+        return hit.index
+
+    def _on_pointer_down(self, event: Event) -> None:
+        hit = event.data.get("scene_target")
+        if not isinstance(hit, SceneNode) or hit.pointer_target_key != self.key:
+            super()._on_pointer_down(event)
+            return
+        index = self._pointed_suggestion(event, PlatformEventKind.POINTER_DOWN)
+        window = self.mounted_window
+        if index is None or window is None:
+            return
+        self._pressed_suggestion = self._suggestions[index]
+        self._selected_suggestion_index = index
+        window.capture_pointer(self)
+        self._sync_autocomplete_accessibility()
+        self.invalidate(reason="autocomplete_select")
+        event.prevent_default()
+
+    def _on_suggestion_release(self, event: Event) -> None:
+        pressed = self._pressed_suggestion
+        if pressed is None:
+            return
+        index = self._pointed_suggestion(event, PlatformEventKind.POINTER_UP)
+        if index is not None and self._suggestions[index] == pressed:
+            self._selected_suggestion_index = index
+            self._accept_selected_suggestion(input_event=event)
+            event.prevent_default()
+
+    def _selection_capture_lost(self, event: Event) -> None:
+        self._pressed_suggestion = None
+        super()._selection_capture_lost(event)
 
     def _on_key_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
@@ -344,7 +399,7 @@ class Autocomplete(Input):
                 return
 
             if (
-                key in (_VK_RETURN, _VK_TAB)
+                (key == _VK_RETURN or (key == _VK_TAB and not platform_event.shift))
                 and self.selected_suggestion is not None
                 and self._accept_selected_suggestion(input_event=event)
             ):
@@ -419,35 +474,25 @@ class Autocomplete(Input):
             return ()
 
         normalized_prefix = prefix if self._case_sensitive else prefix.casefold()
-        current_identity = (
-            self._value if self._case_sensitive else self._value.casefold()
-        )
-        candidates: list[str] = list(self._items)
-        if self._provider is not None:
-            provided = self._provider(self._value, self._caret)
-            candidates.extend(
-                str(item) for item in islice(provided, _MAX_PROVIDER_SCAN)
-            )
-
         suggestions: list[str] = []
         seen: set[str] = set()
-        for candidate in candidates:
-            normalized = str(candidate)
-            if not normalized:
+        for candidate in self._iter_candidates():
+            identity = candidate if self._case_sensitive else candidate.casefold()
+            if not identity.startswith(normalized_prefix) or identity == normalized_prefix:
                 continue
-            identity = normalized if self._case_sensitive else normalized.casefold()
             if identity in seen:
                 continue
             seen.add(identity)
-            if identity == current_identity:
-                continue
-            comparable = normalized if self._case_sensitive else normalized.casefold()
-            if normalized_prefix and not comparable.startswith(normalized_prefix):
-                continue
-            suggestions.append(normalized)
+            suggestions.append(candidate)
             if len(suggestions) >= self._max_suggestions:
                 break
         return tuple(suggestions)
+
+    def _iter_candidates(self) -> Iterator[str]:
+        yield from self._items
+        if self._provider is not None:
+            provided = self._provider(self._value, self._caret)
+            yield from (str(item) for item in islice(provided, _MAX_PROVIDER_SCAN))
 
     def _popup_row_height(self) -> float:
         return max(self._line_height(), self._font_size + 8.0)
