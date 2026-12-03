@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from swirui.core import AccessibilityRole, Component, Event
+from swirui.core import AccessibilityRole, Component, Event, state_transaction
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
@@ -180,13 +180,17 @@ class Expander(Widget):
         if content is self:
             raise ValueError("An expander cannot use itself as content.")
         previous = self._content
-        if previous is not None:
-            super().remove(previous)
-        self._content = content
-        if content is not None:
-            super().add(content)
-            content.visible = self._expanded
-        self.invalidate(reason="content")
+        with state_transaction():
+            # Keep the current editor mounted until the replacement can attach.
+            if content is not None:
+                super().add(content)
+            self._content = content
+            if content is not None:
+                content.visible = self._expanded
+            if previous is not None:
+                super().remove(previous)
+                self._return_focus_from(previous)
+            self.invalidate(reason="content")
         return self
 
     def add(self, *children: Component) -> Expander:
@@ -199,14 +203,10 @@ class Expander(Widget):
     def remove(self, child: Component) -> Expander:
         if child is not self._content:
             raise ValueError("Component is not the expander's managed content.")
-        super().remove(child)
-        self._content = None
-        self.invalidate(reason="content")
-        return self
+        return self.set_content(None)
 
     def clear(self) -> None:
-        if self._content is not None:
-            self.remove(self._content)
+        self.set_content(None)
 
     def set_expanded(self, expanded: bool) -> Expander:
         normalized = bool(expanded)
@@ -218,7 +218,21 @@ class Expander(Widget):
         self.accessible_value_text = self._state_text()
         self.invalidate(reason="expanded")
         self.emit("expanded_changed", expanded=normalized)
+        # An exclusive accordion can reopen the panel during expanded_changed.
+        if not self._expanded and self._content is not None:
+            self._return_focus_from(self._content)
         return self
+
+    def _return_focus_from(self, content: Component) -> None:
+        window = self.mounted_window
+        if window is None:
+            return
+        focused = window.focused_component
+        if focused is None or window._component_is_focus_candidate(focused):
+            return
+        if content._contains_component(focused):
+            target = self if window._component_is_focus_candidate(self) else None
+            window.focus_component(target, preserve_selection=True)
 
     def expand(self) -> Expander:
         return self.set_expanded(True)
