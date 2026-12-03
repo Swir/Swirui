@@ -136,5 +136,66 @@ def test_calendar_and_pickers_native_input_keep_persistent_wgpu_context() -> Non
         assert "native-date-picker:segment:2:value" in scene_keys
         assert "native-time-picker:segment:1:value" in scene_keys
         assert runtime.generation > 1
+
+        # A two-digit day and a three-letter weekday keep their ink when the panel narrows.
+        calendar.set_selected_date(date(2026, 9, 15))
+        index = calendar.visible_dates().index(date(2026, 9, 28))
+        ink_widths = []
+        for panel_width in (392, 196):
+            calendar.bounds = Rect(80, 40, panel_width, 246)
+            renderer.render(window, root)
+            width, _, frame = renderer._contexts[hwnd].read_scene_rgba()
+            day_cell = calendar.cell_bounds(*divmod(index, 7))
+            wednesday = calendar.cell_bounds(0, 2)
+            header = Rect(wednesday.x, wednesday.y - 24, wednesday.width, 24)
+            spans = []
+            for box in (day_cell, header):
+                scale = window.scale
+                xs = [
+                    x for y in range(round(box.y * scale), round(box.bottom * scale))
+                    for x in range(round(box.x * scale), round(box.right * scale))
+                    if frame[4 * (y * width + x) + 1] > 90
+                ]
+                assert xs
+                center = (box.x + box.width / 2) * scale
+                assert (min(xs) + max(xs) + 1) / 2 == pytest.approx(center, abs=2 * scale)
+                spans.append(max(xs) - min(xs) + 1)
+            ink_widths.append(spans)
+        assert ink_widths[1] == pytest.approx(ink_widths[0], abs=1)
+
+        calendar.bounds = Rect(80, 40, 100, 246)
+        renderer.render(window, root)
+        title = {node.key: node.text for node in window.scene.walk()}
+        assert title["native-calendar:month-title"] == "Sep"
+        assert title["native-calendar:month-year"] == "2026"
+        # The left part of the title used to be inside the previous-month hit region.
+        for local_x, expected in ((38, 9), (90, 10), (10, 9)):
+            _send_click(user32, hwnd, round((calendar.bounds.x + local_x) * window.scale),
+                        round((calendar.bounds.y + 20) * window.scale))
+            app.process_events()
+            assert calendar.displayed_month == date(2026, expected, 1)
+            assert calendar.selected_date == date(2026, 9, 15)
+
+        # Compare the rendered digits, not just their layout boxes, in a short toolbar.
+        ink_heights = []
+        for h in (64, 32):
+            for picker in (date_picker, time_picker):
+                b = picker.bounds
+                picker.bounds = Rect(b.x, b.y, 214, h)
+            renderer.render(window, root)
+            width, _, rgba = renderer._contexts[hwnd].read_scene_rgba()
+            nodes = {n.key: n for n in window.scene.walk()}
+            heights = []
+            for picker in (date_picker, time_picker):
+                box = nodes[f"{picker.key}:segment:0:value"].bounds
+                scale = window.scale
+                rows = [y for y in range(round(box.y * scale),
+                                         round(min(box.bottom, picker.bounds.bottom) * scale))
+                        if any(rgba[4 * (y * width + x) + 1] > 150 for x in
+                               range(round(box.x * scale), round(box.right * scale)))]
+                heights.append(max(rows) - min(rows) + 1 if rows else 0)
+            ink_heights.append(heights)
+        assert min(ink_heights[0]) > 5
+        assert ink_heights[1] == pytest.approx(ink_heights[0], abs=1)
     finally:
         app.stop()

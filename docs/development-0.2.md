@@ -58,6 +58,53 @@ Set `save.text_align` to `"left"`, `"center"` or `"right"` to position the
 caption inside the button's padding. The default `"auto"` on regular buttons
 uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
+## Fit a calendar in a sidebar
+
+In the development checkout after beta 7, a 196-DIP calendar gives each weekday
+a 28-DIP column. Day numbers and weekday captions are centered using the active
+font. Two-digit dates use the available column width as the panel narrows.
+The header measures the month and year in that font. For example, September 2026
+can shorten to **Sep 2026** and then to **Sep** above **2026**. Clicking the
+title keeps the current month. Use the arrows at either side to browse.
+
+```python
+from datetime import date
+
+from swirui import Calendar
+from swirui.rendering import Rect
+
+calendar = Calendar(bounds=Rect(12, 12, 196, 246), selected_date=date(2026, 10, 28))
+```
+
+Add the calendar to a themed panel to inherit its font and palette. Both calendars
+below show Wednesday, October 28 selected in a native Windows/wgpu frame.
+
+![October 2026 at 196 DIP in dark and light themes, with 28 centered under Wed](screenshots/compact-calendar.png)
+
+## Fit date and time in a toolbar
+
+In the development checkout, set the height of a `DatePicker` or `TimePicker`
+below 48 DIP to place values and segment names on one line. As the width
+decreases, names shorten to units such as **YR** or **MIN**. When only the
+numbers fit, the accessibility tree still exposes each segment's full name.
+
+```python
+from datetime import date, time
+
+from swirui import DatePicker, TimePicker
+from swirui.rendering import Rect
+
+day = DatePicker(bounds=Rect(32, 574, 214, 32), value=date(2026, 10, 16))
+clock = TimePicker(bounds=Rect(254, 574, 214, 32), value=time(10, 30), show_seconds=True)
+```
+
+Click the upper half of a segment to increase it or the lower half to decrease
+it. With keyboard focus, use Left and Right to choose the segment and Up and
+Down to change it. The two rows below show the same fields in dark and light
+appearance in the Details gallery on Windows.
+
+![A 32-DIP toolbar with date and time fields in dark and light appearances](screenshots/compact-date-time.png)
+
 ## Theme the file and folder pickers
 
 From the beta 7 source checkout, run `python examples/file_picker_demo.py`.

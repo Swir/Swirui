@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar as _calendar
 from datetime import date, time, timedelta
+from typing import TYPE_CHECKING
 
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
@@ -12,6 +13,10 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .measurement import measure_line_width
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
@@ -115,6 +120,8 @@ class _DateTimeWidget(Widget):
     _font_family: str
 
     def _bind_picker_theme(self, theme: Theme | None, font_family: str | None) -> None:
+        self._label_font_key: tuple[object, ...] | None = None
+        self._label_widths: dict[tuple[str, float], float] = {}
         self._bind_theme(
             theme,
             {
@@ -133,6 +140,28 @@ class _DateTimeWidget(Widget):
             {"_font_family": self._font_family if font_family is not None else None},
         )
         self._enable_theme_focus_frame()
+
+    def _label_width(self, label: str, size: float) -> float:
+        window = self.mounted_window
+        scale = window.scale if window else 1.0
+        shaper = window._text_shaper if window else None
+        font_key = (self._font_family, scale, shaper)
+        if self._label_font_key != font_key:
+            self._label_widths.clear()
+            self._label_font_key = font_key
+        metric = (label, size)
+        if metric not in self._label_widths:
+            if len(self._label_widths) >= 128:
+                self._label_widths.clear()
+            self._label_widths[metric] = measure_line_width(
+                label, size, self._font_family, scale, shaper,
+            )
+        # Allow a physical pixel for rounding fractional glyph advances at the text clip.
+        return self._label_widths[metric] + 1.0 / scale
+
+    def on_unmount(self, window: Window) -> None:
+        self._label_font_key = None
+        super().on_unmount(window)
 
 
 class Calendar(_DateTimeWidget):
@@ -297,59 +326,23 @@ class Calendar(_DateTimeWidget):
                 hit_testable=False,
             )
         )
-        title = f"{_MONTHS[self._displayed_month.month - 1]} {self._displayed_month.year}"
-        root.add(
-            _text(
-                f"{self.key}:month-title",
-                Rect(
-                    self.bounds.x + 48.0,
-                    self.bounds.y + 9.0,
-                    max(0.0, self.bounds.width - 96.0),
-                    24.0,
-                ),
-                title,
-                15.0,
-                self._foreground,
-                self._font_family,
-            )
-        )
-        root.add(
-            _text(
-                f"{self.key}:prev",
-                Rect(self.bounds.x + 12.0, self.bounds.y + 10.0, 24.0, 22.0),
-                "‹",
-                20.0,
-                self._accent,
-                self._font_family,
-            )
-        )
-        root.add(
-            _text(
-                f"{self.key}:next",
-                Rect(self.bounds.right - 36.0, self.bounds.y + 10.0, 24.0, 22.0),
-                "›",
-                20.0,
-                self._accent,
-                self._font_family,
-            )
-        )
+        self._add_month_header(root)
         weekday_width = self.bounds.width / 7.0
         weekday_y = self.bounds.y + self._HEADER_HEIGHT
         for column in range(7):
             weekday = _WEEKDAYS[(self._first_weekday + column) % 7]
             root.add(
-                _text(
+                self._centered_label(
                     f"{self.key}:weekday:{column}",
                     Rect(
-                        self.bounds.x + column * weekday_width + 6.0,
-                        weekday_y + 4.0,
-                        max(0.0, weekday_width - 12.0),
-                        17.0,
+                        self.bounds.x + column * weekday_width,
+                        weekday_y,
+                        weekday_width,
+                        self._WEEKDAY_HEIGHT,
                     ),
                     weekday,
                     11.0,
                     self._muted,
-                    self._font_family,
                 )
             )
         for index, current in enumerate(self.visible_dates()):
@@ -382,22 +375,56 @@ class Calendar(_DateTimeWidget):
             else:
                 color = self._foreground
             root.add(
-                _text(
+                self._centered_label(
                     f"{self.key}:cell:{index}:label",
-                    Rect(
-                        cell.x + 8.0,
-                        cell.y + max(4.0, cell.height * 0.28),
-                        max(0.0, cell.width - 16.0),
-                        20.0,
-                    ),
+                    cell,
                     str(current.day),
                     13.0,
                     color,
-                    self._font_family,
                 )
             )
         self._add_theme_focus_frame(root)
         return root
+
+    def _month_button_width(self) -> float:
+        return min(48.0, self.bounds.width / 4)
+
+    def _add_month_header(self, root: SceneNode) -> None:
+        button = self._month_button_width()
+        x, y, height = self.bounds.x, self.bounds.y, self._HEADER_HEIGHT
+        previous = Rect(x, y, button, height)
+        following = Rect(self.bounds.right - button, y, button, height)
+        center = Rect(previous.right, y, self.bounds.width - 2 * button, height)
+        month = _MONTHS[self._displayed_month.month - 1]
+        year = str(self._displayed_month.year)
+        title = f"{month} {year}"
+        if self._label_width(title, 15.0) > center.width:
+            title = f"{month[:3]} {year}"
+            if self._label_width(title, 15.0) > center.width:
+                title = month[:3]
+                center = Rect(center.x, y, center.width, height / 2)
+                year_cell = Rect(center.x, center.bottom, center.width, height / 2)
+                root.add(self._centered_label(
+                    f"{self.key}:month-year", year_cell, year, 15.0, self._foreground,
+                ))
+        root.add(
+            self._centered_label(f"{self.key}:month-title", center, title, 15.0, self._foreground),
+            self._centered_label(f"{self.key}:prev", previous, "‹", 20.0, self._accent),
+            self._centered_label(f"{self.key}:next", following, "›", 20.0, self._accent),
+        )
+
+    def _centered_label(
+        self, key: str, cell: Rect, label: str, size: float, color: Color
+    ) -> SceneNode:
+        width = min(cell.width, self._label_width(label, size))
+        height = min(cell.height, size * 1.35)
+        bounds = Rect(
+            cell.x + (cell.width - width) / 2,
+            cell.y + (cell.height - height) / 2,
+            width,
+            height,
+        )
+        return _text(key, bounds, label, size, color, self._font_family)
 
     def accessibility_snapshot(
         self,
@@ -448,10 +475,11 @@ class Calendar(_DateTimeWidget):
         local_x = platform.x - self.bounds.x
         local_y = platform.y - self.bounds.y
         if local_y < self._HEADER_HEIGHT:
-            if local_x < 48.0:
+            button_width = self._month_button_width()
+            if local_x < button_width:
                 self.previous_month()
                 event.prevent_default()
-            elif local_x >= self.bounds.width - 48.0:
+            elif local_x >= self.bounds.width - button_width:
                 self.next_month()
                 event.prevent_default()
             return
@@ -562,6 +590,13 @@ class Calendar(_DateTimeWidget):
 class _SegmentPicker(_DateTimeWidget):
     """Shared retained segmented-picker interaction and rendering contract."""
 
+    _STACKED_TEXT_HEIGHT = 48.0
+    _INLINE_GAP = 6.0
+    _SHORT_CAPTIONS = {
+        "year": "YR", "month": "MO", "day": "DAY",
+        "hour": "HR", "minute": "MIN", "second": "SEC",
+    }
+
     def __init__(
         self,
         *,
@@ -600,6 +635,32 @@ class _SegmentPicker(_DateTimeWidget):
     def active_segment(self) -> str:
         return self._segments[self._active_segment]
 
+    def _captions(self, values: tuple[str, ...], cell_width: float) -> tuple[str, ...]:
+        captions = tuple(segment.upper() for segment in self._segments)
+        if self.bounds.height >= self._STACKED_TEXT_HEIGHT:
+            return captions
+        room = cell_width - 8.0 - self._INLINE_GAP
+        for labels in (captions, tuple(self._SHORT_CAPTIONS[s] for s in self._segments)):
+            if all(self._label_width(label, 9.0) + self._label_width(value, 16.0) <= room
+                   for label, value in zip(labels, values, strict=True)):
+                return labels
+        return ("",) * len(captions)
+
+    def _text_bounds(self, cell: Rect, label: str, value: str) -> tuple[Rect, Rect]:
+        if cell.height >= self._STACKED_TEXT_HEIGHT:
+            width = max(0.0, cell.width - 16.0)
+            return (Rect(cell.x + 8.0, cell.y + 7.0, width, 15.0),
+                    Rect(cell.x + 8.0, cell.y + 24.0, width, 24.0))
+        value_width = min(cell.width, self._label_width(value, 16.0))
+        label_width = self._label_width(label, 9.0) if label else 0.0
+        gap = self._INLINE_GAP if label else 0.0
+        x = cell.x + (cell.width - value_width - gap - label_width) / 2
+        center = cell.y + cell.height / 2
+        label_height = min(15.0, cell.height)
+        value_height = min(24.0, cell.height)
+        return (Rect(x + value_width + gap, center - label_height / 2, label_width, label_height),
+                Rect(x, center - value_height / 2, value_width, value_height))
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -613,9 +674,9 @@ class _SegmentPicker(_DateTimeWidget):
             hit_testable=self.enabled,
         )
         width = self.bounds.width / len(self._segments)
-        for index, (label, value) in enumerate(
-            zip(self._segments, self._value_texts(), strict=True)
-        ):
+        values = self._value_texts()
+        captions = self._captions(values, width)
+        for index, (label, value) in enumerate(zip(captions, values, strict=True)):
             cell = Rect(
                 self.bounds.x + index * width,
                 self.bounds.y,
@@ -655,31 +716,21 @@ class _SegmentPicker(_DateTimeWidget):
                         hit_testable=False,
                     )
                 )
-            root.add(
-                _text(
+            label_bounds, value_bounds = self._text_bounds(cell, label, value)
+            if label:
+                root.add(_text(
                     f"{self.key}:segment:{index}:label",
-                    Rect(
-                        cell.x + 8.0,
-                        cell.y + 7.0,
-                        max(0.0, cell.width - 16.0),
-                        15.0,
-                    ),
-                    label.upper(),
+                    label_bounds,
+                    label,
                     9.0,
                     (self._disabled if not self.enabled else self._selected_foreground
                      if index == self._active_segment else self._muted),
                     self._font_family,
-                )
-            )
+                ))
             root.add(
                 _text(
                     f"{self.key}:segment:{index}:value",
-                    Rect(
-                        cell.x + 8.0,
-                        cell.y + 24.0,
-                        max(0.0, cell.width - 16.0),
-                        24.0,
-                    ),
+                    value_bounds,
                     value,
                     16.0,
                     (self._disabled if not self.enabled else self._selected_foreground
