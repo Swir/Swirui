@@ -210,6 +210,11 @@ class Window(EventEmitter):
             self.emit("scene_changed", old_scene=old_scene, scene=scene)
         return self
 
+    def can_focus(self, component: Component | None) -> bool:
+        """Return whether a component can receive logical keyboard focus in this window."""
+
+        return component is not None and self._component_is_focus_candidate(component)
+
     def focus_component(
         self, component: Component | None, *, preserve_selection: bool = False
     ) -> None:

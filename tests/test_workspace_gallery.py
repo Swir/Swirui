@@ -39,6 +39,52 @@ def test_workspace_filters_navigates_and_switches_theme_with_persistent_state():
         runtime.unmount()
 
 
+def palette_key(window, code, *, ctrl=False):
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=code, ctrl=ctrl,
+    ))
+
+
+def test_workspace_palette_cancel_and_theme_return_to_the_selected_filter_text():
+    workspace = Workspace()
+    window = Window(width=1280, height=840)
+    runtime = mount(window, workspace)
+    try:
+        window.focus_component(workspace.search)
+        workspace.search.value = "Aurora"
+        workspace.search.select(1, 4)
+        for close_key in (0x1B, 0x4B, 0x0D):  # Escape, toggle shortcut, run theme command.
+            palette_key(window, 0x4B, ctrl=True)
+            assert window.focused_component is workspace.palette
+            palette_key(window, close_key, ctrl=close_key == 0x4B)
+            assert not workspace.command_dialog.is_open
+            assert window.focused_component is workspace.search
+            assert workspace.search.selected_text == "uro"
+        assert workspace.theme == FUTURE_LIGHT
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.TEXT_INPUT, NativeWindowHandle(1), text="X",
+        ))
+        assert workspace.search.value == "AXra"
+    finally:
+        runtime.unmount()
+
+
+def test_workspace_palette_falls_back_when_previous_focus_is_unavailable():
+    workspace = Workspace()
+    window = Window(width=1280, height=840)
+    runtime = mount(window, workspace)
+    try:
+        for previous in (None, workspace.search):
+            window.focus_component(previous)
+            workspace.open_commands()
+            workspace.tabs.select_key("files")
+            palette_key(window, 0x1B)
+            assert window.focused_component is workspace.commands
+            workspace.tabs.select_key("projects")
+    finally:
+        runtime.unmount()
+
+
 def test_workspace_command_palette_restores_focus_and_invokes_last_asset_bookmark():
     workspace = Workspace()
     window = Window(width=1280, height=840)
@@ -62,9 +108,9 @@ def test_workspace_command_palette_restores_focus_and_invokes_last_asset_bookmar
                 PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=code)
             )
         assert workspace.assets.selected_index == 1960 and workspace.tabs.selected_key == "assets"
-        assert (
-            not workspace.command_dialog.is_open and window.focused_component is workspace.commands
-        )
+        assert not workspace.command_dialog.is_open and window.focused_component is workspace.assets
+        palette_key(window, 0x28)
+        assert workspace.assets.selected_index == 1961
         workspace.open_commands()
         window._apply_platform_event(
             PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x09)
@@ -73,8 +119,6 @@ def test_workspace_command_palette_restores_focus_and_invokes_last_asset_bookmar
         window._apply_platform_event(
             PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x1B)
         )
-        assert (
-            not workspace.command_dialog.is_open and window.focused_component is workspace.commands
-        )
+        assert not workspace.command_dialog.is_open and window.focused_component is workspace.assets
     finally:
         runtime.unmount()

@@ -9,6 +9,7 @@ from swirui import (
     ButtonVariant,
     CommandItem,
     CommandPalette,
+    Component,
     DataGrid,
     DataGridColumn,
     Input,
@@ -43,6 +44,7 @@ class Workspace(Panel):
             "Commands · Ctrl+K", bounds=Rect(884, 30, 196, 40), variant=ButtonVariant.SECONDARY
         )
         self.commands.on("click", lambda _: self.open_commands())
+        self._command_return_focus: Component | None = None
         self.sidebar = Sidebar(
             [
                 NavigationItem("projects", "Projects"),
@@ -182,17 +184,29 @@ class Workspace(Panel):
 
     def on_unmount(self, window: Window) -> None:
         window.off("key_down", self.command_shortcut)
+        self._command_return_focus = None
 
     def open_commands(self) -> None:
+        if self.command_dialog.is_open:
+            return
+        window = self.mounted_window
+        self._command_return_focus = window.focused_component if window else None
         self.palette.clear_query()
         self.palette.visible = True
         self.command_dialog.show()
-        if self.mounted_window:
-            self.mounted_window.focus_component(self.palette)
+        if window:
+            window.focus_component(self.palette, preserve_selection=True)
 
     def commands_dismissed(self, event: Event) -> None:
-        if event.source is self.command_dialog and self.mounted_window:
-            self.mounted_window.focus_component(self.commands)
+        if event.source is not self.command_dialog:
+            return
+        target = self._command_return_focus
+        self._command_return_focus = None
+        window = self.mounted_window
+        if window:
+            if not window.can_focus(target):
+                target = self.commands if window.can_focus(self.commands) else None
+            window.focus_component(target)
 
     def command_shortcut(self, event: Event) -> None:
         routed = event.data.get("routed_event")
@@ -217,11 +231,15 @@ class Workspace(Panel):
         key = event.data["key"]
         if key == "theme":
             self.toggle_theme()
-        elif isinstance(key, int):
+            return
+        if isinstance(key, int):
             self.tabs.select_key("assets")
             self.assets.select_index(key, ensure_visible=True)
         else:
             self.tabs.select_key(key)
+        tab = self.tabs.selected_tab
+        if tab is not None:
+            self._command_return_focus = tab.content
 
     def sync_page(self) -> None:
         with state_transaction():
