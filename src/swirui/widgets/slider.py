@@ -90,6 +90,7 @@ class _SliderBase(Widget):
     _hovered: bool
     _focused: bool
     _dragging: bool
+    _drag_anchor: tuple[float, float] | None = None
     _focus: Color
     _step: float
     _track: Color
@@ -191,13 +192,21 @@ class _SliderBase(Widget):
         if window is not None:
             window.capture_pointer(self)
         if self._dragging:
-            self._update_drag(native.x, event, initial=True)
+            raw = self._value_from_x(native.x)
+            start = self._select_drag_thumb(raw)
+            thumb = self._thumb_bounds(start)
+            if native.y is not None and thumb.contains(Point(native.x, native.y)):
+                self._drag_anchor = (native.x, start)
+                self._update_drag(start, event)
+            else:
+                self._drag_anchor = None
+                self._update_drag(raw, event)
             self.invalidate(reason="pointer_down")
 
     def _on_pointer_move(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
         if self._dragging and self.enabled and native is not None and native.x is not None:
-            self._update_drag(native.x, event)
+            self._update_drag(self._drag_value(native.x), event)
 
     def _on_pointer_up(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_UP)
@@ -205,12 +214,26 @@ class _SliderBase(Widget):
             return
         self._dragging = False
         if self.enabled and native.x is not None:
-            self._update_drag(native.x, event)
+            self._update_drag(self._drag_value(native.x), event)
         self.invalidate(reason="pointer_up")
 
     @abstractmethod
-    def _update_drag(self, x: float, event: Event, *, initial: bool = False) -> None:
-        """Apply a horizontal pointer position during a captured drag."""
+    def _select_drag_thumb(self, value: float) -> float:
+        """Choose the handle for this gesture and return its starting value."""
+
+    @abstractmethod
+    def _update_drag(self, value: float, event: Event) -> None:
+        """Apply the raw value to the handle being dragged."""
+
+    def _drag_value(self, x: float) -> float:
+        if self._drag_anchor is None:
+            return self._value_from_x(x)
+        grab_x, start = self._drag_anchor
+        left, right, _ = self._track_geometry()
+        if x == grab_x or right <= left:
+            return start
+        delta = (x - grab_x) / (right - left) * (self._maximum - self._minimum)
+        return min(self._maximum, max(self._minimum, start + delta))
 
     def _on_capture_lost(self, _event: Event) -> None:
         if self._dragging:
@@ -426,8 +449,10 @@ class Slider(_SliderBase):
             return self._accent_hover
         return self._thumb
 
-    def _update_drag(self, x: float, event: Event, *, initial: bool = False) -> None:
-        value = self._value_from_x(x)
+    def _select_drag_thumb(self, value: float) -> float:
+        return self._value
+
+    def _update_drag(self, value: float, event: Event) -> None:
         self._set_value(value, input_event=event)
 
     def _on_key_down(self, event: Event) -> None:
@@ -477,7 +502,6 @@ class RangeSlider(_SliderBase):
         self._upper_value = upper
         self._active_thumb: ThumbName = "lower"
         self._drag_thumb: ThumbName | None = None
-        self._grab_offset_x = 0.0
         self._hovered = False
         self._dragging = False
         self._focused = False
@@ -633,25 +657,24 @@ class RangeSlider(_SliderBase):
             return self._accent_hover
         return self._thumb
 
-    def _update_drag(self, x: float, event: Event, *, initial: bool = False) -> None:
-        if initial:
-            self._drag_thumb = None
-            self._grab_offset_x = 0.0
-            if self._lower_value == self._upper_value:
-                shared = self._thumb_bounds(self._lower_value)
-                if shared.x <= x <= shared.right:
-                    self._grab_offset_x = x - (shared.x + shared.width / 2)
+    def _select_drag_thumb(self, value: float) -> float:
+        if self._lower_value == self._upper_value:
+            self._drag_thumb = None  # Drag direction determines which end can move.
+            return self._lower_value
+        self._drag_thumb = self._nearest_thumb(value)
+        return self._lower_value if self._drag_thumb == "lower" else self._upper_value
 
-        raw = self._value_from_x(x - self._grab_offset_x)
-        value = self._snap(raw)
+    def _update_drag(self, value: float, event: Event) -> None:
+        snapped = self._snap(value)
         if self._drag_thumb is None:
             if self._lower_value != self._upper_value:
-                self._drag_thumb = self._nearest_thumb(raw)
-            elif value == self._lower_value:
+                # The application can expand the interval during a captured gesture.
+                self._drag_thumb = self._nearest_thumb(value)
+            elif snapped == self._lower_value:
                 return
             else:
-                self._drag_thumb = "lower" if value < self._lower_value else "upper"
-        self._apply_thumb_value(self._drag_thumb, value, event)
+                self._drag_thumb = "lower" if snapped < self._lower_value else "upper"
+        self._apply_thumb_value(self._drag_thumb, snapped, event)
 
     def _on_key_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)

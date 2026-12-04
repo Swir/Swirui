@@ -153,6 +153,36 @@ def test_range_slider_selects_nearest_thumb_and_preserves_order() -> None:
     assert semantics.focused is True
 
 
+@pytest.mark.parametrize("thumb", ["single", "lower", "upper"])
+@pytest.mark.parametrize("offset", [-8, 8])
+def test_grabbing_a_thumb_keeps_its_offset_until_release(thumb, offset):
+    bounds = Rect(20, 20, 218, 40)  # The track runs from 29 to 229, two pixels per step.
+    slider = (Slider(bounds=bounds, value=42) if thumb == "single" else
+              RangeSlider(bounds=bounds, lower_value=25, upper_value=75))
+    attribute = "value" if thumb == "single" else thumb + "_value"
+    initial = getattr(slider, attribute)
+    grab = 29 + 2 * initial + offset
+    window = Window(width=300, height=120)
+    mount(window, slider)
+    changes = []
+    slider.on("changed", lambda event: changes.append(getattr(slider, attribute)))
+
+    _pointer(window, PlatformEventKind.POINTER_DOWN, x=grab, y=40)
+    assert getattr(slider, attribute) == initial and not changes
+    if thumb != "single":
+        assert slider.active_thumb == thumb
+    _pointer(window, PlatformEventKind.POINTER_MOVE, x=grab + 12, y=40)
+    _pointer(window, PlatformEventKind.POINTER_UP, x=grab + 18, y=80)
+    assert changes == [initial + 6, initial + 9]
+    assert window.pointer_capture_component is None
+
+    # A new press above the handle is a track click, even within its horizontal span.
+    track_x = 29 + 2 * (initial + 9) + offset
+    _pointer(window, PlatformEventKind.POINTER_DOWN, x=track_x, y=23)
+    _pointer(window, PlatformEventKind.POINTER_UP, x=track_x, y=23)
+    assert changes == [initial + 6, initial + 9, initial + 9 + offset / 2]
+
+
 @pytest.mark.parametrize("direction", [-1, 1])
 def test_drag_reopens_coincident_handles_without_jumping_or_switching_ends(direction):
     window = Window(width=360, height=120)

@@ -476,8 +476,10 @@ inputs and material cards in logical pixels. Drag from 0 for square corners
 to 24 for a rounded finish. Keep the mouse button down and move above or
 below the track. Moving horizontally still adjusts the corners. On Windows
 you can drag beyond the window edge and release there. Your app's `Slider`
-and `RangeSlider` use the same gesture. A range drag keeps the handle you
-started with, even when you move across the other handle.
+and `RangeSlider` use the same gesture. Grab either edge of a handle and its
+value stays put until you move it. Click the track beside the handle to
+jump directly to a value. A range drag keeps the handle you started with,
+even when you move across the other handle.
 
 With keyboard focus on the slider, the arrow keys
 change the value by one. Home and End jump to the two extremes.
