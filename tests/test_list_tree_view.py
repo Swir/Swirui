@@ -266,15 +266,16 @@ def test_resizing_list_rows_preserves_the_viewport_and_selection() -> None:
         assert view.visible_item_range == visible
 
 
+class _CountedKey:
+    probes = 0
+
+    def __hash__(self) -> int:
+        self.probes += 1
+        return object.__hash__(self)
+
+
 def test_single_selection_events_do_not_probe_unrelated_row_keys() -> None:
-    class UnrelatedKey:
-        probes = 0
-
-        def __hash__(self) -> int:
-            self.probes += 1
-            return object.__hash__(self)
-
-    key = UnrelatedKey()
+    key = _CountedKey()
     rows = (ListItem(key, "Other"), ListItem("a", "A"), ListItem("b", "B"))
     view = ListView(rows, bounds=Rect(0, 0, 320, 120), selection_mode="multiple")
     view.select_indices((2, 1))
@@ -288,6 +289,32 @@ def test_single_selection_events_do_not_probe_unrelated_row_keys() -> None:
     view.clear_selection()
     assert events == [((0,), (rows[2],)), ((), ())]
     assert key.probes == 0
+
+
+def test_sparse_toggle_preserves_row_order_and_nearest_primary_without_scanning_other_keys():
+    unrelated = _CountedKey()
+    rows = tuple(ListItem(key, str(i)) for i, key in enumerate(("z", unrelated, "m", "q", "a")))
+    view = ListView(rows, bounds=Rect(0, 0, 280, 80), selection_mode="multiple")
+    events = []
+    view.on("selection_changed", lambda event: events.append(event.data))
+    unrelated.probes = 0
+    view.select_indices((4, 0))
+    view.select_index(2, toggle=True)
+    view.select_index(2, toggle=True)
+    assert [e["indices"] for e in events] == [(0, 4), (0, 2, 4), (0, 4)]
+    assert events[1]["items"] == (rows[0], rows[2], rows[4])
+    assert view.selected_index == 0  # Equidistant survivors prefer the lower row.
+    assert view.selected_items == (rows[0], rows[4])
+    assert unrelated.probes == 0
+
+    view.set_items(tuple(reversed(rows)))
+    assert view.selected_index == 4 and view.selected_items == (rows[4], rows[0])
+    assert len(events) == 3
+    unrelated.probes = 0
+    view.select_index(4, toggle=True)
+    view.select_index(0, toggle=True)
+    assert [e["indices"] for e in events[-2:]] == [(0,), ()]
+    assert unrelated.probes == 0
 
 
 def test_list_view_rejects_duplicate_keys_and_skips_disabled_rows() -> None:

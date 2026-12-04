@@ -129,7 +129,7 @@ class ListView(Widget):
         self._selected_background = selected_background or _DEFAULT_SELECTED_BACKGROUND
         self._foreground = foreground or _DEFAULT_FOREGROUND
         self._secondary_foreground = secondary_foreground or _DEFAULT_SECONDARY
-        self._selected_keys: set[Hashable] = set()
+        self._selected_indices: set[int] = set()
         self._selected_index: int | None = None
         self._selection_anchor: int | None = None
         self._typeahead_prefix = ""
@@ -192,13 +192,9 @@ class ListView(Widget):
 
     @property
     def selected_indices(self) -> tuple[int, ...]:
-        if not self._selected_keys:
-            return ()
-        if len(self._selected_keys) == 1 and self._selected_index is not None:
+        if len(self._selected_indices) == 1 and self._selected_index is not None:
             return (self._selected_index,)
-        return tuple(
-            index for index, item in enumerate(self._items) if item.key in self._selected_keys
-        )
+        return tuple(sorted(self._selected_indices))
 
     @property
     def selected_items(self) -> tuple[ListItem, ...]:
@@ -236,16 +232,17 @@ class ListView(Widget):
             return self
         self._typeahead_prefix = ""
         enabled = {item.key: index for index, item in enumerate(normalized) if not item.disabled}
-        previous_count = len(self._selected_keys)
+        previous_count = len(self._selected_indices)
+        selected_keys = (self._items[index].key for index in self._selected_indices)
+        self._selected_indices = {enabled[key] for key in selected_keys if key in enabled}
         if self._selected_index is not None:
             self._selected_index = enabled.get(self._items[self._selected_index].key)
         if self._selection_anchor is not None:
             self._selection_anchor = enabled.get(self._items[self._selection_anchor].key)
         self._items = normalized
-        self._selected_keys.intersection_update(enabled)
-        selection_lost = len(self._selected_keys) < previous_count
-        if self._selected_index is None and self._selected_keys:
-            self._selected_index = min(enabled[key] for key in self._selected_keys)
+        selection_lost = len(self._selected_indices) < previous_count
+        if self._selected_index is None and self._selected_indices:
+            self._selected_index = min(self._selected_indices)
         if self._selection_anchor is None:
             self._selection_anchor = self._selected_index
         self._scroll_offset = min(self._scroll_offset, self._max_scroll_offset())
@@ -271,7 +268,7 @@ class ListView(Widget):
             toggle = False
 
         if normalized is None:
-            selected_keys: set[Hashable] = set()
+            selected_indices: set[int] = set()
             primary = None
             anchor = None
         elif self._items[normalized].disabled:
@@ -281,31 +278,31 @@ class ListView(Widget):
             if anchor is None:
                 anchor = self._selected_index if self._selected_index is not None else normalized
             start, stop = sorted((anchor, normalized))
-            selected_keys = {
-                self._items[item_index].key
+            selected_indices = {
+                item_index
                 for item_index in range(start, stop + 1)
                 if not self._items[item_index].disabled
             }
-            primary = (
-                normalized if self._items[normalized].key in selected_keys else self._selected_index
-            )
+            primary = normalized
         elif toggle:
-            selected_keys = set(self._selected_keys)
-            item_key = self._items[normalized].key
-            if item_key in selected_keys:
-                selected_keys.remove(item_key)
-                primary = self._nearest_selected_index(normalized, selected_keys)
+            selected_indices = self._selected_indices.copy()
+            if normalized in selected_indices:
+                selected_indices.remove(normalized)
+                primary = min(
+                    selected_indices, key=lambda index: (abs(index - normalized), index),
+                    default=None,
+                )
             else:
-                selected_keys.add(item_key)
+                selected_indices.add(normalized)
                 primary = normalized
             anchor = normalized
         else:
-            selected_keys = {self._items[normalized].key}
+            selected_indices = {normalized}
             primary = normalized
             anchor = normalized
 
         return self._apply_selection(
-            selected_keys,
+            selected_indices,
             primary_index=primary,
             anchor_index=anchor,
             ensure_visible=ensure_visible,
@@ -332,7 +329,7 @@ class ListView(Widget):
         if primary not in enabled:
             raise ValueError("primary_index must reference an enabled selected item.")
         return self._apply_selection(
-            {self._items[index].key for index in enabled},
+            set(enabled),
             primary_index=primary,
             anchor_index=primary,
             ensure_visible=ensure_visible,
@@ -341,12 +338,12 @@ class ListView(Widget):
     def select_all(self) -> ListView:
         if self._selection_mode != "multiple":
             raise ValueError("ListView select_all requires selection_mode='multiple'.")
-        enabled = {item.key for item in self._items if not item.disabled}
+        enabled = {index for index, item in enumerate(self._items) if not item.disabled}
         if not enabled:
             return self.clear_selection()
         primary = self._selected_index
-        if primary is None or self._items[primary].key not in enabled:
-            primary = next(index for index, item in enumerate(self._items) if item.key in enabled)
+        if primary not in enabled:
+            primary = min(enabled)
         return self._apply_selection(
             enabled,
             primary_index=primary,
@@ -397,7 +394,7 @@ class ListView(Widget):
             item = self._items[index]
             y = self.bounds.y + (index * self._item_height) - offset
             row_bounds = Rect(self.bounds.x, y, self.bounds.width, self._item_height)
-            selected = item.key in self._selected_keys
+            selected = index in self._selected_indices
             fill = (
                 self._selected_background
                 if selected
@@ -453,7 +450,6 @@ class ListView(Widget):
         *,
         focused: Component | None = None,
     ) -> AccessibilityNode:
-        selected = self._selected_keys
         children = tuple(
             AccessibilityNode(
                 key=f"{self.key}:a11y:item:{index}",
@@ -463,7 +459,7 @@ class ListView(Widget):
                 enabled=self.enabled and not self._items[index].disabled,
                 focusable=False,
                 focused=False,
-                selected=self._items[index].key in selected,
+                selected=index in self._selected_indices,
                 active=bool(focused is self and index == self._selected_index),
                 row_index=index,
             )
@@ -626,21 +622,21 @@ class ListView(Widget):
 
     def _apply_selection(
         self,
-        selected_keys: set[Hashable],
+        selected_indices: set[int],
         *,
         primary_index: int | None,
         anchor_index: int | None,
         ensure_visible: bool,
     ) -> ListView:
-        old_keys = self._selected_keys
+        old_indices = self._selected_indices
         old_primary = self._selected_index
         self._typeahead_prefix = ""
         if primary_index is not None:
             primary_index = self._normalize_required_index(primary_index)
-            if self._items[primary_index].key not in selected_keys:
+            if primary_index not in selected_indices:
                 raise ValueError("ListView primary selection must be selected.")
-        changed = selected_keys != old_keys or primary_index != old_primary
-        self._selected_keys = set(selected_keys)
+        changed = selected_indices != old_indices or primary_index != old_primary
+        self._selected_indices = selected_indices
         self._selected_index = primary_index
         self._selection_anchor = anchor_index
         if primary_index is not None and ensure_visible:
@@ -653,12 +649,13 @@ class ListView(Widget):
         return self
 
     def _emit_selection_changed(self) -> None:
+        indices = self.selected_indices
         self.emit(
             "selection_changed",
             index=self.selected_index,
             item=self.selected_item,
-            indices=self.selected_indices,
-            items=self.selected_items,
+            indices=indices,
+            items=tuple(self._items[index] for index in indices),
         )
 
     def _set_scroll_offset(self, value: float) -> ListView:
@@ -744,16 +741,6 @@ class ListView(Widget):
         _ = platform_event
         return False
 
-    def _nearest_selected_index(
-        self,
-        origin: int,
-        selected_keys: set[Hashable],
-    ) -> int | None:
-        candidates = [index for index, item in enumerate(self._items) if item.key in selected_keys]
-        if not candidates:
-            return None
-        return min(candidates, key=lambda index: (abs(index - origin), index))
-
     def _normalize_optional_index(self, index: int | None) -> int | None:
         if index is None:
             return None
@@ -766,7 +753,7 @@ class ListView(Widget):
         return normalized
 
     def _sync_accessibility_value(self) -> None:
-        count = len(self._selected_keys)
+        count = len(self._selected_indices)
         noun = "item" if count == 1 else "items"
         self.accessible_value_text = f"{count} {noun} selected of {len(self._items)}"
 
