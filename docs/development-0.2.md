@@ -558,6 +558,24 @@ In your own window, the hovered control receives `pointer_leave`. Use
 client area. The exit event carries no coordinates. A control with pointer
 capture continues receiving drag events through button release.
 
+If a layout change moves the hovered control away from the pointer or
+another control covers it, the original control receives `pointer_leave`
+even when the mouse stays still. Its keyboard focus is preserved.
+
+In `examples/interaction_animation_demo.py`, hold the left mouse button
+to see the pressed opacity. A right or middle click keeps the hover
+appearance. If the left button is held, its pressed appearance lasts
+until the left button is released or the pointer leaves the control.
+To try the same effect from the keyboard, move the pointer away from
+the button, press Tab to focus it, then hold Space or Enter. The button
+uses its configured `pressed_opacity` while held. Releasing the key
+activates the button once and restores its focused appearance.
+To cancel that press, hold Ctrl, Alt or Meta while releasing the same
+activation key. Focus stays on the control, ready for the next action.
+While Space or Enter is held, you can move the mouse off the control
+or click it with the left button. Releasing the key performs the
+action once while the control has focus.
+
 ### Show more than one line in a tooltip
 
 Give the tooltip a box tall enough for your hint. Insert a line break before

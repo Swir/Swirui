@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from swirui.animation import AnimationController, Tween, ease_in_out_cubic
 from swirui.core import AccessibilityRole, Event, state_transaction
-from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+from swirui.platforms import PlatformEventKind
 from swirui.rendering.geometry import (
     Color,
     CornerRadius,
@@ -22,14 +22,12 @@ from swirui.rendering.geometry import (
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, Theme
 
-from .base import Widget
 from .measurement import measure_line_width, measure_text_block
+from .pressable import _PressableWidget
 
 if TYPE_CHECKING:
     from swirui.window import Window
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
 # Backends report arrows as Win32 virtual keys, X11 keysyms or Cocoa hardware codes.
 _WINDOWS_RADIO_STEPS = {0x25: -1, 0x26: -1, 0x27: 1, 0x28: 1}
 _RADIO_STEPS = {
@@ -49,7 +47,7 @@ _FOREGROUND_DISABLED = Color.from_hex("#758792")
 _MARK = Color.from_hex("#F4FAFF")
 
 
-class _ToggleControl(Widget):
+class _ToggleControl(_PressableWidget):
     """Shared retained interaction and checked-state model."""
 
     indicator_width = 22.0
@@ -386,89 +384,23 @@ class _ToggleControl(Widget):
             input_event=input_event,
         )
 
-    def _set_interaction(
-        self,
-        *,
-        hovered: bool | None = None,
-        pressed: bool | None = None,
-        focused: bool | None = None,
-        reason: str,
-    ) -> None:
-        old = (self._hovered, self._pressed, self._focused)
-        if hovered is not None:
-            self._hovered = hovered
-        if pressed is not None:
-            self._pressed = pressed
-        if focused is not None:
-            self._focused = focused
-        if old != (self._hovered, self._pressed, self._focused):
-            self.invalidate(reason=reason)
-
     def _on_pointer_enter(self, _event: Event) -> None:
         if self.enabled:
-            self._set_interaction(hovered=True, reason="pointer_enter")
-
-    def _on_pointer_leave(self, _event: Event) -> None:
-        self._set_interaction(hovered=False, pressed=False, reason="pointer_leave")
-
-    def _on_pointer_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if self.enabled and native is not None and native.button is PointerButton.LEFT:
-            self._set_interaction(pressed=True, reason="pointer_down")
+            self._set_interaction_state(hovered=True, reason="pointer_enter")
 
     def _on_pointer_up(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_UP)
-        if native is None or native.button is not PointerButton.LEFT:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction(pressed=False, reason="pointer_up")
-        if activate:
+        if self._finish_pointer_press(event):
             self._activate(input_event=event)
 
-    def _on_key_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self._activation_key(native) or not self.enabled:
-            return
-        self._set_interaction(pressed=True, reason="key_down")
-        event.prevent_default()
-
     def _on_key_up(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if not self._activation_key(native):
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction(pressed=False, reason="key_up")
-        event.prevent_default()
-        if activate:
+        if self._finish_key_press(event):
             self._activate(input_event=event)
 
     def _on_focus_gained(self, _event: Event) -> None:
-        self._set_interaction(focused=True, reason="focus_gained")
+        self._set_interaction_state(focused=True, reason="focus_gained")
 
     def _on_focus_lost(self, _event: Event) -> None:
-        self._set_interaction(focused=False, pressed=False, reason="focus_lost")
-
-    def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
-            self._hovered = False
-            self._pressed = False
-
-    @staticmethod
-    def _activation_key(event: PlatformEvent | None) -> bool:
-        return bool(
-            event is not None
-            and event.key_code in (_VK_RETURN, _VK_SPACE)
-            and not event.ctrl
-            and not event.alt
-            and not event.meta
-        )
-
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        native = event.data.get("event")
-        if isinstance(native, PlatformEvent) and native.kind is kind:
-            return native
-        return None
+        self._set_interaction_state(focused=False, pressed=False, reason="focus_lost")
 
 
 @lru_cache(maxsize=32)

@@ -1,0 +1,95 @@
+"""Shared pressed-state bookkeeping for keyboard-activatable controls."""
+
+from __future__ import annotations
+
+from swirui.core import Event
+from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+
+from .base import Widget
+
+_ACTIVATION_KEYS = (0x0D, 0x20)  # Enter, Space
+
+
+class _PressableWidget(Widget):
+    _hovered: bool
+    _focused: bool
+    _pressed: bool
+    # Distinguish a matching key release from another key or a mouse gesture.
+    _pressed_key: int | None = None
+
+    def _on_invalidated(self, event: Event) -> None:
+        if event.data.get("reason") == "enabled" and not self.enabled:
+            self._hovered = False
+            self._pressed = False
+            self._pressed_key = None
+
+    def _set_interaction_state(
+        self,
+        *,
+        hovered: bool | None = None,
+        pressed: bool | None = None,
+        focused: bool | None = None,
+        key: int | None = None,
+        reason: str,
+    ) -> None:
+        previous = (self._hovered, self._pressed, self._focused)
+        if hovered is not None:
+            self._hovered = hovered
+        if pressed is not None:
+            self._pressed = pressed
+            self._pressed_key = key if pressed else None
+        if focused is not None:
+            self._focused = focused
+        if previous != (self._hovered, self._pressed, self._focused):
+            self.invalidate(reason=reason)
+
+    @staticmethod
+    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
+        native = event.data.get("event")
+        return native if isinstance(native, PlatformEvent) and native.kind is kind else None
+
+    def _on_pointer_leave(self, _event: Event) -> None:
+        # Leaving cancels a mouse gesture. A held key still belongs to the focused control.
+        self._set_interaction_state(
+            hovered=False,
+            pressed=False if self._pressed_key is None else None,
+            reason="pointer_leave",
+        )
+
+    def _on_pointer_down(self, event: Event) -> None:
+        native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
+        if (native is not None and native.button is PointerButton.LEFT
+                and self.enabled and not self._pressed):
+            self._set_interaction_state(pressed=True, reason="pointer_down")
+
+    def _finish_pointer_press(self, event: Event) -> bool:
+        native = self._platform_event(event, PlatformEventKind.POINTER_UP)
+        if (native is None or native.button is not PointerButton.LEFT
+                or self._pressed_key is not None or not self._pressed):
+            return False
+        activate = self.enabled
+        self._set_interaction_state(pressed=False, reason="pointer_up")
+        return activate
+
+    def _on_key_down(self, event: Event) -> None:
+        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
+        if native is None or native.key_code not in _ACTIVATION_KEYS or not self.enabled:
+            return
+        if native.ctrl or native.alt or native.meta:
+            return
+        if not self._pressed:
+            self._set_interaction_state(pressed=True, key=native.key_code, reason="key_down")
+        event.prevent_default()
+
+    def _finish_key_press(self, event: Event) -> bool:
+        native = self._platform_event(event, PlatformEventKind.KEY_UP)
+        if native is None or native.key_code not in _ACTIVATION_KEYS:
+            return False
+        modified = native.ctrl or native.alt or native.meta
+        if not modified:
+            event.prevent_default()
+        if not self._pressed or self._pressed_key != native.key_code:
+            return False
+        activate = self.enabled and not modified
+        self._set_interaction_state(pressed=False, reason="key_up")
+        return activate
