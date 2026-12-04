@@ -196,6 +196,43 @@ def test_modified_release_cancels_only_its_own_keyboard_press(control_type, modi
     assert len(activations) == 2
 
 
+@pytest.mark.parametrize("control_type", [Button, Switch, Expander])
+@pytest.mark.parametrize("gesture", ["leave", "click"])
+def test_pointer_gesture_during_keyboard_press(control_type, gesture):
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window())
+    control = control_type("Preview", bounds=Rect(10, 10, 160, 40))
+    mount(window, control)
+    clock = AnimationController(app, window)
+    animator = InteractionAnimator(clock, control)
+    activations = []
+    control.on("changed" if isinstance(control, Switch) else "click", activations.append)
+    handle = NativeWindowHandle(1)
+    window.focus_component(control)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=30, y=20))
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x20))
+    clock.tick(animator.spec.duration / 2)
+    if gesture == "leave":
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=2, y=2)
+        )
+        assert not control.hovered
+    else:
+        for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+            window._apply_platform_event(
+                PlatformEvent(kind, handle, x=30, y=20, button=PointerButton.LEFT)
+            )
+    assert control.pressed and animator.phase is InteractionPhase.PRESSED and not activations
+    clock.tick(animator.spec.duration / 2)
+    assert control.opacity == pytest.approx(animator.spec.pressed_opacity)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_UP, handle, key_code=0x20))
+    assert len(activations) == 1 and not control.pressed
+    assert activations[0].data["input_event"].type == "key_up"
+    expected = InteractionPhase.FOCUSED if gesture == "leave" else InteractionPhase.HOVERED
+    assert animator.phase is expected
+    assert window.focused_component is control
+
+
 def test_interaction_animator_retargets_from_current_presented_sample() -> None:
     controller, button, animator = _runtime()
 

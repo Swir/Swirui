@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from swirui.core import Event
-from swirui.platforms import PlatformEvent, PlatformEventKind
+from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 
 from .base import Widget
 
@@ -47,6 +47,29 @@ class _PressableWidget(Widget):
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
         native = event.data.get("event")
         return native if isinstance(native, PlatformEvent) and native.kind is kind else None
+
+    def _on_pointer_leave(self, _event: Event) -> None:
+        # Leaving cancels a mouse gesture. A held key still belongs to the focused control.
+        self._set_interaction_state(
+            hovered=False,
+            pressed=False if self._pressed_key is None else None,
+            reason="pointer_leave",
+        )
+
+    def _on_pointer_down(self, event: Event) -> None:
+        native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
+        if (native is not None and native.button is PointerButton.LEFT
+                and self.enabled and not self._pressed):
+            self._set_interaction_state(pressed=True, reason="pointer_down")
+
+    def _finish_pointer_press(self, event: Event) -> bool:
+        native = self._platform_event(event, PlatformEventKind.POINTER_UP)
+        if (native is None or native.button is not PointerButton.LEFT
+                or self._pressed_key is not None or not self._pressed):
+            return False
+        activate = self.enabled
+        self._set_interaction_state(pressed=False, reason="pointer_up")
+        return activate
 
     def _on_key_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)

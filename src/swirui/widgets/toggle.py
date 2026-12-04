@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from swirui.animation import AnimationController, Tween, ease_in_out_cubic
 from swirui.core import AccessibilityRole, Event, state_transaction
-from swirui.platforms import PlatformEventKind, PointerButton
+from swirui.platforms import PlatformEventKind
 from swirui.rendering.geometry import (
     Color,
     CornerRadius,
@@ -388,21 +388,8 @@ class _ToggleControl(_PressableWidget):
         if self.enabled:
             self._set_interaction_state(hovered=True, reason="pointer_enter")
 
-    def _on_pointer_leave(self, _event: Event) -> None:
-        self._set_interaction_state(hovered=False, pressed=False, reason="pointer_leave")
-
-    def _on_pointer_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if self.enabled and native is not None and native.button is PointerButton.LEFT:
-            self._set_interaction_state(pressed=True, reason="pointer_down")
-
     def _on_pointer_up(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_UP)
-        if native is None or native.button is not PointerButton.LEFT:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="pointer_up")
-        if activate:
+        if self._finish_pointer_press(event):
             self._activate(input_event=event)
 
     def _on_key_up(self, event: Event) -> None:

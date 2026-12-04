@@ -133,7 +133,7 @@ class InteractionAnimator:
 
     def _on_pointer_leave(self, _event: Event) -> None:
         self._hovered = False
-        self._pressed = False
+        self._pressed = self._control_pressed(False)
         self._transition()
 
     def _on_pointer_button(self, event: Event) -> None:
@@ -143,6 +143,8 @@ class InteractionAnimator:
         pressed = event.type == "pointer_down"
         if pressed and not self.widget.enabled:
             return
+        if isinstance(pointer, PlatformEvent) and pointer.button is PointerButton.LEFT:
+            pressed = self._control_pressed(pressed)
         self._pressed = pressed
         self._transition()
 
@@ -165,18 +167,26 @@ class InteractionAnimator:
             self._transition()
         elif reason in ("key_down", "key_up") and event.data.get("component") is self.widget:
             # Let the control decide which keys activate it.
-            pressed = getattr(self.widget, "pressed", None)
-            if isinstance(pressed, bool) and pressed != self._pressed:
+            pressed = self._control_pressed(self._pressed)
+            if pressed != self._pressed:
                 self._pressed = pressed
                 self._transition()
+
+    def _control_pressed(self, fallback: bool) -> bool:
+        pressed = getattr(self.widget, "pressed", None)
+        return pressed if isinstance(pressed, bool) else fallback
 
     def _transition(self) -> None:
         if self._disposed:
             return
         phase = self._desired_phase()
         target = self._target_opacity(phase)
-        if phase is self._phase and math.isclose(self.widget.opacity, target, abs_tol=1e-12):
-            return
+        if phase is self._phase:
+            if self._animation is not None and self.active:
+                if self._animation.to_value == target:
+                    return
+            elif math.isclose(self.widget.opacity, target, abs_tol=1e-12):
+                return
 
         previous_phase = self._phase
         self._phase = phase

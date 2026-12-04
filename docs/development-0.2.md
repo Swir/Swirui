@@ -572,6 +572,9 @@ uses its configured `pressed_opacity` while held. Releasing the key
 activates the button once and restores its focused appearance.
 To cancel that press, hold Ctrl, Alt or Meta while releasing the same
 activation key. Focus stays on the control, ready for the next action.
+While Space or Enter is held, you can move the mouse off the control
+or click it with the left button. Releasing the key performs the
+action once while the control has focus.
 
 ### Show more than one line in a tooltip
 

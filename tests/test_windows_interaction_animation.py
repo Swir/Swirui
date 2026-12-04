@@ -98,7 +98,8 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         x = max(1, round(180.0 * window.scale))
         y = max(1, round(110.0 * window.scale))
 
-        expose_test_window(user32, window, ((x, y), (x, -8)))
+        moved_button_y = round(174 * window.scale)
+        expose_test_window(user32, window, ((x, y), (x, -8), (x, moved_button_y)))
         _drain_native_events(app)
         assert window.scene is not None
         logical_x = window.physical_to_logical(float(x))
@@ -187,8 +188,12 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         # The button still owns keyboard focus after moving away from the pointer.
         clicks = []
         button.on("click", clicks.append)
+        place_cursor_in_client(user32, hwnd, x, moved_button_y)
+        _pump_until(app, lambda: button.hovered)
         user32.SendMessageW(hwnd, 0x0100, 0x20, 1)  # WM_KEYDOWN, Space
         app.process_events()
+        place_cursor_in_client(user32, hwnd, x, y)
+        _pump_until(app, lambda: not button.hovered)
         controller.tick(1.0)
         assert button.pressed and button.opacity == pytest.approx(animator.spec.pressed_opacity)
         assert not clicks
