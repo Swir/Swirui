@@ -152,6 +152,50 @@ def test_keyboard_press_on_a_switch_in_an_expander_animates_only_the_switch() ->
     assert toggle.checked and header.expanded and switch_animation.phase is InteractionPhase.FOCUSED
 
 
+@pytest.mark.parametrize("control_type", [Button, Switch, Expander])
+@pytest.mark.parametrize("modifier", ["ctrl", "alt", "meta"])
+def test_modified_release_cancels_only_its_own_keyboard_press(control_type, modifier):
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window())
+    control = control_type("Preview", bounds=Rect(0, 0, 160, 40))
+    mount(window, control)
+    animator = InteractionAnimator(AnimationController(app, window), control)
+    window.focus_component(control)
+    activations = []
+    control.on("changed" if isinstance(control, Switch) else "click", activations.append)
+    releases = []
+    control.on("key_up", releases.append)
+    handle = NativeWindowHandle(1)
+
+    def key(kind, code, modified=False):
+        window._apply_platform_event(
+            PlatformEvent(kind, handle, key_code=code, **{modifier: modified})
+        )
+
+    key(PlatformEventKind.KEY_DOWN, 0x20)
+    key(PlatformEventKind.KEY_UP, 0x0D)
+    key(PlatformEventKind.KEY_UP, 0x0D, modified=True)
+    assert control.pressed
+    key(PlatformEventKind.KEY_UP, 0x20, modified=True)
+    assert not control.pressed and animator.phase is InteractionPhase.FOCUSED
+    assert not releases[-1].default_prevented
+    assert window.focused_component is control and not activations
+    key(PlatformEventKind.KEY_DOWN, 0x0D)
+    key(PlatformEventKind.KEY_UP, 0x0D)
+    assert len(activations) == 1
+
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, handle, x=20, y=20, button=PointerButton.LEFT
+    ))
+    key(PlatformEventKind.KEY_DOWN, 0x20, modified=True)
+    key(PlatformEventKind.KEY_UP, 0x20, modified=True)
+    assert control.pressed and animator.phase is InteractionPhase.PRESSED
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_UP, handle, x=20, y=20, button=PointerButton.LEFT
+    ))
+    assert len(activations) == 2
+
+
 def test_interaction_animator_retargets_from_current_presented_sample() -> None:
     controller, button, animator = _runtime()
 

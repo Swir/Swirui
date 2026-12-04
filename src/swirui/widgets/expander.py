@@ -6,15 +6,13 @@ import math
 from collections.abc import Callable
 
 from swirui.core import AccessibilityRole, Component, Event
-from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+from swirui.platforms import PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
-from .base import Widget
+from .pressable import _PressableWidget
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
 _VK_LEFT = 0x25
 _VK_UP = 0x26
 _VK_RIGHT = 0x27
@@ -29,7 +27,7 @@ _DEFAULT_FOREGROUND = Color.from_hex("#ECF9FF")
 _DEFAULT_ACCENT = Color.from_hex("#23C9FF")
 
 
-class Expander(Widget):
+class Expander(_PressableWidget):
     """Focusable disclosure header that owns one optional content component.
 
     ``bounds`` describes the retained header geometry. The content component keeps
@@ -328,27 +326,6 @@ class Expander(Widget):
             return self._focused_background
         return self._background
 
-    def _set_interaction_state(
-        self,
-        *,
-        hovered: bool | None = None,
-        pressed: bool | None = None,
-        focused: bool | None = None,
-        reason: str,
-    ) -> None:
-        changed = False
-        if hovered is not None and hovered != self._hovered:
-            self._hovered = hovered
-            changed = True
-        if pressed is not None and pressed != self._pressed:
-            self._pressed = pressed
-            changed = True
-        if focused is not None and focused != self._focused:
-            self._focused = focused
-            changed = True
-        if changed:
-            self.invalidate(reason=reason)
-
     def _on_pointer_enter(self, _event: Event) -> None:
         if self.enabled:
             self._set_interaction_state(hovered=True, reason="pointer_enter")
@@ -384,29 +361,17 @@ class Expander(Widget):
             return
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
-        if platform_event.key_code in (_VK_RETURN, _VK_SPACE):
-            self._set_interaction_state(pressed=True, reason="key_down")
-            event.prevent_default()
-            return
         if platform_event.key_code in (_VK_RIGHT, _VK_DOWN):
             self.expand()
             event.prevent_default()
         elif platform_event.key_code in (_VK_LEFT, _VK_UP):
             self.collapse()
             event.prevent_default()
+        else:
+            super()._on_key_down(event)
 
     def _on_key_up(self, event: Event) -> None:
-        if event.source is not self:
-            return
-        platform_event = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if platform_event is None or platform_event.key_code not in (_VK_RETURN, _VK_SPACE):
-            return
-        if platform_event.ctrl or platform_event.alt or platform_event.meta:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="key_up")
-        event.prevent_default()
-        if activate:
+        if event.source is self and self._finish_key_press(event):
             self.toggle()
             self.emit("click", input_event=event)
 
@@ -416,20 +381,8 @@ class Expander(Widget):
     def _on_focus_lost(self, _event: Event) -> None:
         self._set_interaction_state(focused=False, pressed=False, reason="focus_lost")
 
-    def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
-            self._hovered = False
-            self._pressed = False
-
     def _state_text(self) -> str:
         return "Expanded" if self._expanded else "Collapsed"
-
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        platform_event = event.data.get("event")
-        if isinstance(platform_event, PlatformEvent) and platform_event.kind is kind:
-            return platform_event
-        return None
 
     @staticmethod
     def _validate_positive(value: float, name: str) -> float:

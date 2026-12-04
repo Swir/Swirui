@@ -570,6 +570,8 @@ To try the same effect from the keyboard, move the pointer away from
 the button, press Tab to focus it, then hold Space or Enter. The button
 uses its configured `pressed_opacity` while held. Releasing the key
 activates the button once and restores its focused appearance.
+To cancel that press, hold Ctrl, Alt or Meta while releasing the same
+activation key. Focus stays on the control, ready for the next action.
 
 ### Show more than one line in a tooltip
 
