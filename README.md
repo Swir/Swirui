@@ -475,6 +475,7 @@ ThemePackage("My appearance", {"main": my_theme}, "main").save("my-theme.json")
 Try `python examples/custom_theme_gallery.py` or load
 [Ocean Studio](https://github.com/Swir/Swirui/blob/v0.2.0b7/examples/themes/ocean-studio.swirui-theme.json).
 The development gallery fits a 400 × 560 window and keeps your edits as you resize.
+Tab to the material picker and use the arrow keys to compare Glass, Acrylic and Solid.
 [See the compact Ocean Studio preview](docs/custom-material-themes.md#sharing-and-compatibility).
 The [custom-material guide](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/custom-material-themes.md) covers local overrides,
 portable sharing and rendering limits. Perspective layers provide a dimensional

@@ -7,13 +7,13 @@ from swirui import (
     NEON_BLUE,
     App,
     Button,
-    ButtonVariant,
     Column,
     CrossAxisAlignment,
     Input,
     Label,
     MainAxisAlignment,
     Panel,
+    RadioButton,
     SurfaceStyle,
     Switch,
     ThemePackage,
@@ -72,20 +72,21 @@ def build_window() -> Window:
     aside_copy = Label("Your colors.\nYour materials.\nYour sense of depth.",
                        bounds=initial, font_size=19)
     aside.add(aside_title, aside_copy)
-    choices = {
-        name: Button(name.title(), bounds=initial, variant=ButtonVariant.SECONDARY)
-        for name in package.themes
-    }
+    picker = Panel(key="material-picker", bounds=initial, border_width=1, corner_radius=20,
+                   accessible_name="Preview material")
+    choices = {name: RadioButton(name.title(), bounds=initial, group="material")
+               for name in package.themes}
+    picker.add(*choices.values())
 
-    def choose(name: str, _event: Event | None = None) -> None:
-        root.theme = package.themes[name]
-        heading.text = f"{name.title()} / your own signature"
-        for key, button in choices.items():
-            button.variant = ButtonVariant.PRIMARY if key == name else ButtonVariant.SECONDARY
+    def choose(name: str, event: Event) -> None:
+        if event.data["checked"]:
+            with state_transaction():
+                root.theme = package.themes[name]
+                heading.text = f"{name.title()} / your own signature"
 
-    for name, button in choices.items():
-        button.on("click", partial(choose, name))
-    root.add(ocean, violet, brand, title, *choices.values(), surface, aside, footer)
+    for name, option in choices.items():
+        option.on("changed", partial(choose, name))
+    root.add(ocean, violet, brand, title, picker, surface, aside, footer)
 
     def resize(*_args: object) -> None:
         width, height = window.width, window.height
@@ -93,8 +94,6 @@ def build_window() -> Window:
         tight = stacked or height < 680
         content = min(996, width - 2 * max(20, width * .045))
         left = (width - content) / 2
-        gap = 10 if tight else 18
-        choice_width = min(172, (content - (len(choices) - 1) * gap) / len(choices))
         top = 148 if tight else 226
         footer_top = height - (44 if tight else 60)
         # Leave room for the projected backplates beyond the card bounds.
@@ -106,9 +105,11 @@ def build_window() -> Window:
             brand.bounds = Rect(left, 12 if tight else 24, content, 30)
             title.bounds = Rect(left, 42 if tight else 72, content, 48 if tight else 62)
             title.font_size = 32 if stacked else 40
-            for index, button in enumerate(choices.values()):
-                button.bounds = Rect(left + index * (choice_width + gap), 94 if tight else 148,
-                                     choice_width, 40 if tight else 46)
+            picker.bounds = Rect(left, 94 if tight else 148, min(content, 420), 40 if tight else 46)
+            choice_width = (picker.bounds.width - 24) / len(choices)
+            for index, option in enumerate(choices.values()):
+                option.bounds = Rect(left + 12 + index * choice_width, picker.bounds.y,
+                                     choice_width, picker.bounds.height)
             surface.bounds = Rect(left, top, preview_width, preview_height)
             form.bounds = Rect(left + inset, top + inset, preview_width - 2 * inset,
                                preview_height - 2 * inset)
@@ -137,7 +138,7 @@ def build_window() -> Window:
             footer.font_size = 15 if tight else 18
             footer.bounds = Rect(left, footer_top, content, 40)
 
-    choose(package.default_theme)
+    choices[package.default_theme].checked = True
     resize()
     window.on("resized", resize)
     mount(window, root)

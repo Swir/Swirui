@@ -115,6 +115,9 @@ glass/acrylic/solid variants. The companion
 
 In the development checkout, resize the gallery down to 400 × 560 logical pixels.
 Below 800 logical pixels wide, the material notes move beneath the preview.
-Switch materials or resize while typing in the name field to see its value persist.
+Press Tab to focus the selected material. Use Left or Right to compare Glass,
+Acrylic and Solid. Tab moves on to the name field, and Shift+Tab returns to the
+selected material. The name you enter stays in the preview as you switch
+materials or resize the window.
 
 ![Ocean Studio at its minimum window size, with Acrylic selected and the material notes below the preview](screenshots/ocean-studio-compact.png)
