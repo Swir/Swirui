@@ -85,6 +85,26 @@ def test_workspace_palette_falls_back_when_previous_focus_is_unavailable():
         runtime.unmount()
 
 
+def test_page_commands_focus_the_destination_before_the_next_key():
+    workspace = Workspace()
+    window = Window(width=1280, height=840)
+    runtime = mount(window, workspace)
+    try:
+        for query, page in (
+            ("Show project files", workspace.tree),
+            ("Show asset library", workspace.assets),
+            ("Show projects", workspace.grid),
+        ):
+            palette_key(window, 0x4B, ctrl=True)
+            workspace.palette.set_query(query)
+            palette_key(window, 0x0D)
+            assert not workspace.command_dialog.is_open and window.focused_component is page
+            palette_key(window, 0x23)
+            assert page.selected_index is not None and page.selected_index > 0
+    finally:
+        runtime.unmount()
+
+
 def test_workspace_command_palette_restores_focus_and_invokes_last_asset_bookmark():
     workspace = Workspace()
     window = Window(width=1280, height=840)
