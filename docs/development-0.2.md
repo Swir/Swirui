@@ -562,6 +562,11 @@ If a layout change moves the hovered control away from the pointer or
 another control covers it, the original control receives `pointer_leave`
 even when the mouse stays still. Its keyboard focus is preserved.
 
+In `examples/interaction_animation_demo.py`, hold the left mouse button
+to see the pressed opacity. A right or middle click keeps the hover
+appearance. If the left button is held, its pressed appearance lasts
+until the left button is released or the pointer leaves the control.
+
 ### Show more than one line in a tooltip
 
 Give the tooltip a box tall enough for your hint. Insert a line break before

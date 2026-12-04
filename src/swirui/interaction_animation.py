@@ -16,6 +16,7 @@ from .animation import (
     ease_out_cubic,
 )
 from .core import Event
+from .platforms.events import PlatformEvent, PointerButton
 from .rendering.geometry import Point
 
 if TYPE_CHECKING:
@@ -85,8 +86,8 @@ class InteractionAnimator:
         self._unsubscribers = (
             widget.on("pointer_enter", self._on_pointer_enter),
             widget.on("pointer_leave", self._on_pointer_leave),
-            widget.on("pointer_down", self._on_pointer_down),
-            widget.on("pointer_up", self._on_pointer_up),
+            widget.on("pointer_down", self._on_pointer_button),
+            widget.on("pointer_up", self._on_pointer_button),
             widget.on("focus_gained", self._on_focus_gained),
             widget.on("focus_lost", self._on_focus_lost),
             widget.on("invalidated", self._on_invalidated),
@@ -135,13 +136,14 @@ class InteractionAnimator:
         self._pressed = False
         self._transition()
 
-    def _on_pointer_down(self, _event: Event) -> None:
-        if self.widget.enabled:
-            self._pressed = True
-            self._transition()
-
-    def _on_pointer_up(self, _event: Event) -> None:
-        self._pressed = False
+    def _on_pointer_button(self, event: Event) -> None:
+        pointer = event.data.get("event")
+        if isinstance(pointer, PlatformEvent) and pointer.button not in (None, PointerButton.LEFT):
+            return
+        pressed = event.type == "pointer_down"
+        if pressed and not self.widget.enabled:
+            return
+        self._pressed = pressed
         self._transition()
 
     def _on_focus_gained(self, _event: Event) -> None:

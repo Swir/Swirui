@@ -12,8 +12,15 @@ from swirui import (
     InteractionAnimator,
     InteractionPhase,
     Window,
+    mount,
 )
-from swirui.platforms import NullPlatformBackend
+from swirui.platforms import (
+    NativeWindowHandle,
+    NullPlatformBackend,
+    PlatformEvent,
+    PlatformEventKind,
+    PointerButton,
+)
 from swirui.rendering import NullRenderer, Rect
 
 
@@ -57,6 +64,36 @@ def test_interaction_animator_resolves_hover_press_and_focus_priority() -> None:
     controller.tick(0.16)
     assert animator.phase is InteractionPhase.IDLE
     assert button.opacity == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("secondary", [PointerButton.RIGHT, PointerButton.MIDDLE])
+def test_secondary_mouse_button_preserves_hover_and_primary_press(secondary: PointerButton) -> None:
+    controller, button, animator = _runtime()
+    window = controller.window
+    mount(window, button)
+    clicks = []
+    button.on("click", clicks.append)
+
+    def send(kind: PlatformEventKind, which: PointerButton | None = None) -> None:
+        window._apply_platform_event(
+            PlatformEvent(kind, NativeWindowHandle(1), x=50, y=20, button=which)
+        )
+
+    def secondary_click(phase: InteractionPhase, opacity: float) -> None:
+        for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+            send(kind, secondary)
+            controller.tick(0.2)
+            assert animator.phase is phase
+            assert button.pressed == (phase is InteractionPhase.PRESSED)
+            assert button.opacity == pytest.approx(opacity)
+            assert not clicks
+
+    send(PlatformEventKind.POINTER_MOVE)
+    secondary_click(InteractionPhase.HOVERED, animator.spec.hover_opacity)
+    send(PlatformEventKind.POINTER_DOWN, PointerButton.LEFT)
+    secondary_click(InteractionPhase.PRESSED, animator.spec.pressed_opacity)
+    send(PlatformEventKind.POINTER_UP, PointerButton.LEFT)
+    assert len(clicks) == 1 and animator.phase is InteractionPhase.HOVERED
 
 
 def test_interaction_animator_retargets_from_current_presented_sample() -> None:

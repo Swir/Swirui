@@ -119,6 +119,14 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         hovered = next(node for node in window.scene.walk() if node.key == "animated-button")
         assert hovered.opacity == pytest.approx(0.96)
 
+        # A context click over the button should keep the existing hover appearance.
+        user32.SendMessageW(hwnd, 0x0204, 0x0002, pack_point(x, y))  # WM_RBUTTONDOWN
+        app.process_events()
+        controller.tick(0.16)
+        assert not button.pressed and button.opacity == pytest.approx(0.96)
+        user32.SendMessageW(hwnd, 0x0205, 0, pack_point(x, y))  # WM_RBUTTONUP
+        app.process_events()
+
         user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0201, 0x0001, pack_point(x, y))
         _pump_until(app, lambda: animator.phase.value == "pressed")
         controller.tick(0.10)
@@ -130,6 +138,13 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         pressed = next(node for node in window.scene.walk() if node.key == "animated-button")
         assert pressed.opacity == pytest.approx(0.82)
         assert runtime.generation > 1
+
+        # Click the wheel while continuing to hold the left mouse button.
+        user32.SendMessageW(hwnd, 0x0207, 0x0011, pack_point(x, y))  # WM_MBUTTONDOWN
+        user32.SendMessageW(hwnd, 0x0208, 0x0001, pack_point(x, y))  # WM_MBUTTONUP
+        app.process_events()
+        controller.tick(0.16)
+        assert button.pressed and button.opacity == pytest.approx(0.82)
 
         user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0202, 0, pack_point(x, y))
         _pump_until(app, lambda: animator.phase.value == "hovered")
