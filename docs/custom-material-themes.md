@@ -109,15 +109,20 @@ rejected. The package remains data-only: no code, shader imports or external
 assets are executed.
 
 Run `python examples/custom_theme_gallery.py` on Windows with the native package
-installed. Its `make_package()` function is an editable starting point, with
-glass/acrylic/solid variants. The companion
-`examples/themes/ocean-studio.swirui-theme.json` can be loaded directly.
+installed. Call `make_package()` for the dark Ocean Studio palette or pass
+your own `Theme` to `make_package(base)` to reuse its glass, acrylic and solid
+materials. The companion `examples/themes/ocean-studio.swirui-theme.json`
+contains the dark package. To share the sample's daylight palette, call
+`make_package(OCEAN_LIGHT).save("ocean-daylight.json")` in the example.
 
 In the development checkout, resize the gallery down to 400 × 560 logical pixels.
 Below 800 logical pixels wide, the material notes move beneath the preview.
 Press Tab to focus the selected material. Use Left or Right to compare Glass,
 Acrylic and Solid. Tab moves on to the name field, and Shift+Tab returns to the
-selected material. The name you enter stays in the preview as you switch
-materials or resize the window.
+selected material. From the name field, press Tab and then Space on **Dark
+appearance** to switch the palette. This keeps your material, text and keyboard
+focus in place. Both previews below show Acrylic at 400 × 560.
 
-![Ocean Studio at its minimum window size, with Acrylic selected and the material notes below the preview](screenshots/ocean-studio-compact.png)
+| Dark appearance | Light appearance |
+| --- | --- |
+| ![Deep navy canvas with cyan Acrylic layers](screenshots/ocean-studio-compact.png) | ![Pale blue canvas with teal controls and dark lettering](screenshots/ocean-studio-light.png) |

@@ -8,15 +8,17 @@ from swirui import (
     Label,
     RadioButton,
     Switch,
+    ThemePackage,
     ThemeSurface,
     build_accessibility_tree,
 )
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
+from swirui.rendering.geometry import linear_contrast_ratio
 
-build_window = run_path(str(Path(__file__).parents[1] / "examples/custom_theme_gallery.py"))[
-    "build_window"
-]
+EXAMPLES = Path(__file__).parents[1] / "examples"
+gallery = run_path(str(EXAMPLES / "custom_theme_gallery.py"))
+build_window = gallery["build_window"]
 
 
 def test_material_choices_are_one_tab_stop_and_report_the_previewed_material():
@@ -92,3 +94,37 @@ def test_material_gallery_reflows_without_replacing_controls():
             previous_right = choice.bounds.right
         assert window.focused_component is field and field.value == "My studio"
         assert not switch.checked and primary.effective_style.kind == "acrylic"
+
+
+def test_light_and_dark_previews_keep_the_selected_material_and_edited_name():
+    window = build_window()
+    root = window.root
+    card, _ = (widget for widget in root.walk() if isinstance(widget, ThemeSurface))
+    field, = (widget for widget in card.walk() if isinstance(widget, Input))
+    switch, = (widget for widget in card.walk() if isinstance(widget, Switch))
+    choices = {widget.text: widget for widget in root.walk() if isinstance(widget, RadioButton)}
+    field.value = "My ocean"
+    dark_palette = root.theme.palette
+    light_palette = gallery["OCEAN_LIGHT"].palette
+    assert dark_palette != light_palette
+    choices["Acrylic"].checked = True
+    window.focus_component(switch)
+    for dark in (False, True):
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), key_code=32))
+        node = build_accessibility_tree(root, focused=window.focused_component).find(switch.key)
+        assert node.name == "Dark appearance" and node.checked is dark and node.focused
+        assert choices["Acrylic"].checked and card.effective_style.kind == "acrylic"
+        expected_palette = dark_palette if dark else light_palette
+        for name in ("Solid", "Glass", "Acrylic"):
+            choices[name].checked = True
+            assert card.effective_style.kind == name.lower()
+            assert field.effective_theme.palette == expected_palette
+            assert root.background == root.theme.surface_color("canvas")
+            assert linear_contrast_ratio(root.background, root.theme.surface_color("text")) >= 4.5
+            assert window.focused_component is switch and field.value == "My ocean"
+
+
+def test_default_gallery_package_matches_the_shipped_theme():
+    shipped = ThemePackage.load(EXAMPLES / "themes/ocean-studio.swirui-theme.json")
+    assert gallery["make_package"]().dumps() == shipped.dumps()

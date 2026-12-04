@@ -1,9 +1,9 @@
 """Author and reuse a complete custom theme, including materials and depth."""
 
 from dataclasses import replace
-from functools import partial
 
 from swirui import (
+    FUTURE_LIGHT,
     NEON_BLUE,
     App,
     Button,
@@ -16,6 +16,7 @@ from swirui import (
     RadioButton,
     SurfaceStyle,
     Switch,
+    Theme,
     ThemePackage,
     ThemeSurface,
     Window,
@@ -23,13 +24,19 @@ from swirui import (
     state_transaction,
 )
 from swirui.core import Event
-from swirui.rendering import Color, Rect, WgpuRenderer
+from swirui.rendering import Rect, WgpuRenderer
+from swirui.rendering.geometry import mix_linear_colors
+
+OCEAN_LIGHT = replace(FUTURE_LIGHT, palette=replace(
+    FUTURE_LIGHT.palette, canvas="#ECF5FA", surface="#F8FCFF", raised="#E1EDF5",
+    text="#102E43", muted="#37576C", border="#95AFBE",
+)).with_accent("#006788")
 
 
-def make_package() -> ThemePackage:
+def make_package(base: Theme = NEON_BLUE) -> ThemePackage:
     glass = SurfaceStyle(kind="glass", tint_opacity=.66, blur_radius=28, elevation=14,
                          glow_radius=20, depth_layers=3, depth_spacing=12)
-    ocean = replace(NEON_BLUE, control_radius=20, surface_style=glass)
+    ocean = replace(base, control_radius=20, surface_style=glass)
     acrylic = replace(glass, kind="acrylic", grain_samples=48)
     return ThemePackage(
         "Ocean Studio", {
@@ -42,13 +49,14 @@ def make_package() -> ThemePackage:
 
 
 def build_window() -> Window:
-    package = make_package()
+    dark_package = make_package()
+    light_package = make_package(OCEAN_LIGHT)
     window = Window(title="SwirUI — Custom Materials", width=960, height=640,
                     min_width=400, min_height=560)
     initial = Rect(0, 0, 1, 1)
-    root = Panel(bounds=initial, theme=package.default, background=Color(.005, .009, .025))
-    ocean = Panel(bounds=initial, background=Color(.01, .21, .36), corner_radius=150)
-    violet = Panel(bounds=initial, background=Color(.13, .04, .29), corner_radius=120)
+    root = Panel(bounds=initial)
+    ocean = Panel(bounds=initial, corner_radius=150)
+    violet = Panel(bounds=initial, corner_radius=120)
     brand = Label("swir / custom materials", bounds=initial, font_size=19)
     title = Label("Give your ideas depth.", bounds=initial, font_size=40, min_font_size=28)
     footer = Label("", bounds=initial, font_size=18)
@@ -57,12 +65,13 @@ def build_window() -> Window:
     form = Column(bounds=initial, cross_alignment=CrossAxisAlignment.STRETCH,
                   main_alignment=MainAxisAlignment.SPACE_BETWEEN)
     action = Button("Start creating", bounds=Rect(0, 0, 240, 40))
+    dark_mode = Switch("Dark appearance", bounds=Rect(0, 0, 1, 34), checked=True)
     action.set_layout_constraints(max_width=240)
     form.add(
         heading,
         Label("A workspace with dimension.", bounds=Rect(0, 0, 1, 28), font_size=20),
         Input("Ocean Studio", bounds=Rect(0, 0, 1, 44), font_size=20),
-        Switch("Keep ideas flowing", bounds=Rect(0, 0, 1, 34), checked=True),
+        dark_mode,
         action,
     )
     surface.add(form)
@@ -75,17 +84,27 @@ def build_window() -> Window:
     picker = Panel(key="material-picker", bounds=initial, border_width=1, corner_radius=20,
                    accessible_name="Preview material")
     choices = {name: RadioButton(name.title(), bounds=initial, group="material")
-               for name in package.themes}
+               for name in dark_package.themes}
     picker.add(*choices.values())
 
-    def choose(name: str, event: Event) -> None:
-        if event.data["checked"]:
-            with state_transaction():
-                root.theme = package.themes[name]
-                heading.text = f"{name.title()} / your own signature"
+    def update_preview(_event: Event) -> None:
+        name = next((name for name, option in choices.items() if option.checked), None)
+        if name is None:  # The outgoing radio clears before the new radio takes its place.
+            return
+        package = dark_package if dark_mode.checked else light_package
+        theme = package.themes[name]
+        canvas = theme.surface_color("canvas")
+        accent = theme.surface_color("accent")
+        dusk = mix_linear_colors(accent, theme.surface_color("error"), .68)
+        with state_transaction():
+            root.theme = theme
+            root.background = canvas
+            ocean.background = mix_linear_colors(canvas, accent, .35)
+            violet.background = mix_linear_colors(canvas, dusk, .32)
+            heading.text = f"{name.title()} / your own signature"
 
-    for name, option in choices.items():
-        option.on("changed", partial(choose, name))
+    for control in (*choices.values(), dark_mode):
+        control.on("changed", update_preview)
     root.add(ocean, violet, brand, title, picker, surface, aside, footer)
 
     def resize(*_args: object) -> None:
@@ -138,7 +157,7 @@ def build_window() -> Window:
             footer.font_size = 15 if tight else 18
             footer.bounds = Rect(left, footer_top, content, 40)
 
-    choices[package.default_theme].checked = True
+    choices[dark_package.default_theme].checked = True
     resize()
     window.on("resized", resize)
     mount(window, root)
