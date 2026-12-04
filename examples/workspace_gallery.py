@@ -229,8 +229,8 @@ class Workspace(Panel):
             self.search.visible = self.tabs.selected_key == "projects"
             self.hint.text = {
                 "projects": "F2 edits project names · Enter commits · Ctrl+click adds selection",
-                "assets": "Home / End jumps through the library · Ctrl+click adds selection",
-                "files": "Left / Right collapses or expands folders · Up / Down selects",
+                "assets": "Type an asset name · Home / End to jump · Ctrl+click adds to selection",
+                "files": "Type a file name · Left / Right folds folders · Up / Down selects",
             }[self.tabs.selected_key]
 
     def toggle_theme(self) -> None:

@@ -547,6 +547,23 @@ a filterable/editable sample portfolio, 2,000 virtualized assets, a retained fil
 tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palette
 with page navigation, theme switching and asset bookmarks; Enter invokes and
 Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
+In lists and expanded trees, Home and End select the first and last enabled rows.
+In the development checkout, type the start of a row's name to select it and bring
+it into view. Repeat the first letter to cycle through matches. After a one-second
+pause, typing starts a new search. Tree searches skip children of collapsed folders.
+Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
+In an open tree folder, Right selects the first enabled direct child. Left
+collapses an open folder or moves to the nearest enabled parent.
+Clicking a disabled folder's arrow preserves its expansion and the current selection.
+Hold Shift in a multi-select list or tree to extend the selection.
+When you refresh a list with `set_items()` or a tree with `set_nodes()`, selected
+rows keep their stable keys across reordering. If a selected row disappears or
+becomes disabled, `selection_changed` reports the remaining selection once.
+In the development checkout, scroll over the asset list or file tree with the mouse
+wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,
+scrolling continues in the surrounding panel when you reach the first or last row.
+Narrow lists can show an asset's name and type on two lines within the same row.
+[See the compact list example](docs/development-0.2.md#fit-asset-names-in-a-narrow-list).
 This interactive showcase is not the future visual application editor.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
