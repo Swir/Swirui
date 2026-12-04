@@ -210,8 +210,17 @@ class Window(EventEmitter):
             self.emit("scene_changed", old_scene=old_scene, scene=scene)
         return self
 
+    def can_focus(self, component: Component | None) -> bool:
+        """Return whether a component can receive logical keyboard focus in this window."""
+
+        return component is not None and self._component_is_focus_candidate(component)
+
     def focus_component(
-        self, component: Component | None, *, preserve_selection: bool = False
+        self,
+        component: Component | None,
+        *,
+        preserve_selection: bool = False,
+        preserve_edit: bool = False,
     ) -> None:
         """Move logical keyboard focus to a focusable component in this window.
 
@@ -219,6 +228,7 @@ class Window(EventEmitter):
         Keyboard and text-input platform events are routed through the focused
         component's ancestry using capture → target → bubble phases.
         Set preserve_selection to retain a text field's selection across this move.
+        Set preserve_edit to keep a DataGrid cell's uncommitted draft during the move.
         """
 
         if component is self.focused_component:
@@ -238,7 +248,7 @@ class Window(EventEmitter):
         self.focused_component = component
         if old_component is not None:
             old_component.emit("focus_lost", window=self, related_target=component,
-                               preserve_selection=preserve_selection)
+                               preserve_selection=preserve_selection, preserve_edit=preserve_edit)
         if component is not None:
             component.emit("focus_gained", window=self, related_target=old_component)
         self.emit(

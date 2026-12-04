@@ -4,6 +4,25 @@ from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKi
 from swirui.rendering import Color, Rect, Scene, SceneNode, SceneNodeKind
 
 
+def test_can_focus_tracks_window_membership_and_ancestor_state() -> None:
+    window = Window()
+    field = Component(focusable=True)
+    parent = Component().add(field)
+    window.set_root(parent)
+    assert window.can_focus(field)
+    assert not window.can_focus(parent) and not window.can_focus(None)
+    assert not Window().can_focus(field)
+    parent.visible = False
+    assert not window.can_focus(field)
+    parent.visible = True
+    parent.enabled = False
+    assert not window.can_focus(field)
+    parent.enabled = True
+    parent.remove(field)
+    assert not window.can_focus(field)
+    assert window.focused_component is None
+
+
 def _focused_app() -> tuple[App, NullPlatformBackend, Window, Component, Component, Component]:
     backend = NullPlatformBackend()
     app = App(platform_backend=backend)

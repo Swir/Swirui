@@ -539,14 +539,22 @@ Once keyboard focus enters a `Modal`/`Dialog`, Tab and Shift+Tab wrap through
 available content instead of reaching controls behind it. The application still
 chooses initial focus when opening and restores focus when dismissing; the gallery
 demonstrates both steps. Controls that consume Tab themselves retain that behavior.
+In the development checkout, `window.can_focus(control)` checks whether a saved
+control still belongs to the window and can receive keyboard focus.
 Pointer coordinates inside modal content follow its dialog-local coordinate space,
 including nested dialogs and pointer capture; the original logical window event
 remains available as `event.data["window_event"]` on routed pointer events.
 `python examples/workspace_gallery.py` demonstrates the professional controls with
 a filterable/editable sample portfolio, 2,000 virtualized assets, a retained file
 tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palette
-with page navigation, theme switching and asset bookmarks; Enter invokes and
-Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
+with page navigation, theme switching and asset bookmarks. In the development
+checkout, Escape or Ctrl+K returns to the previous control with its text selection.
+When editing a project name, Ctrl+K keeps the cell draft while you use the palette.
+Press Enter back in the grid to save the name or Escape to discard the draft.
+Custom dialogs can use `window.focus_component(dialog, preserve_edit=True)` when
+temporarily moving focus away from a DataGrid editor.
+Enter on a page or asset bookmark moves focus to that destination so you can
+continue with the arrow keys. Sample data stays local in memory.
 This interactive showcase is not the future visual application editor.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
