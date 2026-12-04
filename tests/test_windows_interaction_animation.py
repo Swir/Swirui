@@ -9,63 +9,19 @@ import pytest
 from swirui import AnimationController, App, Button, InteractionAnimator, Window, mount
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Rect, WgpuRenderer
-
-
-class _Point(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+from win32_pointer import (
+    cursor_position,
+    expose_test_window,
+    pack_point,
+    place_cursor_in_client,
+    pointer_api,
+)
 
 
 def _isolated_backend() -> Win32PlatformBackend:
     backend = Win32PlatformBackend()
     backend._class_name = f"SwirUI.InteractionAnimation.{id(backend):x}"
     return backend
-
-
-def _user32() -> Any:
-    win_dll: Any = ctypes.__dict__["WinDLL"]
-    user32: Any = win_dll("user32", use_last_error=True)
-    user32.SendMessageW.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_uint,
-        ctypes.c_size_t,
-        ctypes.c_ssize_t,
-    ]
-    user32.SendMessageW.restype = ctypes.c_ssize_t
-    user32.GetCursorPos.argtypes = [ctypes.POINTER(_Point)]
-    user32.GetCursorPos.restype = ctypes.c_bool
-    user32.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Point)]
-    user32.ClientToScreen.restype = ctypes.c_bool
-    user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
-    user32.SetCursorPos.restype = ctypes.c_bool
-    return user32
-
-
-def _lparam(x: int, y: int) -> int:
-    return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
-
-
-def _cursor_position(user32: Any) -> tuple[int, int]:
-    point = _Point()
-    if not user32.GetCursorPos(ctypes.byref(point)):
-        pytest.fail("GetCursorPos failed before Win32 interaction injection.")
-    return (int(point.x), int(point.y))
-
-
-def _place_cursor_in_client(user32: Any, hwnd: int, x: int, y: int) -> None:
-    """Align the real hosted-runner cursor with the injected client coordinates.
-
-    ``SendMessageW(WM_MOUSEMOVE)`` alone does not move the operating-system cursor.
-    Windows can therefore enqueue a genuine pointer move at the runner's old cursor
-    location immediately after the synthetic message and undo the hover state. Moving
-    the real cursor first makes both native event sources agree while preserving the
-    real HWND routing path exercised by this smoke gate.
-    """
-
-    point = _Point(x, y)
-    if not user32.ClientToScreen(ctypes.c_void_p(hwnd), ctypes.byref(point)):
-        pytest.fail("ClientToScreen failed for Win32 interaction injection.")
-    if not user32.SetCursorPos(int(point.x), int(point.y)):
-        pytest.fail("SetCursorPos failed for Win32 interaction injection.")
 
 
 def _drain_native_events(app: App, *, max_rounds: int = 32) -> None:
@@ -137,11 +93,12 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         assert renderer.persistent_context_count == 1
         initial_contexts = renderer.persistent_context_count
         hwnd = window.native_handle.value
-        user32 = _user32()
-        original_cursor = _cursor_position(user32)
+        user32 = pointer_api()
+        original_cursor = cursor_position(user32)
         x = max(1, round(180.0 * window.scale))
         y = max(1, round(110.0 * window.scale))
 
+        expose_test_window(user32, window, ((x, y), (x, -8)))
         _drain_native_events(app)
         assert window.scene is not None
         logical_x = window.physical_to_logical(float(x))
@@ -150,8 +107,8 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         assert target is not None
         assert target.key == "animated-button"
 
-        _place_cursor_in_client(user32, hwnd, x, y)
-        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0200, 0, _lparam(x, y))
+        place_cursor_in_client(user32, hwnd, x, y)
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0200, 0, pack_point(x, y))
         _pump_until(app, lambda: animator.phase.value == "hovered")
         controller.tick(0.10)
         assert button.opacity == pytest.approx(0.96)
@@ -162,7 +119,7 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         hovered = next(node for node in window.scene.walk() if node.key == "animated-button")
         assert hovered.opacity == pytest.approx(0.96)
 
-        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0201, 0x0001, _lparam(x, y))
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0201, 0x0001, pack_point(x, y))
         _pump_until(app, lambda: animator.phase.value == "pressed")
         controller.tick(0.10)
         assert button.opacity == pytest.approx(0.82)
@@ -174,7 +131,7 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         assert pressed.opacity == pytest.approx(0.82)
         assert runtime.generation > 1
 
-        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0202, 0, _lparam(x, y))
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0202, 0, pack_point(x, y))
         _pump_until(app, lambda: animator.phase.value == "hovered")
         controller.tick(0.16)
         assert button.opacity == pytest.approx(0.96)
@@ -195,15 +152,22 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
 
         hovered_color = color()
         for count in (1, 2):
-            _place_cursor_in_client(user32, hwnd, x, -8)
+            place_cursor_in_client(user32, hwnd, x, -8)
             _pump_until(app, lambda count=count: len(leaves) == count)
             assert window.hovered_scene_node is None and not button.hovered
             assert window.focused_component is button and renderer._contexts[hwnd] is context
             assert color() != hovered_color
-            _place_cursor_in_client(user32, hwnd, x, y)
+            place_cursor_in_client(user32, hwnd, x, y)
             _pump_until(app, lambda: button.hovered)
             assert color() == hovered_color
         assert len(leaves) == 2
+
+        # Reflow the button while the physical cursor stays at the original position.
+        button.bounds = Rect(120.0, 154.0, 220.0, 52.0)
+        assert len(leaves) == 3 and not button.hovered
+        assert window.hovered_scene_node is None and window.focused_component is button
+        controller.tick(1.0)
+        assert button.opacity == pytest.approx(animator.spec.focus_opacity)
     finally:
         animator.dispose()
         controller.dispose()

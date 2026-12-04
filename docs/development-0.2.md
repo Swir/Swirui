@@ -558,6 +558,10 @@ In your own window, the hovered control receives `pointer_leave`. Use
 client area. The exit event carries no coordinates. A control with pointer
 capture continues receiving drag events through button release.
 
+If a layout change moves the hovered control away from the pointer or
+another control covers it, the original control receives `pointer_leave`
+even when the mouse stays still. Its keyboard focus is preserved.
+
 ### Show more than one line in a tooltip
 
 Give the tooltip a box tall enough for your hint. Insert a line break before

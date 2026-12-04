@@ -191,19 +191,17 @@ class Window(EventEmitter):
         return self
 
     def set_scene(self, scene: Scene | None, *, retain_hover: bool = False) -> Window:
-        """Attach a scene. Retained rebuilds can preserve the hovered control by key."""
+        """Attach a scene, keeping hover if the pointer still hits the same control."""
 
         old_scene = self.scene
         self.scene = scene
         previous = self.hovered_scene_node
         if previous is not None:
-            replacement = None
-            if retain_hover and scene is not None:
-                replacement = next((node for node in scene.walk()
-                                    if node.hit_testable and node.key == previous.key), None)
-            if (replacement is not None and self._hover_input is not None
-                    and self._component_path_for_scene_target(replacement) == self._hover_input[1]):
-                self.hovered_scene_node = replacement
+            hover = self._hover_input
+            path = self._pointer_hit_path(hover[0]) if retain_hover and hover is not None else ()
+            if (hover is not None and path and path[-1].key == previous.key
+                    and self._component_path_for_scene_target(path[-1]) == hover[1]):
+                self.hovered_scene_node = path[-1]
             else:
                 self._clear_hover()
         if self.scene is scene:  # A leave handler can cause another rebuild.
@@ -544,11 +542,14 @@ class Window(EventEmitter):
             y=self.physical_to_logical(event.y) if event.y is not None else None,
         )
 
-    def _apply_pointer_event(self, event: PlatformEvent) -> None:
-        scene_path: tuple[SceneNode, ...] = ()
+    def _pointer_hit_path(self, event: PlatformEvent) -> tuple[SceneNode, ...]:
         if (self.scene is not None and event.x is not None and event.y is not None
                 and 0 <= event.x < self.width and 0 <= event.y < self.height):
-            scene_path = self.scene.hit_path_xy(event.x, event.y)
+            return self.scene.hit_path_xy(event.x, event.y)
+        return ()
+
+    def _apply_pointer_event(self, event: PlatformEvent) -> None:
+        scene_path = self._pointer_hit_path(event)
         scene_target = scene_path[-1] if scene_path else None
         hit_component_path = self._component_path_for_scene_target(scene_target)
         hit_component_target = hit_component_path[-1] if hit_component_path else None
