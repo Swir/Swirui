@@ -474,6 +474,12 @@ ThemePackage("My appearance", {"main": my_theme}, "main").save("my-theme.json")
 
 Try `python examples/custom_theme_gallery.py` or load
 [Ocean Studio](https://github.com/Swir/Swirui/blob/v0.2.0b7/examples/themes/ocean-studio.swirui-theme.json).
+In the development gallery, use the arrow keys in the material picker to compare
+Glass, Acrylic and Solid. Toggle **Dark appearance** to see the same material in
+daylight. The selected material and the name you enter stay in place down to 400 × 560.
+Use **Save theme…** to export all three materials in the active palette. In your
+app, apply the selected material with `panel.theme = ThemePackage.load(path).default`.
+[Compare the dark and light previews](docs/custom-material-themes.md#sharing-and-compatibility).
 The [custom-material guide](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/custom-material-themes.md) covers local overrides,
 portable sharing and rendering limits. Perspective layers provide a dimensional
 UI treatment; a full 3D model viewport remains on the roadmap.
