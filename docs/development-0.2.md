@@ -226,8 +226,10 @@ chosen hue. Assigning black preserves both hue and saturation.
 From the development checkout after beta 7, run `python examples/responsive_tabs.py`
 on Windows. Copy `#15171F`, click the HEX readout in **Accent color adjustments**
 and press Ctrl+V. This sets the accent to the same color as the dark picker surface.
-Press Down to select **Saturation**. The short bar beside its name shows which
-channel Left and Right will adjust.
+Press Down or click **Saturation** to select that channel. You can also click
+its numeric readout. The swatch keeps its current color while the short bar
+moves to the selected channel. Left and Right then adjust that channel.
+Click or drag the colored track to set its value directly.
 
 ![The dark Palette notebook with accent #15171F and a bright bar beside Saturation](screenshots/notebook-active-channel.png)
 

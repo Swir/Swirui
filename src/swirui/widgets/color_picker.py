@@ -113,6 +113,7 @@ class ColorPicker(Widget):
     to linear RGB for native rendering while preserving alpha.
     Gray retains the chosen hue. Black also retains the chosen saturation.
     Short panels arrange channels in two columns when each track has room.
+    Click a channel caption or numeric readout to select it for keyboard adjustments.
     On Windows, Ctrl+C copies the displayed HEX and Ctrl+V applies a plain RGB or RGBA hex code.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
@@ -498,14 +499,13 @@ class ColorPicker(Widget):
                     hit_testable=False,
                 )
             )
-        thumb_x = track.x + track.width * self.channel_value(channel)
-        thumb_left = max(track.x, min(track.right - 3.0, thumb_x - 1.5))
+        thumb = self._thumb_outline(channel, track)
         # A dark outline and white center remain visible over every hue/value,
         # independently of the application's light or dark appearance.
         root.add(SceneNode(
             key=f"{self.key}:thumb-outline:{channel}",
             kind=SceneNodeKind.RECTANGLE,
-            bounds=Rect(thumb_left - 1.0, track.y - 4.0, 5.0, track.height + 8.0),
+            bounds=thumb,
             fill=Color(0, 0, 0) if self.enabled else self._border,
             corner_radius=CornerRadius.uniform(2.5),
             z_index=3,
@@ -516,7 +516,7 @@ class ColorPicker(Widget):
                 key=f"{self.key}:thumb:{channel}",
                 kind=SceneNodeKind.RECTANGLE,
                 bounds=Rect(
-                    thumb_left,
+                    thumb.x + 1.0,
                     track.y - 3.0,
                     3.0,
                     track.height + 6.0,
@@ -625,14 +625,26 @@ class ColorPicker(Widget):
     def _sync_accessibility(self) -> None:
         self.accessible_value_text = self.hex_value
 
-    def _channel_at(self, x: float, y: float) -> ColorChannel | None:
+    def _thumb_outline(self, channel: ColorChannel, track: Rect) -> Rect:
+        center = track.x + track.width * self.channel_value(channel)
+        left = max(track.x, min(track.right - 3.0, center - 1.5))
+        pad = self._THUMB_OVERHANG
+        return Rect(left - 1.0, track.y - pad, 5.0, track.height + 2 * pad)
+
+    def _channel_hit(
+        self, x: float, y: float,
+    ) -> tuple[ColorChannel, Literal["caption", "track"]] | None:
         columns, _ = self._channel_layout()
         pad = self._THUMB_OVERHANG
         for channel in self.channels:
             track = self.track_bounds(channel)
+            # The painted tip of the thumb extends into the caption row.
+            if (track.x <= x <= track.right and track.y - self._LABEL_HEIGHT <= y < track.y
+                    and not self._thumb_outline(channel, track).contains(Point(x, y))):
+                return channel, "caption"
             in_column = columns == 1 or track.x - pad <= x <= track.right + pad
             if in_column and track.y - pad <= y <= track.bottom + pad:
-                return channel
+                return channel, "track"
         return None
 
     def _value_from_x(self, channel: ColorChannel, x: float) -> float:
@@ -653,15 +665,18 @@ class ColorPicker(Widget):
             or platform.y is None
         ):
             return
-        channel = self._channel_at(platform.x, platform.y)
-        if channel is None:
+        hit = self._channel_hit(platform.x, platform.y)
+        if hit is None:
             return
+        channel, part = hit
         self.activate_channel(channel)
+        event.prevent_default()
+        if part == "caption":
+            return
         self._drag_channel = channel
         if self.mounted_window is not None:
             self.mounted_window.capture_pointer(self)
         self.set_channel_value(channel, self._value_from_x(channel, platform.x), input_event=event)
-        event.prevent_default()
 
     def _on_pointer_move(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_MOVE)

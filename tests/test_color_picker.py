@@ -89,6 +89,54 @@ def test_compact_channel_geometry_and_pointer_capture_survive_resize(alpha):
         runtime.unmount()
 
 
+@pytest.mark.parametrize("height", [170, 300])
+@pytest.mark.parametrize("part", ["label", "value"])
+def test_channel_caption_selects_the_target_for_keyboard_edits(height, part):
+    window = Window(width=400, height=340)
+    picker = ColorPicker(bounds=Rect(16, 18, 360, height), value=Color.from_hex("#CA795DBF"))
+    mount(window, picker)
+    track = picker.track_bounds("alpha")
+    changes = []
+    picker.on("color_changed", changes.append)
+    x = track.x + 10 if part == "label" else track.right - 12
+    # The last pixels of the caption also lie in the track's padded hit target.
+    y = track.y - 8 if part == "label" else track.y - 2
+
+    def pointer(kind, px, py):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), x=px, y=py,
+                                                   button=PointerButton.LEFT))
+
+    pointer(PlatformEventKind.POINTER_DOWN, x, y)
+    assert window.focused_component is picker and picker.active_channel == "alpha"
+    assert window.pointer_capture_component is None
+    pointer(PlatformEventKind.POINTER_MOVE, track.x, track.y + 8)
+    pointer(PlatformEventKind.POINTER_UP, track.x, track.y + 8)
+    assert picker.hex_value == "#CA795DBF" and not changes
+    snapshot = picker.accessibility_snapshot(focused=picker)
+    assert [node.name for node in snapshot.children if node.active] == ["Alpha"]
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                                               key_code=0x27))
+    assert picker.hex_value == "#CA795DC2" and len(changes) == 1
+
+
+def test_thumb_tip_remains_draggable_beside_selectable_captions():
+    window = Window(width=400, height=230)
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), value=Color.from_hex("#CA795DBF"))
+    mount(window, picker)
+    track = picker.track_bounds("alpha")
+    tip = next(n for n in window.scene.walk() if n.key == f"{picker.key}:thumb-outline:alpha")
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, NativeWindowHandle(1), button=PointerButton.LEFT,
+        x=tip.bounds.x + tip.bounds.width / 2, y=track.y - 2,
+    ))
+    assert picker.active_channel == "alpha" and window.pointer_capture_component is picker
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_UP, NativeWindowHandle(1), button=PointerButton.LEFT,
+        x=track.right + 8, y=track.bottom + 8,
+    ))
+    assert picker.hex_value == "#CA795DFF" and window.pointer_capture_component is None
+
+
 def test_compact_picker_keeps_hex_and_channel_text_at_the_authored_size():
     picker = ColorPicker(bounds=Rect(10, 20, 300, 138), key="ink")
     scene = {node.key: node for node in picker.build_scene_node().walk()}
