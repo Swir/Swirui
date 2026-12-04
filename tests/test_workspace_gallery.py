@@ -69,6 +69,95 @@ def test_workspace_palette_cancel_and_theme_return_to_the_selected_filter_text()
         runtime.unmount()
 
 
+def test_workspace_palette_round_trip_preserves_an_uncommitted_cell_edit():
+    workspace = Workspace()
+    window = Window(width=1280, height=840)
+    runtime = mount(window, workspace)
+    grid = workspace.grid
+    committed = []
+    cancelled = []
+    grid.on("cell_edit_committed", committed.append)
+    grid.on("cell_edit_cancelled", cancelled.append)
+    try:
+        window.focus_component(grid)
+        palette_key(window, 0x71)  # F2
+        row, column, original = grid.editing_cell
+        draft = original + " draft"
+        grid.set_edit_text(draft)
+        for code, ctrl, translated in ((0x1B, False, "\x1b"), (0x4B, True, "\x0b"),
+                                       (0x0D, False, "\r")):
+            palette_key(window, 0x4B, ctrl=True)
+            assert workspace.command_dialog.is_open
+            assert grid.editing_cell == (row, column, draft)
+            palette_key(window, code, ctrl=ctrl)
+            window._apply_platform_event(PlatformEvent(
+                PlatformEventKind.TEXT_INPUT, NativeWindowHandle(1), text=translated,
+            ))
+            assert window.focused_component is grid and not workspace.command_dialog.is_open
+            assert grid.editing_cell == (row, column, draft)
+            assert grid.rows[row][column] == original
+            assert not cancelled and not committed
+
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.TEXT_INPUT, NativeWindowHandle(1), text=" – Ł",
+        ))
+        palette_key(window, 0x0D)
+        assert not grid.is_editing and grid.rows[row][column] == draft + " – Ł"
+        assert [event.data["value"] for event in committed] == [draft + " – Ł"]
+        assert not cancelled
+    finally:
+        runtime.unmount()
+
+
+def test_workspace_suspended_grid_edit_obeys_filter_changes_and_ordinary_blur():
+    workspace = Workspace()
+    window = Window(width=1280, height=840)
+    runtime = mount(window, workspace)
+    grid = workspace.grid
+    reasons = []
+    grid.on("cell_edit_cancelled", lambda e: reasons.append(e.data["reason"]))
+    try:
+        window.focus_component(grid)
+        palette_key(window, 0x71)
+        original = grid.rows[1]["name"]
+        grid.set_edit_text("Before filter")
+        workspace.open_commands()
+        grid.set_filter(lambda row: row["name"] != original)
+        palette_key(window, 0x1B)
+        assert window.focused_component is grid and not grid.is_editing
+        assert reasons == ["filter_changed"]
+
+        grid.set_filter(None)
+        grid.begin_edit(1, "name").set_edit_text("Ordinary blur")
+        window.focus_component(workspace.search)
+        assert not grid.is_editing and grid.rows[1]["name"] == original
+        assert reasons == ["filter_changed", "focus_lost"]
+    finally:
+        runtime.unmount()
+
+
+def test_workspace_can_revisit_and_discard_a_draft_after_an_asset_command():
+    workspace = Workspace()
+    window = Window(width=1280, height=840)
+    runtime = mount(window, workspace)
+    grid = workspace.grid
+    try:
+        window.focus_component(grid)
+        grid.begin_edit(1, "name").set_edit_text("Unpublished")
+        original = grid.rows[1]["name"]
+        workspace.open_commands()
+        workspace.palette.activate_key(40)
+        assert window.focused_component is workspace.assets
+        assert grid.editing_cell == (1, "name", "Unpublished")
+        workspace.open_commands()
+        workspace.palette.activate_key("projects")
+        assert window.focused_component is grid and grid.editing_cell == (1, "name", "Unpublished")
+        palette_key(window, 0x1B)
+        assert not grid.is_editing and grid.rows[1]["name"] == original
+    finally:
+        runtime.unmount()
+
+
 def test_workspace_palette_falls_back_when_previous_focus_is_unavailable():
     workspace = Workspace()
     window = Window(width=1280, height=840)

@@ -195,7 +195,7 @@ class Workspace(Panel):
         self.palette.visible = True
         self.command_dialog.show()
         if window:
-            window.focus_component(self.palette, preserve_selection=True)
+            window.focus_component(self.palette, preserve_selection=True, preserve_edit=True)
 
     def commands_dismissed(self, event: Event) -> None:
         if event.source is not self.command_dialog:

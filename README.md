@@ -549,6 +549,10 @@ a filterable/editable sample portfolio, 2,000 virtualized assets, a retained fil
 tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palette
 with page navigation, theme switching and asset bookmarks. In the development
 checkout, Escape or Ctrl+K returns to the previous control with its text selection.
+When editing a project name, Ctrl+K keeps the cell draft while you use the palette.
+Press Enter back in the grid to save the name or Escape to discard the draft.
+Custom dialogs can use `window.focus_component(dialog, preserve_edit=True)` when
+temporarily moving focus away from a DataGrid editor.
 Enter on a page or asset bookmark moves focus to that destination so you can
 continue with the arrow keys. Sample data stays local in memory.
 This interactive showcase is not the future visual application editor.
