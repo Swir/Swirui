@@ -183,6 +183,20 @@ def test_real_win32_pointer_animates_retained_button_in_persistent_wgpu_context(
         assert window.hovered_scene_node is None and window.focused_component is button
         controller.tick(1.0)
         assert button.opacity == pytest.approx(animator.spec.focus_opacity)
+
+        # The button still owns keyboard focus after moving away from the pointer.
+        clicks = []
+        button.on("click", clicks.append)
+        user32.SendMessageW(hwnd, 0x0100, 0x20, 1)  # WM_KEYDOWN, Space
+        app.process_events()
+        controller.tick(1.0)
+        assert button.pressed and button.opacity == pytest.approx(animator.spec.pressed_opacity)
+        assert not clicks
+        user32.SendMessageW(hwnd, 0x0101, 0x20, 0xC0000001)  # WM_KEYUP, Space
+        app.process_events()
+        controller.tick(1.0)
+        assert button.opacity == pytest.approx(animator.spec.focus_opacity)
+        assert window.focused_component is button and len(clicks) == 1
     finally:
         animator.dispose()
         controller.dispose()

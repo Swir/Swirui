@@ -566,6 +566,10 @@ In `examples/interaction_animation_demo.py`, hold the left mouse button
 to see the pressed opacity. A right or middle click keeps the hover
 appearance. If the left button is held, its pressed appearance lasts
 until the left button is released or the pointer leaves the control.
+To try the same effect from the keyboard, move the pointer away from
+the button, press Tab to focus it, then hold Space or Enter. The button
+uses its configured `pressed_opacity` while held. Releasing the key
+activates the button once and restores its focused appearance.
 
 ### Show more than one line in a tooltip
 

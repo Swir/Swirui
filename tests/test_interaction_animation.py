@@ -8,9 +8,11 @@ from swirui import (
     AnimationController,
     App,
     Button,
+    Expander,
     InteractionAnimationSpec,
     InteractionAnimator,
     InteractionPhase,
+    Switch,
     Window,
     mount,
 )
@@ -94,6 +96,60 @@ def test_secondary_mouse_button_preserves_hover_and_primary_press(secondary: Poi
     secondary_click(InteractionPhase.PRESSED, animator.spec.pressed_opacity)
     send(PlatformEventKind.POINTER_UP, PointerButton.LEFT)
     assert len(clicks) == 1 and animator.phase is InteractionPhase.HOVERED
+
+
+@pytest.mark.parametrize("key", [0x20, 0x0D], ids=["space", "enter"])
+def test_keyboard_activation_animates_the_button_once_and_preserves_focus(key: int) -> None:
+    controller, button, animator = _runtime()
+    window = controller.window
+    mount(window, button)
+    window.focus_component(button)
+    clicks = []
+    button.on("click", clicks.append)
+
+    def send(kind: PlatformEventKind, *, ctrl: bool = False) -> None:
+        window._apply_platform_event(
+            PlatformEvent(kind, NativeWindowHandle(1), key_code=key, ctrl=ctrl)
+        )
+
+    send(PlatformEventKind.KEY_DOWN, ctrl=True)
+    send(PlatformEventKind.KEY_UP, ctrl=True)
+    assert not button.pressed and animator.phase is InteractionPhase.FOCUSED
+    send(PlatformEventKind.KEY_DOWN)
+    assert button.pressed and animator.phase is InteractionPhase.PRESSED
+    controller.tick(animator.spec.duration / 2)
+    send(PlatformEventKind.KEY_DOWN)
+    controller.tick(animator.spec.duration / 2)
+    assert button.opacity == pytest.approx(animator.spec.pressed_opacity)
+    assert not clicks
+    send(PlatformEventKind.KEY_UP)
+    controller.tick(animator.spec.release_duration)
+    assert len(clicks) == 1 and not button.pressed
+    assert window.focused_component is button and animator.phase is InteractionPhase.FOCUSED
+    assert button.opacity == pytest.approx(animator.spec.focus_opacity)
+
+    send(PlatformEventKind.KEY_DOWN)
+    window.focus_component(None)
+    send(PlatformEventKind.KEY_UP)
+    assert animator.phase is InteractionPhase.IDLE and len(clicks) == 1
+
+
+def test_keyboard_press_on_a_switch_in_an_expander_animates_only_the_switch() -> None:
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window())
+    toggle = Switch("Show previews", bounds=Rect(0, 50, 180, 40))
+    header = Expander("Options", bounds=Rect(0, 0, 180, 40), content=toggle, expanded=True)
+    mount(window, header)
+    controller = AnimationController(app, window)
+    header_animation = InteractionAnimator(controller, header)
+    switch_animation = InteractionAnimator(controller, toggle)
+    window.focus_component(toggle)
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x20))
+    assert switch_animation.phase is InteractionPhase.PRESSED
+    assert header_animation.phase is InteractionPhase.IDLE
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_UP, handle, key_code=0x20))
+    assert toggle.checked and header.expanded and switch_animation.phase is InteractionPhase.FOCUSED
 
 
 def test_interaction_animator_retargets_from_current_presented_sample() -> None:

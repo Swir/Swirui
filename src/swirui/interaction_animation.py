@@ -157,12 +157,18 @@ class InteractionAnimator:
         self._transition()
 
     def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") != "enabled" or self.widget.enabled:
-            return
-        self._hovered = False
-        self._pressed = False
-        self._focused = False
-        self._transition()
+        reason = event.data.get("reason")
+        if reason == "enabled" and not self.widget.enabled:
+            self._hovered = False
+            self._pressed = False
+            self._focused = False
+            self._transition()
+        elif reason in ("key_down", "key_up") and event.data.get("component") is self.widget:
+            # Let the control decide which keys activate it.
+            pressed = getattr(self.widget, "pressed", None)
+            if isinstance(pressed, bool) and pressed != self._pressed:
+                self._pressed = pressed
+                self._transition()
 
     def _transition(self) -> None:
         if self._disposed:
