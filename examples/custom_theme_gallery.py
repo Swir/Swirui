@@ -1,14 +1,18 @@
 """Author and reuse a complete custom theme, including materials and depth."""
 
 from dataclasses import replace
+from functools import partial
 
 from swirui import (
     NEON_BLUE,
     App,
     Button,
     ButtonVariant,
+    Column,
+    CrossAxisAlignment,
     Input,
     Label,
+    MainAxisAlignment,
     Panel,
     SurfaceStyle,
     Switch,
@@ -16,78 +20,133 @@ from swirui import (
     ThemeSurface,
     Window,
     mount,
+    state_transaction,
 )
+from swirui.core import Event
 from swirui.rendering import Color, Rect, WgpuRenderer
 
 
 def make_package() -> ThemePackage:
-    ocean = replace(
-        NEON_BLUE, control_radius=20,
-        surface_style=SurfaceStyle(kind="glass", tint_opacity=.66, blur_radius=28,
-                                   elevation=14, glow_radius=20, depth_layers=3,
-                                   depth_spacing=12),
-    )
+    glass = SurfaceStyle(kind="glass", tint_opacity=.66, blur_radius=28, elevation=14,
+                         glow_radius=20, depth_layers=3, depth_spacing=12)
+    ocean = replace(NEON_BLUE, control_radius=20, surface_style=glass)
+    acrylic = replace(glass, kind="acrylic", grain_samples=48)
     return ThemePackage(
-        "Ocean Studio", {"glass": ocean, "acrylic": replace(ocean, surface_style=replace(
-            ocean.surface_style, kind="acrylic", grain_samples=48)),
-            "solid": replace(ocean, surface_style=replace(ocean.surface_style, kind="solid"))},
+        "Ocean Studio", {
+            "glass": ocean,
+            "acrylic": replace(ocean, surface_style=acrylic),
+            "solid": replace(ocean, surface_style=replace(glass, kind="solid")),
+        },
         "glass", description="A custom palette, material, glow and perspective backplates.",
     )
 
 
-def main() -> int:
+def build_window() -> Window:
     package = make_package()
-    root = Panel(bounds=Rect(0, 0, 1100, 760), theme=package.default,
-                 background=Color(.005, .009, .025))
-    root.add(
-        Panel(bounds=Rect(70, 260, 300, 300), background=Color(.01, .21, .36),
-              corner_radius=150),
-        Panel(bounds=Rect(760, 280, 240, 240), background=Color(.13, .04, .29),
-              corner_radius=120),
-    )
-    heading = Label("Glass / your own signature", bounds=Rect(80, 252, 500, 48), font_size=28)
-    surface = ThemeSurface(bounds=Rect(52, 226, 570, 380))
-    surface.add(
+    window = Window(title="SwirUI — Custom Materials", width=960, height=640,
+                    min_width=400, min_height=560)
+    initial = Rect(0, 0, 1, 1)
+    root = Panel(bounds=initial, theme=package.default, background=Color(.005, .009, .025))
+    ocean = Panel(bounds=initial, background=Color(.01, .21, .36), corner_radius=150)
+    violet = Panel(bounds=initial, background=Color(.13, .04, .29), corner_radius=120)
+    brand = Label("swir / custom materials", bounds=initial, font_size=19)
+    title = Label("Give your ideas depth.", bounds=initial, font_size=40, min_font_size=28)
+    footer = Label("", bounds=initial, font_size=18)
+    heading = Label("", bounds=Rect(0, 0, 1, 38), font_size=28, min_font_size=21)
+    surface = ThemeSurface(bounds=initial)
+    form = Column(bounds=initial, cross_alignment=CrossAxisAlignment.STRETCH,
+                  main_alignment=MainAxisAlignment.SPACE_BETWEEN)
+    action = Button("Start creating", bounds=Rect(0, 0, 240, 40))
+    action.set_layout_constraints(max_width=240)
+    form.add(
         heading,
-        Label("A workspace with dimension.", bounds=Rect(80, 312, 510, 36), font_size=20),
-        Input("Ocean Studio", bounds=Rect(80, 376, 510, 48), font_size=20),
-        Switch("Keep ideas flowing", bounds=Rect(80, 446, 480, 44), checked=True),
-        Button("Start creating", bounds=Rect(80, 518, 240, 48)),
+        Label("A workspace with dimension.", bounds=Rect(0, 0, 1, 28), font_size=20),
+        Input("Ocean Studio", bounds=Rect(0, 0, 1, 44), font_size=20),
+        Switch("Keep ideas flowing", bounds=Rect(0, 0, 1, 34), checked=True),
+        action,
     )
-    aside = ThemeSurface(bounds=Rect(686, 280, 340, 270),
+    surface.add(form)
+    aside = ThemeSurface(bounds=initial,
                          style=SurfaceStyle(kind="acrylic", tint_opacity=.8, elevation=8))
-    aside.add(
-        Label("Made by you.", bounds=Rect(710, 308, 290, 44), font_size=28),
-        Label("Your colors.\nYour materials.\nYour sense of depth.",
-              bounds=Rect(710, 378, 290, 100), font_size=19),
-    )
-    choices = {}
-    for index, name in enumerate(package.themes):
-        button = Button(name.title(), bounds=Rect(52 + index * 190, 148, 172, 46),
-                        variant=ButtonVariant.SECONDARY)
-        choices[name] = button
+    aside_title = Label("Made by you.", bounds=initial, font_size=28, min_font_size=18)
+    aside_copy = Label("Your colors.\nYour materials.\nYour sense of depth.",
+                       bounds=initial, font_size=19)
+    aside.add(aside_title, aside_copy)
+    choices = {
+        name: Button(name.title(), bounds=initial, variant=ButtonVariant.SECONDARY)
+        for name in package.themes
+    }
 
-    def choose(name: str) -> None:
+    def choose(name: str, _event: Event | None = None) -> None:
         root.theme = package.themes[name]
         heading.text = f"{name.title()} / your own signature"
         for key, button in choices.items():
             button.variant = ButtonVariant.PRIMARY if key == name else ButtonVariant.SECONDARY
 
     for name, button in choices.items():
-        button.on("click", lambda _, name=name: choose(name))
-    root.add(
-        Label("swir / custom materials", bounds=Rect(52, 24, 900, 36), font_size=19),
-        Label("Give your ideas depth.", bounds=Rect(52, 72, 980, 62), font_size=40),
-        *choices.values(), surface, aside,
-        Label("One theme. Your palette, glass, glow and layered perspective.",
-              bounds=Rect(52, 700, 980, 32), font_size=18),
-    )
-    choose("glass")
-    window = Window(title="SwirUI — Custom Materials", width=1100, height=760,
-                    min_width=1100, min_height=760)
+        button.on("click", partial(choose, name))
+    root.add(ocean, violet, brand, title, *choices.values(), surface, aside, footer)
+
+    def resize(*_args: object) -> None:
+        width, height = window.width, window.height
+        stacked = width < 800
+        tight = stacked or height < 680
+        content = min(996, width - 2 * max(20, width * .045))
+        left = (width - content) / 2
+        gap = 10 if tight else 18
+        choice_width = min(172, (content - (len(choices) - 1) * gap) / len(choices))
+        top = 148 if tight else 226
+        footer_top = height - (44 if tight else 60)
+        # Leave room for the projected backplates beyond the card bounds.
+        preview_width = content - 18 if stacked else (content - 48) * .61
+        preview_height = min(380, footer_top - top - (136 if stacked else 60))
+        inset = 16 if tight else 28
+        with state_transaction():
+            root.bounds = Rect(0, 0, width, height)
+            brand.bounds = Rect(left, 12 if tight else 24, content, 30)
+            title.bounds = Rect(left, 42 if tight else 72, content, 48 if tight else 62)
+            title.font_size = 32 if stacked else 40
+            for index, button in enumerate(choices.values()):
+                button.bounds = Rect(left + index * (choice_width + gap), 94 if tight else 148,
+                                     choice_width, 40 if tight else 46)
+            surface.bounds = Rect(left, top, preview_width, preview_height)
+            form.bounds = Rect(left + inset, top + inset, preview_width - 2 * inset,
+                               preview_height - 2 * inset)
+            ocean.bounds = Rect(left + 10, top + 18, preview_height * .8, preview_height * .8)
+
+            if stacked:
+                side = Rect(left, surface.bounds.bottom + 48, content, 76)
+                aside_title.bounds = Rect(side.x + 16, side.y + 21, content * .40, 36)
+                body_x = side.x + 24 + content * .40
+                aside_copy.bounds = Rect(body_x, side.y + 8, side.right - body_x - 12, 64)
+            else:
+                side_x = surface.bounds.right + 48
+                side_height = min(270, preview_height - 40)
+                side = Rect(side_x, top + (preview_height - side_height) / 2,
+                            left + content - side_x, side_height)
+                aside_title.bounds = Rect(side.x + 24, side.y + 26, side.width - 48, 42)
+                aside_copy.bounds = Rect(side.x + 24, side.y + 88, side.width - 48, 92)
+            aside.bounds = side
+            aside_copy.font_size = 15 if stacked else 19
+            diameter = min(side.height, side.width) * .86
+            violet.bounds = Rect(side.right - diameter, side.y, diameter, diameter)
+            narrow_footer = content < 540
+            footer.text = ("One theme. Your palette, glass, glow\nand layered perspective."
+                           if narrow_footer else
+                           "One theme. Your palette, glass, glow and layered perspective.")
+            footer.font_size = 15 if tight else 18
+            footer.bounds = Rect(left, footer_top, content, 40)
+
+    choose(package.default_theme)
+    resize()
+    window.on("resized", resize)
     mount(window, root)
+    return window
+
+
+def main() -> int:
     app = App("SwirUI Custom Materials", renderer=WgpuRenderer())
-    app.add_window(window)
+    app.add_window(build_window())
     return app.run()
 
 

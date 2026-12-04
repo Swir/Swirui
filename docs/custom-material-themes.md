@@ -112,3 +112,9 @@ Run `python examples/custom_theme_gallery.py` on Windows with the native package
 installed. Its `make_package()` function is an editable starting point, with
 glass/acrylic/solid variants. The companion
 `examples/themes/ocean-studio.swirui-theme.json` can be loaded directly.
+
+In the development checkout, resize the gallery down to 400 × 560 logical pixels.
+Below 800 logical pixels wide, the material notes move beneath the preview.
+Switch materials or resize while typing in the name field to see its value persist.
+
+![Ocean Studio at its minimum window size, with Acrylic selected and the material notes below the preview](screenshots/ocean-studio-compact.png)
