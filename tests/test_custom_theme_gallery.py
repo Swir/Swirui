@@ -1,5 +1,8 @@
 from pathlib import Path
 from runpy import run_path
+from unittest.mock import Mock
+
+import pytest
 
 from swirui import (
     AccessibilityRole,
@@ -59,8 +62,7 @@ def test_material_gallery_reflows_without_replacing_controls():
     field, = (widget for widget in primary.walk() if isinstance(widget, Input))
     switch, = (widget for widget in primary.walk() if isinstance(widget, Switch))
     choices = {widget.text: widget for widget in root.walk() if isinstance(widget, RadioButton)}
-    footer = next(widget for widget in root.children
-                  if isinstance(widget, Label) and widget.text.startswith("One theme."))
+    footer = next(widget for widget in root.children if widget.key == "export-status")
     choices["Acrylic"].checked = True
     field.value = "My studio"
     switch.checked = False
@@ -128,3 +130,58 @@ def test_light_and_dark_previews_keep_the_selected_material_and_edited_name():
 def test_default_gallery_package_matches_the_shipped_theme():
     shipped = ThemePackage.load(EXAMPLES / "themes/ocean-studio.swirui-theme.json")
     assert gallery["make_package"]().dumps() == shipped.dumps()
+
+
+@pytest.mark.parametrize(("dark", "material"), [(True, "Solid"), (False, "Acrylic")])
+def test_save_exports_the_named_palette_and_selected_default(tmp_path, monkeypatch, dark, material):
+    window = build_window()
+    widgets = list(window.root.walk())
+    field, = (w for w in widgets if isinstance(w, Input))
+    switch, = (w for w in widgets if isinstance(w, Switch))
+    action, = (w for w in widgets if isinstance(w, Button))
+    choice = next(w for w in widgets if isinstance(w, RadioButton) and w.text == material)
+    field.value = "  Bałtyk  "
+    switch.checked = dark
+    choice.checked = True
+    target = tmp_path / "Bałtyk.json"
+    choose = Mock(return_value=target)
+    monkeypatch.setattr(window, "choose_save_file", choose)
+    window.focus_component(action)
+    for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), key_code=13))
+    choose.assert_called_once()
+    package = ThemePackage.load(target)
+    assert package.name == "Bałtyk" and package.default_theme == material.lower()
+    assert package.default == window.root.theme
+    assert set(package.themes) == {"glass", "acrylic", "solid"}
+    for key, theme in package.themes.items():
+        assert theme.surface_style.kind == key and theme.palette == package.default.palette
+    assert window.focused_component is action and field.value == "  Bałtyk  "
+    status = next(w for w in widgets if w.key == "export-status")
+    assert "Saved" in status.text
+    message = status.text
+    window.resize(400, 560)
+    assert status.text == message
+
+
+def test_export_recovers_from_invalid_name_cancellation_and_save_errors(tmp_path, monkeypatch):
+    window = build_window()
+    widgets = list(window.root.walk())
+    field, = (w for w in widgets if isinstance(w, Input))
+    action, = (w for w in widgets if isinstance(w, Button))
+    target = tmp_path / "theme.json"
+    choose = Mock(side_effect=[None, NotImplementedError(), tmp_path / "missing" / "file", target])
+    monkeypatch.setattr(window, "choose_save_file", choose)
+    field.value = "   "
+    action.emit("click")
+    choose.assert_not_called()
+    assert window.focused_component is field
+    status = next(w for w in widgets if w.key == "export-status")
+    assert "name" in status.text
+    field.value = "My glass"
+    for expected in ("cancelled", "unavailable", "retry", "Saved"):
+        action.emit("click")
+        assert expected in status.text
+        assert target.exists() == (expected == "Saved")
+        assert field.value == "My glass"
+    assert ThemePackage.load(target).name == "My glass"

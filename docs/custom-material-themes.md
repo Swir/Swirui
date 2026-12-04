@@ -112,8 +112,7 @@ Run `python examples/custom_theme_gallery.py` on Windows with the native package
 installed. Call `make_package()` for the dark Ocean Studio palette or pass
 your own `Theme` to `make_package(base)` to reuse its glass, acrylic and solid
 materials. The companion `examples/themes/ocean-studio.swirui-theme.json`
-contains the dark package. To share the sample's daylight palette, call
-`make_package(OCEAN_LIGHT).save("ocean-daylight.json")` in the example.
+contains the dark package.
 
 In the development checkout, resize the gallery down to 400 × 560 logical pixels.
 Below 800 logical pixels wide, the material notes move beneath the preview.
@@ -121,8 +120,26 @@ Press Tab to focus the selected material. Use Left or Right to compare Glass,
 Acrylic and Solid. Tab moves on to the name field, and Shift+Tab returns to the
 selected material. From the name field, press Tab and then Space on **Dark
 appearance** to switch the palette. This keeps your material, text and keyboard
-focus in place. Both previews below show Acrylic at 400 × 560.
+focus in place.
+
+To use the preview in your own app, enter a theme name and choose **Save
+theme…**. Pick a JSON file in the Windows dialog. The file contains Glass,
+Acrylic and Solid in the active palette, with the selected material as the
+default. Cancelling leaves your edits in place. Use `ThemePackage.load()` to
+open the file in your app.
+
+```python
+from swirui import ThemePackage
+
+theme = ThemePackage.load("ocean-studio.json")
+panel.theme = theme.default
+# Switch to another material from the same file.
+panel.theme = theme.themes["glass"]
+```
+
+Both previews below show Acrylic at 400 × 560. The light preview shows the
+confirmation after saving the theme named Bałtyk.
 
 | Dark appearance | Light appearance |
 | --- | --- |
-| ![Deep navy canvas with cyan Acrylic layers](screenshots/ocean-studio-compact.png) | ![Pale blue canvas with teal controls and dark lettering](screenshots/ocean-studio-light.png) |
+| ![Dark Acrylic preview with the theme name and Save theme button](screenshots/ocean-studio-compact.png) | ![Light Acrylic preview confirming that Bałtyk was saved with Acrylic as the default](screenshots/ocean-studio-light.png) |

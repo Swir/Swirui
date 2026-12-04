@@ -59,18 +59,21 @@ def build_window() -> Window:
     violet = Panel(bounds=initial, corner_radius=120)
     brand = Label("swir / custom materials", bounds=initial, font_size=19)
     title = Label("Give your ideas depth.", bounds=initial, font_size=40, min_font_size=28)
-    footer = Label("", bounds=initial, font_size=18)
+    footer = Label("Save your palette and all three materials.", key="export-status",
+                   bounds=initial, font_size=18)
     heading = Label("", bounds=Rect(0, 0, 1, 38), font_size=28, min_font_size=21)
     surface = ThemeSurface(bounds=initial)
     form = Column(bounds=initial, cross_alignment=CrossAxisAlignment.STRETCH,
                   main_alignment=MainAxisAlignment.SPACE_BETWEEN)
-    action = Button("Start creating", bounds=Rect(0, 0, 240, 40))
+    project = Input("Ocean Studio", bounds=Rect(0, 0, 1, 44), font_size=20,
+                    accessible_name="Theme name", placeholder="Theme name", max_length=120)
+    action = Button("Save theme…", bounds=Rect(0, 0, 240, 40), text_align="center")
     dark_mode = Switch("Dark appearance", bounds=Rect(0, 0, 1, 34), checked=True)
     action.set_layout_constraints(max_width=240)
     form.add(
         heading,
-        Label("A workspace with dimension.", bounds=Rect(0, 0, 1, 28), font_size=20),
-        Input("Ocean Studio", bounds=Rect(0, 0, 1, 44), font_size=20),
+        Label("Theme name", bounds=Rect(0, 0, 1, 28), font_size=18),
+        project,
         dark_mode,
         action,
     )
@@ -87,12 +90,14 @@ def build_window() -> Window:
                for name in dark_package.themes}
     picker.add(*choices.values())
 
+    def current_package() -> ThemePackage:
+        return dark_package if dark_mode.checked else light_package
+
     def update_preview(_event: Event) -> None:
         name = next((name for name, option in choices.items() if option.checked), None)
         if name is None:  # The outgoing radio clears before the new radio takes its place.
             return
-        package = dark_package if dark_mode.checked else light_package
-        theme = package.themes[name]
+        theme = current_package().themes[name]
         canvas = theme.surface_color("canvas")
         accent = theme.surface_color("accent")
         dusk = mix_linear_colors(accent, theme.surface_color("error"), .68)
@@ -103,6 +108,28 @@ def build_window() -> Window:
             violet.background = mix_linear_colors(canvas, dusk, .32)
             heading.text = f"{name.title()} / your own signature"
 
+    def save_theme(_event: Event) -> None:
+        material = surface.effective_style.kind
+        try:
+            package = replace(current_package(), name=project.value.strip(), default_theme=material)
+        except ValueError:
+            footer.text = "Enter a valid theme name before saving."
+            window.focus_component(project)
+            return
+        try:
+            target = window.choose_save_file("ocean-studio.json", title="Save SwirUI theme")
+            if target is None:
+                footer.text = "Save cancelled."
+                return
+            package.save(target)
+        except NotImplementedError:
+            footer.text = "Save dialog unavailable on this platform."
+        except OSError:
+            footer.text = "Could not save. Check the location and retry."
+        else:
+            footer.text = f"Saved with {material.title()} as the default."
+
+    action.on("click", save_theme)
     for control in (*choices.values(), dark_mode):
         control.on("changed", update_preview)
     root.add(ocean, violet, brand, title, picker, surface, aside, footer)
@@ -150,10 +177,6 @@ def build_window() -> Window:
             aside_copy.font_size = 15 if stacked else 19
             diameter = min(side.height, side.width) * .86
             violet.bounds = Rect(side.right - diameter, side.y, diameter, diameter)
-            narrow_footer = content < 540
-            footer.text = ("One theme. Your palette, glass, glow\nand layered perspective."
-                           if narrow_footer else
-                           "One theme. Your palette, glass, glow and layered perspective.")
             footer.font_size = 15 if tight else 18
             footer.bounds = Rect(left, footer_top, content, 40)
 
