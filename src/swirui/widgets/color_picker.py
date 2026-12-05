@@ -169,6 +169,7 @@ class ColorPicker(Widget):
         self._font_family = family
         self._active_channel: ColorChannel = "hue"
         self._drag_channel: ColorChannel | None = None
+        self._thumb_grab: tuple[float, float] | None = None
         self._focused = False
         super().__init__(
             bounds=bounds,
@@ -633,14 +634,14 @@ class ColorPicker(Widget):
 
     def _channel_hit(
         self, x: float, y: float,
-    ) -> tuple[ColorChannel, Literal["caption", "track"]] | None:
+    ) -> tuple[ColorChannel, Literal["caption", "thumb", "track"]] | None:
         columns, _ = self._channel_layout()
         pad = self._THUMB_OVERHANG
         for channel in self.channels:
             track = self.track_bounds(channel)
-            # The painted tip of the thumb extends into the caption row.
-            if (track.x <= x <= track.right and track.y - self._LABEL_HEIGHT <= y < track.y
-                    and not self._thumb_outline(channel, track).contains(Point(x, y))):
+            if track.width > 0 and self._thumb_outline(channel, track).contains(Point(x, y)):
+                return channel, "thumb"
+            if track.x <= x <= track.right and track.y - self._LABEL_HEIGHT <= y < track.y:
                 return channel, "caption"
             in_column = columns == 1 or track.x - pad <= x <= track.right + pad
             if in_column and track.y - pad <= y <= track.bottom + pad:
@@ -649,6 +650,13 @@ class ColorPicker(Widget):
 
     def _value_from_x(self, channel: ColorChannel, x: float) -> float:
         track = self.track_bounds(channel)
+        if self._thumb_grab is not None:
+            start_value, offset = self._thumb_grab
+            if track.width <= 0:
+                return start_value
+            # Project the grab point onto the current track in case the picker reflowed.
+            start_x = track.x + start_value * track.width + offset
+            return _clamp_unit(start_value + (x - start_x) / track.width)
         if track.width <= 0.0:
             return 0.0
         return _clamp_unit((x - track.x) / track.width)
@@ -674,9 +682,16 @@ class ColorPicker(Widget):
         if part == "caption":
             return
         self._drag_channel = channel
+        self._thumb_grab = None
+        if part == "thumb":
+            track = self.track_bounds(channel)
+            start = self.channel_value(channel)
+            self._thumb_grab = (start, platform.x - (track.x + start * track.width))
         if self.mounted_window is not None:
             self.mounted_window.capture_pointer(self)
-        self.set_channel_value(channel, self._value_from_x(channel, platform.x), input_event=event)
+        if part == "track" and self._drag_channel is not None:
+            self.set_channel_value(channel, self._value_from_x(channel, platform.x),
+                                   input_event=event)
 
     def _on_pointer_move(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_MOVE)
@@ -704,6 +719,7 @@ class ColorPicker(Widget):
                 input_event=event,
             )
         self._drag_channel = None
+        self._thumb_grab = None
 
     def _on_key_down(self, event: Event) -> None:
         if event.source is not self or event.default_prevented:
@@ -772,6 +788,7 @@ class ColorPicker(Widget):
         changed = self._focused or self._drag_channel is not None
         self._focused = False
         self._drag_channel = None
+        self._thumb_grab = None
         if self.mounted_window is not None:
             self.mounted_window.release_pointer_capture(self)
         if changed:
@@ -779,6 +796,7 @@ class ColorPicker(Widget):
 
     def _on_capture_lost(self, _event: Event) -> None:
         self._drag_channel = None
+        self._thumb_grab = None
 
 
 __all__ = ["ColorChannel", "ColorPicker"]

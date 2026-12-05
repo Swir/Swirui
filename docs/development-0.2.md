@@ -229,7 +229,9 @@ and press Ctrl+V. This sets the accent to the same color as the dark picker surf
 Press Down or click **Saturation** to select that channel. You can also click
 its numeric readout. The swatch keeps its current color while the short bar
 moves to the selected channel. Left and Right then adjust that channel.
-Click or drag the colored track to set its value directly.
+Click the colored track to set its value directly. To fine-tune an existing
+color, grab the handle and drag. Pressing and releasing on the handle without
+moving leaves the exact HEX value intact.
 
 ![The dark Palette notebook with accent #15171F and a bright bar beside Saturation](screenshots/notebook-active-channel.png)
 

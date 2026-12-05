@@ -73,9 +73,9 @@ def test_compact_channel_geometry_and_pointer_capture_survive_resize(alpha):
 
         pointer(PlatformEventKind.POINTER_DOWN, (hue.right + saturation.x) / 2, hue.y + 8)
         assert window.pointer_capture_component is None
-        pointer(PlatformEventKind.POINTER_DOWN, last.x + last.width / 2, last.y + 8)
+        pointer(PlatformEventKind.POINTER_DOWN, last.x + last.width / 4, last.y + 8)
         assert picker.active_channel == selected and window.pointer_capture_component is picker
-        assert picker.channel_value(selected) == pytest.approx(.5)
+        assert picker.channel_value(selected) == pytest.approx(.25)
         pointer(PlatformEventKind.POINTER_MOVE, hue.x - 10, hue.y)
         assert picker.channel_value(selected) == 0 and picker.channel_value("hue") == old_hue
         picker.bounds = Rect(16, 18, 360, 300)
@@ -135,6 +135,62 @@ def test_thumb_tip_remains_draggable_beside_selectable_captions():
         x=track.right + 8, y=track.bottom + 8,
     ))
     assert picker.hex_value == "#CA795DFF" and window.pointer_capture_component is None
+
+
+@pytest.mark.parametrize(("channel", "hex_value"), [
+    ("hue", "#CA795DBF"), ("saturation", "#CA795DBF"), ("value", "#CA795DBF"),
+    ("alpha", "#CA795DBF"), ("alpha", "#CA795D00"), ("alpha", "#CA795DFF"),
+])
+def test_channel_thumb_keeps_exact_value_and_grab_position(channel, hex_value):
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), value=Color.from_hex(hex_value))
+    window = Window(width=400, height=230)
+    mount(window, picker)
+    track = picker.track_bounds(channel)
+    thumb = next(n.bounds for n in window.scene.walk() if n.key == f"{picker.key}:thumb:{channel}")
+    start = picker.channel_value(channel)
+    direction = 1 if start <= .5 else -1
+    grab = thumb.x + (2.5 if direction > 0 else .5)
+    changes = []
+    picker.on("color_changed", changes.append)
+
+    def pointer(kind, x, y):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), x=x, y=y,
+                                                   button=PointerButton.LEFT))
+
+    y = track.y - 2
+    pointer(PlatformEventKind.POINTER_DOWN, grab, y)
+    assert picker.active_channel == channel and window.pointer_capture_component is picker
+    assert picker.channel_value(channel) == start and not changes
+    pointer(PlatformEventKind.POINTER_MOVE, grab + direction * 10, y)
+    assert picker.channel_value(channel) == pytest.approx(start + direction * 10 / track.width)
+    pointer(PlatformEventKind.POINTER_UP, grab, track.bottom + 10)
+    assert picker.channel_value(channel) == start and picker.hex_value == hex_value
+    assert len(changes) == 2 and window.pointer_capture_component is None
+
+
+def test_thumb_grab_follows_a_reflowed_track_and_ends_on_capture_loss():
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), value=Color.from_hex("#CA795DBF"))
+    window = Window(width=450, height=350)
+    mount(window, picker)
+    start = picker.channel_value("alpha")
+    track = picker.track_bounds("alpha")
+    offset = 2.0
+
+    def pointer(kind, x, y):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), x=x, y=y,
+                                                   button=PointerButton.LEFT))
+
+    pointer(PlatformEventKind.POINTER_DOWN, track.x + start * track.width + offset, track.y + 8)
+    picker.bounds = Rect(20, 20, 420, 300)
+    full = picker.track_bounds("alpha")
+    pointer(PlatformEventKind.POINTER_MOVE, full.x + .625 * full.width + offset, full.bottom + 5)
+    assert picker.channel_value("alpha") == pytest.approx(.625)
+    window.release_pointer_capture(picker)
+    pointer(PlatformEventKind.POINTER_UP, full.right, full.y)
+    assert picker.channel_value("alpha") == pytest.approx(.625)
+    pointer(PlatformEventKind.POINTER_DOWN, full.x + full.width / 4, full.y + 8)
+    pointer(PlatformEventKind.POINTER_UP, full.x + full.width / 4, full.y + 8)
+    assert picker.channel_value("alpha") == .25
 
 
 def test_compact_picker_keeps_hex_and_channel_text_at_the_authored_size():
