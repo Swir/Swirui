@@ -62,6 +62,9 @@ their row has room. Clicking any visible line activates the control.
 Use `auto_height=True` in a layout to let the row grow as a form narrows.
 [Try a resizable settings form](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#size-settings-rows-to-their-captions).
 
+In the development checkout, Space, Return and keypad Enter activate focused
+buttons, checkboxes, radio buttons, switches and disclosure headers on macOS and X11.
+
 Project names and card headings now adjust their type size to the width of
 each appearance pane. Use `Label(..., font_size=31, min_font_size=16)` for
 the same behavior in your own app. [See a narrow preview with long names](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#fit-a-heading-to-its-panel).

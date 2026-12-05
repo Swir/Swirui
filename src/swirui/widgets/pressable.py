@@ -7,7 +7,11 @@ from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 
 from .base import Widget
 
-_ACTIVATION_KEYS = (0x0D, 0x20)  # Enter, Space
+_WIN32_ACTIVATION_KEYS = (0x0D, 0x20)  # Enter, Space
+_ACTIVATION_KEYS = {
+    "cocoa": (0x24, 0x4C, 0x31),  # Return, keypad Enter, Space (hardware codes)
+    "x11": (0xFF0D, 0xFF8D, 0x20),  # Return, keypad Enter, Space (keysyms)
+}
 
 
 class _PressableWidget(Widget):
@@ -71,9 +75,15 @@ class _PressableWidget(Widget):
         self._set_interaction_state(pressed=False, reason="pointer_up")
         return activate
 
+    def _activation_keys(self) -> tuple[int, ...]:
+        window = self.mounted_window
+        backend = window._platform_backend if window is not None else None
+        name = backend.name if backend is not None else "win32"
+        return _ACTIVATION_KEYS.get(name, _WIN32_ACTIVATION_KEYS)
+
     def _on_key_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if native is None or native.key_code not in _ACTIVATION_KEYS or not self.enabled:
+        if native is None or native.key_code not in self._activation_keys() or not self.enabled:
             return
         if native.ctrl or native.alt or native.meta:
             return
@@ -83,7 +93,7 @@ class _PressableWidget(Widget):
 
     def _finish_key_press(self, event: Event) -> bool:
         native = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if native is None or native.key_code not in _ACTIVATION_KEYS:
+        if native is None or native.key_code not in self._activation_keys():
             return False
         modified = native.ctrl or native.alt or native.meta
         if not modified:

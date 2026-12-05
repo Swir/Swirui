@@ -576,6 +576,11 @@ While Space or Enter is held, you can move the mouse off the control
 or click it with the left button. Releasing the key performs the
 action once while the control has focus.
 
+In the development checkout, open `python examples/responsive_export_settings.py`
+and Tab to the copyright option. On macOS or X11, Space, Return and keypad Enter
+change the focused option on release. On a US Mac keyboard, pressing W or U
+leaves the setting untouched.
+
 ### Show more than one line in a tooltip
 
 Give the tooltip a box tall enough for your hint. Insert a line break before

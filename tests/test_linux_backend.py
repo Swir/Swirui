@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 import time
@@ -46,6 +47,42 @@ def test_x11_normalizes_tab_and_pointer_buttons() -> None:
     assert LinuxX11PlatformBackend._pointer_button(2) is PointerButton.MIDDLE
     assert LinuxX11PlatformBackend._pointer_button(3) is PointerButton.RIGHT
     assert LinuxX11PlatformBackend._pointer_button(4) is None
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_checkbox_activates_on_return_and_keypad_enter():
+    from swirui import App, Checkbox, Window, mount
+    from swirui.platforms.linux import LinuxX11PlatformBackend, _XEvent
+    from swirui.rendering import NullRenderer, Rect
+
+    backend = LinuxX11PlatformBackend()
+    app = App(platform_backend=backend, renderer=NullRenderer())
+    window = app.add_window(Window())
+    option = Checkbox("Include copyright", bounds=Rect(16, 16, 240, 32))
+    mount(window, option)
+    try:
+        app.start()
+        app.process_events()
+        window.focus_component(option)
+        x11, display = backend._x11, backend._display
+        x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x11.XKeysymToKeycode.restype = ctypes.c_uint8
+        x11.XPutBackEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XEvent)]
+        for keysym in (0xFF0D, 0xFF8D, 0x20):
+            option.checked = False
+            event = _XEvent()
+            event.xkey.display = display
+            event.xkey.window = window.native_handle.value
+            event.xkey.keycode = x11.XKeysymToKeycode(display, keysym)
+            assert event.xkey.keycode
+            for kind in (2, 3):  # KeyPress, KeyRelease
+                event.type = kind
+                x11.XPutBackEvent(display, ctypes.byref(event))
+                app.process_events()
+                assert option.pressed is (kind == 2)
+            assert option.checked
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")

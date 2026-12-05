@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import sys
 import time
 
@@ -27,6 +28,47 @@ def test_cocoa_normalizes_tab_key_code() -> None:
     assert MacOSCocoaPlatformBackend._normalize_key_code(48) == 0x09
     assert MacOSCocoaPlatformBackend._normalize_key_code(0) == 0
     assert MacOSCocoaPlatformBackend._normalize_key_code(12) == 12
+
+
+def test_cocoa_checkbox_activates_on_space_and_return_but_not_letters():
+    from swirui import App, Checkbox, Window, mount
+    from swirui.platforms.macos import MacOSCocoaPlatformBackend, _NSPoint
+    from swirui.rendering import NullRenderer, Rect
+
+    backend = MacOSCocoaPlatformBackend()
+    app = App(platform_backend=backend, renderer=NullRenderer())
+    window = app.add_window(Window())
+    option = Checkbox("Include copyright", bounds=Rect(16, 16, 240, 32))
+    mount(window, option)
+    try:
+        app.start()
+        app.process_events()
+        window.focus_component(option)
+        number = backend._send(window.native_handle.value, "windowNumber", ctypes.c_long)
+        for code, char, activates in (
+            (13, "w", False), (32, "u", False), (49, " ", True),
+            (36, "\r", True), (76, "\x03", True),
+        ):
+            option.checked = False
+            chars = backend._ns_string(char)
+            for kind in (10, 11):  # NSEventTypeKeyDown, NSEventTypeKeyUp
+                event = backend._send(
+                    backend._class("NSEvent"),
+                    "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:"
+                    "characters:charactersIgnoringModifiers:isARepeat:keyCode:",
+                    ctypes.c_void_p,
+                    (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
+                     ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool,
+                     ctypes.c_ushort),
+                    kind, _NSPoint(0, 0), 0, 0, number, None, chars, chars, False, code,
+                )
+                backend._send(backend._application, "postEvent:atStart:", None,
+                              (ctypes.c_void_p, ctypes.c_bool), event, True)
+                app.process_events()
+                assert option.pressed is (activates and kind == 10)
+            assert option.checked is activates
+    finally:
+        app.stop()
 
 
 def test_cocoa_creates_shows_resizes_and_destroys_real_window() -> None:

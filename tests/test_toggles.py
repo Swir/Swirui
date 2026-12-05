@@ -252,6 +252,37 @@ def test_switch_keyboard_activation_updates_knob_and_semantics() -> None:
     assert semantics.focused is True
 
 
+@pytest.mark.parametrize(("backend", "code", "activates"), [
+    ("cocoa", 0x31, True),   # Space
+    ("cocoa", 0x24, True),   # Return
+    ("cocoa", 0x4C, True),   # Keypad Enter
+    ("cocoa", 0x0D, False),  # W on a US keyboard
+    ("cocoa", 0x20, False),  # U on a US keyboard
+    ("x11", 0xFF0D, True),   # Return
+    ("x11", 0xFF8D, True),   # Keypad Enter
+    ("x11", 0x20, True),
+    ("win32", 0x31, False),  # 1
+    ("win32", 0x24, False),  # Home
+    ("win32", 0x20, True),
+    ("win32", 0x0D, True),
+])
+def test_export_setting_uses_activation_keys_from_its_own_backend(backend, code, activates):
+    window = Window()
+    option = Checkbox("Include copyright", bounds=Rect(8, 8, 280, 40))
+    mount(window, option)
+    window._platform_backend = SimpleNamespace(name=backend)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", lambda event: changes.append(event.data["checked"]))
+
+    _key(window, PlatformEventKind.KEY_DOWN, code)
+    assert option.pressed is activates and not option.checked
+    _key(window, PlatformEventKind.KEY_DOWN, code)
+    _key(window, PlatformEventKind.KEY_UP, code)
+    assert not option.pressed and option.accessible_checked is activates
+    assert changes == ([True] if activates else [])
+
+
 def test_radio_group_keeps_one_checked_and_emits_both_state_changes() -> None:
     root = Component("quality")
     balanced = RadioButton(
