@@ -578,8 +578,13 @@ Short color pickers can also show the four channels in two columns, keeping
 opacity within reach. [Try the compact ink inspector](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-opacity-in-a-short-inspector).
 On Windows, focus a picker and press Ctrl+V to apply an exact HEX value,
 or Ctrl+C to copy the current color with its opacity. [Try a brand color](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
+In the development checkout after beta 7, a short bar marks the channel that the
+arrow keys adjust. Click a channel name or its numeric readout to select it
+without changing the color. Its caption stays readable even when your accent matches the
+picker surface. [See the active channel in Palette notebook](docs/development-0.2.md#find-the-active-color-channel).
 Checkerboards show transparency,
-and dragging a channel continues outside the control until release or loss of capture.
+and grabbing a channel handle keeps its exact value until you move it. You can
+drag outside the control and release there.
 
 `python examples/workbench_gallery.py` combines a docked code editor, notes, inspector
 and local command console. PropertyGrid/Inspector and DockWorkspace inherit normal

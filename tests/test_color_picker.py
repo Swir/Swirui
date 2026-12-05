@@ -1,11 +1,55 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
-from swirui import ColorPicker, Window, mount
+from swirui import FUTURE_DARK, FUTURE_LIGHT, ColorPicker, Panel, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering import Color, Rect
+from swirui.rendering import Color, Rect, SceneNode
+
+
+@pytest.mark.parametrize(("theme", "accent", "role"), [
+    (FUTURE_DARK, "#15171F", "text"),
+    (FUTURE_LIGHT, "#FFFFFF", "text"),
+    (FUTURE_LIGHT, "#777777", "text"),
+    (FUTURE_LIGHT, "#686868", "accent"),
+])
+def test_active_channel_ink_and_marker_follow_the_palette(theme, accent, role):
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), key="ink")
+    panel = Panel(bounds=Rect(0, 0, 400, 220), theme=theme).add(picker)
+    picker.activate_channel("saturation")
+    panel.theme = theme.with_accent(accent)
+    nodes = {node.key: node for node in picker.build_scene_node().walk()}
+    label = nodes["ink:label:saturation"]
+    assert label.fill == panel.theme.text_color(role)
+    assert nodes["ink:label:hue"].fill == panel.theme.text_color("muted")
+    marker = nodes["ink:channel-marker:saturation"]
+    assert marker.fill == panel.theme.surface_color(role)
+    assert not marker.hit_testable
+    assert picker.track_bounds("hue").right < marker.bounds.x
+    assert marker.bounds.right <= label.bounds.x
+    assert "ink:channel-marker:hue" not in nodes
+
+    picker.enabled = False
+    disabled = {node.key: node for node in picker.build_scene_node().walk()}
+    assert disabled["ink:label:saturation"].fill == panel.theme.text_color("disabled_text")
+    assert "ink:channel-marker:saturation" not in disabled
+
+
+@pytest.mark.parametrize(("surface", "accent", "text", "expected"), [
+    ("#FFFFFF", "#00000008", "#333333", "#333333"),
+    ("#FFFFFF", "#000000FE", "#333333", "#000000FE"),
+    ("#FFFFFF", "#FFFFFF", "#EEEEEE", "#000000"),
+    ("#181818", "#202020", "#242424", "#FFFFFF"),
+    ("#FFFFFF80", "#121212", "#333333", "#333333"),
+])
+def test_active_label_with_transparent_or_low_contrast_inks(surface, accent, text, expected):
+    palette = replace(FUTURE_LIGHT.palette, surface=surface, accent=accent, text=text)
+    picker = ColorPicker(bounds=Rect(0, 0, 360, 200), theme=replace(FUTURE_LIGHT, palette=palette))
+    label = next(n for n in picker.build_scene_node().walk() if n.key.endswith(":label:hue"))
+    assert label.fill == Color.from_hex(expected)
 
 
 @pytest.mark.parametrize("alpha", [True, False])
@@ -29,9 +73,9 @@ def test_compact_channel_geometry_and_pointer_capture_survive_resize(alpha):
 
         pointer(PlatformEventKind.POINTER_DOWN, (hue.right + saturation.x) / 2, hue.y + 8)
         assert window.pointer_capture_component is None
-        pointer(PlatformEventKind.POINTER_DOWN, last.x + last.width / 2, last.y + 8)
+        pointer(PlatformEventKind.POINTER_DOWN, last.x + last.width / 4, last.y + 8)
         assert picker.active_channel == selected and window.pointer_capture_component is picker
-        assert picker.channel_value(selected) == pytest.approx(.5)
+        assert picker.channel_value(selected) == pytest.approx(.25)
         pointer(PlatformEventKind.POINTER_MOVE, hue.x - 10, hue.y)
         assert picker.channel_value(selected) == 0 and picker.channel_value("hue") == old_hue
         picker.bounds = Rect(16, 18, 360, 300)
@@ -43,6 +87,110 @@ def test_compact_channel_geometry_and_pointer_capture_survive_resize(alpha):
         assert picker.track_bounds("saturation").x == picker.track_bounds("hue").x
     finally:
         runtime.unmount()
+
+
+@pytest.mark.parametrize("height", [170, 300])
+@pytest.mark.parametrize("part", ["label", "value"])
+def test_channel_caption_selects_the_target_for_keyboard_edits(height, part):
+    window = Window(width=400, height=340)
+    picker = ColorPicker(bounds=Rect(16, 18, 360, height), value=Color.from_hex("#CA795DBF"))
+    mount(window, picker)
+    track = picker.track_bounds("alpha")
+    changes = []
+    picker.on("color_changed", changes.append)
+    x = track.x + 10 if part == "label" else track.right - 12
+    # The last pixels of the caption also lie in the track's padded hit target.
+    y = track.y - 8 if part == "label" else track.y - 2
+
+    def pointer(kind, px, py):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), x=px, y=py,
+                                                   button=PointerButton.LEFT))
+
+    pointer(PlatformEventKind.POINTER_DOWN, x, y)
+    assert window.focused_component is picker and picker.active_channel == "alpha"
+    assert window.pointer_capture_component is None
+    pointer(PlatformEventKind.POINTER_MOVE, track.x, track.y + 8)
+    pointer(PlatformEventKind.POINTER_UP, track.x, track.y + 8)
+    assert picker.hex_value == "#CA795DBF" and not changes
+    snapshot = picker.accessibility_snapshot(focused=picker)
+    assert [node.name for node in snapshot.children if node.active] == ["Alpha"]
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                                               key_code=0x27))
+    assert picker.hex_value == "#CA795DC2" and len(changes) == 1
+
+
+def test_thumb_tip_remains_draggable_beside_selectable_captions():
+    window = Window(width=400, height=230)
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), value=Color.from_hex("#CA795DBF"))
+    mount(window, picker)
+    track = picker.track_bounds("alpha")
+    tip = next(n for n in window.scene.walk() if n.key == f"{picker.key}:thumb-outline:alpha")
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, NativeWindowHandle(1), button=PointerButton.LEFT,
+        x=tip.bounds.x + tip.bounds.width / 2, y=track.y - 2,
+    ))
+    assert picker.active_channel == "alpha" and window.pointer_capture_component is picker
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_UP, NativeWindowHandle(1), button=PointerButton.LEFT,
+        x=track.right + 8, y=track.bottom + 8,
+    ))
+    assert picker.hex_value == "#CA795DFF" and window.pointer_capture_component is None
+
+
+@pytest.mark.parametrize(("channel", "hex_value"), [
+    ("hue", "#CA795DBF"), ("saturation", "#CA795DBF"), ("value", "#CA795DBF"),
+    ("alpha", "#CA795DBF"), ("alpha", "#CA795D00"), ("alpha", "#CA795DFF"),
+])
+def test_channel_thumb_keeps_exact_value_and_grab_position(channel, hex_value):
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), value=Color.from_hex(hex_value))
+    window = Window(width=400, height=230)
+    mount(window, picker)
+    track = picker.track_bounds(channel)
+    thumb = next(n.bounds for n in window.scene.walk() if n.key == f"{picker.key}:thumb:{channel}")
+    start = picker.channel_value(channel)
+    direction = 1 if start <= .5 else -1
+    grab = thumb.x + (2.5 if direction > 0 else .5)
+    changes = []
+    picker.on("color_changed", changes.append)
+
+    def pointer(kind, x, y):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), x=x, y=y,
+                                                   button=PointerButton.LEFT))
+
+    y = track.y - 2
+    pointer(PlatformEventKind.POINTER_DOWN, grab, y)
+    assert picker.active_channel == channel and window.pointer_capture_component is picker
+    assert picker.channel_value(channel) == start and not changes
+    pointer(PlatformEventKind.POINTER_MOVE, grab + direction * 10, y)
+    assert picker.channel_value(channel) == pytest.approx(start + direction * 10 / track.width)
+    pointer(PlatformEventKind.POINTER_UP, grab, track.bottom + 10)
+    assert picker.channel_value(channel) == start and picker.hex_value == hex_value
+    assert len(changes) == 2 and window.pointer_capture_component is None
+
+
+def test_thumb_grab_follows_a_reflowed_track_and_ends_on_capture_loss():
+    picker = ColorPicker(bounds=Rect(16, 18, 360, 170), value=Color.from_hex("#CA795DBF"))
+    window = Window(width=450, height=350)
+    mount(window, picker)
+    start = picker.channel_value("alpha")
+    track = picker.track_bounds("alpha")
+    offset = 2.0
+
+    def pointer(kind, x, y):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), x=x, y=y,
+                                                   button=PointerButton.LEFT))
+
+    pointer(PlatformEventKind.POINTER_DOWN, track.x + start * track.width + offset, track.y + 8)
+    picker.bounds = Rect(20, 20, 420, 300)
+    full = picker.track_bounds("alpha")
+    pointer(PlatformEventKind.POINTER_MOVE, full.x + .625 * full.width + offset, full.bottom + 5)
+    assert picker.channel_value("alpha") == pytest.approx(.625)
+    window.release_pointer_capture(picker)
+    pointer(PlatformEventKind.POINTER_UP, full.right, full.y)
+    assert picker.channel_value("alpha") == pytest.approx(.625)
+    pointer(PlatformEventKind.POINTER_DOWN, full.x + full.width / 4, full.y + 8)
+    pointer(PlatformEventKind.POINTER_UP, full.x + full.width / 4, full.y + 8)
+    assert picker.channel_value("alpha") == .25
 
 
 def test_compact_picker_keeps_hex_and_channel_text_at_the_authored_size():
@@ -160,6 +308,47 @@ def test_color_picker_scene_uses_stable_channel_keys() -> None:
     alpha_track = picker.track_bounds("alpha")
     assert hue_track.width == pytest.approx(472.0)
     assert alpha_track.y > hue_track.y
+
+
+def test_adding_gradient_and_checker_tiles_takes_at_most_linear_comparisons(monkeypatch):
+    compare = SceneNode.__eq__
+    comparisons = 0
+
+    def counted(left, right):
+        nonlocal comparisons
+        if isinstance(right, SceneNode) and (":track:" in right.key or ":checker:" in right.key):
+            comparisons += 1
+        return compare(left, right)
+
+    monkeypatch.setattr(SceneNode, "__eq__", counted)
+    picker = ColorPicker(bounds=Rect(0, 0, 488, 282), key="ink")
+    nodes = picker.build_scene_node().children
+    tiles = [node for node in nodes if ":track:" in node.key or ":checker:" in node.key]
+    assert len(tiles) > 500
+    assert comparisons <= 2 * len(tiles)
+
+
+def test_picker_reuses_strip_geometry_across_color_edits_and_resizes_it_to_fit() -> None:
+    picker = ColorPicker(bounds=Rect(13.5, 19, 488.3, 282), key="ink")
+    before = {node.key: node for node in picker.build_scene_node().children}
+    picker.set_channel_value("hue", .25)
+    after = {node.key: node for node in picker.build_scene_node().children}
+
+    first = before["ink:track:saturation:0"]
+    assert first.path is not None and first.path is before["ink:track:saturation:1"].path
+    assert after[first.key].path is first.path
+    assert after[first.key] is not first and after[first.key].fill != first.fill
+    assert list(after) == list(before)
+
+    picker.bounds = Rect(20.5, 30, 344.7, 170)
+    resized = picker.build_scene_node()
+    strips = [node for node in resized.children if node.key.startswith("ink:track:saturation:")]
+    track = picker.track_bounds("saturation")
+    assert strips[0].path is not first.path and strips[0].bounds.x == track.x
+    assert strips[-1].bounds.right == pytest.approx(track.right)
+    for node in strips:
+        assert node.path is not None
+        assert node.path.bounds == Rect(0, 0, node.bounds.width, node.bounds.height)
 
 
 def test_color_picker_accessibility_exposes_each_channel() -> None:

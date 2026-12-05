@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import colorsys
 import math
+from functools import lru_cache
 from string import hexdigits
 from typing import Literal
 
 from swirui.clipboard import ClipboardError
 from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
+from swirui.rendering.geometry import (
+    Color,
+    CornerRadius,
+    Path2D,
+    Point,
+    Rect,
+    linear_contrast_ratio,
+    mix_linear_colors,
+)
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
@@ -65,6 +74,11 @@ def _linear_color(color: Color) -> Color:
     return Color(channel(color.r), channel(color.g), channel(color.b), color.a)
 
 
+@lru_cache(maxsize=32)
+def _tile_path(width: float, height: float) -> Path2D:
+    return Path2D((Point(0, 0), Point(width, 0), Point(width, height), Point(0, height)))
+
+
 def _hex_channel(value: float) -> int:
     return max(0, min(255, round(_clamp_unit(value) * 255.0)))
 
@@ -99,6 +113,7 @@ class ColorPicker(Widget):
     to linear RGB for native rendering while preserving alpha.
     Gray retains the chosen hue. Black also retains the chosen saturation.
     Short panels arrange channels in two columns when each track has room.
+    Click a channel caption or numeric readout to select it for keyboard adjustments.
     On Windows, Ctrl+C copies the displayed HEX and Ctrl+V applies a plain RGB or RGBA hex code.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
@@ -154,6 +169,7 @@ class ColorPicker(Widget):
         self._font_family = family
         self._active_channel: ColorChannel = "hue"
         self._drag_channel: ColorChannel | None = None
+        self._thumb_grab: tuple[float, float] | None = None
         self._focused = False
         super().__init__(
             bounds=bounds,
@@ -432,14 +448,25 @@ class ColorPicker(Widget):
     def _append_channel(self, root: SceneNode, channel: ColorChannel) -> None:
         track = self.track_bounds(channel)
         label_y = track.y - self._LABEL_HEIGHT
+        ink = self._muted if self.enabled else self._disabled_text
+        if self.enabled and channel == self._active_channel:
+            ink = self._active_label_color()
+            root.add(SceneNode(
+                key=f"{self.key}:channel-marker:{channel}",
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=Rect(track.x - 8, label_y + 4, 3, 8),
+                fill=_linear_color(ink),
+                corner_radius=CornerRadius.uniform(1.5),
+                z_index=5,
+                hit_testable=False,
+            ))
         root.add(
             _text(
                 f"{self.key}:label:{channel}",
                 Rect(track.x, label_y, max(0.0, track.width - 70.0), self._LABEL_HEIGHT),
                 _LABELS[channel],
                 11.0,
-                (self._disabled_text if not self.enabled else self._accent
-                 if channel == self._active_channel else self._muted),
+                ink,
                 self._font_family,
             ),
             _text(
@@ -461,27 +488,25 @@ class ColorPicker(Widget):
             x = track.x + index * segment_width
             width = segment_width if index < segments - 1 else track.right - x
             ratio = (index + 0.5) / segments
-            root.add(
+            root.children.append(
                 SceneNode(
                     key=f"{self.key}:track:{channel}:{index}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(x, track.y, max(0.0, width), track.height),
-                    path=Path2D((Point(0, 0), Point(width, 0),
-                                 Point(width, track.height), Point(0, track.height))),
+                    path=_tile_path(width, track.height),
                     fill=(_linear_color(self._gradient_color(channel, ratio))
                           if self.enabled else self._disabled_surface),
                     z_index=2,
                     hit_testable=False,
                 )
             )
-        thumb_x = track.x + track.width * self.channel_value(channel)
-        thumb_left = max(track.x, min(track.right - 3.0, thumb_x - 1.5))
+        thumb = self._thumb_outline(channel, track)
         # A dark outline and white center remain visible over every hue/value,
         # independently of the application's light or dark appearance.
         root.add(SceneNode(
             key=f"{self.key}:thumb-outline:{channel}",
             kind=SceneNodeKind.RECTANGLE,
-            bounds=Rect(thumb_left - 1.0, track.y - 4.0, 5.0, track.height + 8.0),
+            bounds=thumb,
             fill=Color(0, 0, 0) if self.enabled else self._border,
             corner_radius=CornerRadius.uniform(2.5),
             z_index=3,
@@ -492,7 +517,7 @@ class ColorPicker(Widget):
                 key=f"{self.key}:thumb:{channel}",
                 kind=SceneNodeKind.RECTANGLE,
                 bounds=Rect(
-                    thumb_left,
+                    thumb.x + 1.0,
                     track.y - 3.0,
                     3.0,
                     track.height + 6.0,
@@ -521,17 +546,33 @@ class ColorPicker(Widget):
                 )
             )
 
+    def _active_label_color(self) -> Color:
+        if self._theme is None:
+            return self._accent
+        if self._background.a < 1:
+            # The parent supplies the backdrop. Use the theme's regular caption color.
+            return self._foreground
+        for ink in (self._accent, self._foreground):
+            surface_ink = _linear_color(ink)
+            if ink.a < 1:
+                surface_ink = mix_linear_colors(self._background, surface_ink.with_alpha(1), ink.a)
+            if linear_contrast_ratio(surface_ink, self._background) >= 4.5:
+                return ink
+        return max(
+            (Color(0, 0, 0), Color(1, 1, 1)),
+            key=lambda neutral: linear_contrast_ratio(neutral, self._background),
+        )
+
     def _append_checkerboard(self, root: SceneNode, bounds: Rect, name: str) -> None:
         if bounds.width <= 0 or bounds.height <= 0:
             return
         columns = min(32, max(1, math.ceil(bounds.width / 8)))
         rows = min(8, max(1, math.ceil(bounds.height / 8)))
         width, height = bounds.width / columns, bounds.height / rows
-        path = Path2D((Point(0, 0), Point(width, 0),
-                       Point(width, height), Point(0, height)))
+        path = _tile_path(width, height)
         for row in range(rows):
             for column in range(columns):
-                root.add(SceneNode(
+                root.children.append(SceneNode(
                     key=f"{self.key}:checker:{name}:{row}:{column}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(bounds.x + column * width, bounds.y + row * height, width, height),
@@ -585,18 +626,37 @@ class ColorPicker(Widget):
     def _sync_accessibility(self) -> None:
         self.accessible_value_text = self.hex_value
 
-    def _channel_at(self, x: float, y: float) -> ColorChannel | None:
+    def _thumb_outline(self, channel: ColorChannel, track: Rect) -> Rect:
+        center = track.x + track.width * self.channel_value(channel)
+        left = max(track.x, min(track.right - 3.0, center - 1.5))
+        pad = self._THUMB_OVERHANG
+        return Rect(left - 1.0, track.y - pad, 5.0, track.height + 2 * pad)
+
+    def _channel_hit(
+        self, x: float, y: float,
+    ) -> tuple[ColorChannel, Literal["caption", "thumb", "track"]] | None:
         columns, _ = self._channel_layout()
         pad = self._THUMB_OVERHANG
         for channel in self.channels:
             track = self.track_bounds(channel)
+            if track.width > 0 and self._thumb_outline(channel, track).contains(Point(x, y)):
+                return channel, "thumb"
+            if track.x <= x <= track.right and track.y - self._LABEL_HEIGHT <= y < track.y:
+                return channel, "caption"
             in_column = columns == 1 or track.x - pad <= x <= track.right + pad
             if in_column and track.y - pad <= y <= track.bottom + pad:
-                return channel
+                return channel, "track"
         return None
 
     def _value_from_x(self, channel: ColorChannel, x: float) -> float:
         track = self.track_bounds(channel)
+        if self._thumb_grab is not None:
+            start_value, offset = self._thumb_grab
+            if track.width <= 0:
+                return start_value
+            # Project the grab point onto the current track in case the picker reflowed.
+            start_x = track.x + start_value * track.width + offset
+            return _clamp_unit(start_value + (x - start_x) / track.width)
         if track.width <= 0.0:
             return 0.0
         return _clamp_unit((x - track.x) / track.width)
@@ -613,15 +673,25 @@ class ColorPicker(Widget):
             or platform.y is None
         ):
             return
-        channel = self._channel_at(platform.x, platform.y)
-        if channel is None:
+        hit = self._channel_hit(platform.x, platform.y)
+        if hit is None:
             return
+        channel, part = hit
         self.activate_channel(channel)
+        event.prevent_default()
+        if part == "caption":
+            return
         self._drag_channel = channel
+        self._thumb_grab = None
+        if part == "thumb":
+            track = self.track_bounds(channel)
+            start = self.channel_value(channel)
+            self._thumb_grab = (start, platform.x - (track.x + start * track.width))
         if self.mounted_window is not None:
             self.mounted_window.capture_pointer(self)
-        self.set_channel_value(channel, self._value_from_x(channel, platform.x), input_event=event)
-        event.prevent_default()
+        if part == "track" and self._drag_channel is not None:
+            self.set_channel_value(channel, self._value_from_x(channel, platform.x),
+                                   input_event=event)
 
     def _on_pointer_move(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_MOVE)
@@ -649,6 +719,7 @@ class ColorPicker(Widget):
                 input_event=event,
             )
         self._drag_channel = None
+        self._thumb_grab = None
 
     def _on_key_down(self, event: Event) -> None:
         if event.source is not self or event.default_prevented:
@@ -717,6 +788,7 @@ class ColorPicker(Widget):
         changed = self._focused or self._drag_channel is not None
         self._focused = False
         self._drag_channel = None
+        self._thumb_grab = None
         if self.mounted_window is not None:
             self.mounted_window.release_pointer_capture(self)
         if changed:
@@ -724,6 +796,7 @@ class ColorPicker(Widget):
 
     def _on_capture_lost(self, _event: Event) -> None:
         self._drag_channel = None
+        self._thumb_grab = None
 
 
 __all__ = ["ColorChannel", "ColorPicker"]
