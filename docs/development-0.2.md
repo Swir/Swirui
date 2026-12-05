@@ -963,6 +963,8 @@ Notes and the passage stays in view. Click a visible line to resume there.
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.
+On macOS, type `vV` in **Display name**. Both characters stay in the field.
+Press Tab to reach **Password** and Shift+Tab to return to the name.
 In **Project handoff**, drag across **ivory** on the third line of the notes
 and type a replacement. You can start this edit while another field has
 focus. The first click uses the row and character that were visible when

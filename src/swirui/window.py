@@ -34,7 +34,6 @@ _KEYBOARD_EVENTS = {
     PlatformEventKind.KEY_UP,
     PlatformEventKind.TEXT_INPUT,
 }
-_VK_TAB = 0x09
 _ESCAPE_KEY_CODES = {"win32": 0x1B, "x11": 0xFF1B, "cocoa": 0x35}
 
 
@@ -682,7 +681,7 @@ class Window(EventEmitter):
 
         is_tab_traversal = (
             event.kind is PlatformEventKind.KEY_DOWN
-            and event.key_code == _VK_TAB
+            and event.is_tab
             and not event.ctrl
             and not event.alt
             and not event.meta

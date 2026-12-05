@@ -80,3 +80,10 @@ class PlatformEvent:
     ctrl: bool = False
     alt: bool = False
     meta: bool = False
+    # A backend may distinguish Tab before mapping its native key to key_code.
+    native_tab: bool | None = None
+
+    @property
+    def is_tab(self) -> bool:
+        """Identify Tab even when a backend's native key codes overlap its normalized code."""
+        return self.key_code == 0x09 if self.native_tab is None else self.native_tab

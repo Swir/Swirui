@@ -3,6 +3,8 @@ from __future__ import annotations
 import ctypes
 import sys
 import time
+from pathlib import Path
+from runpy import run_path
 
 import pytest
 
@@ -30,9 +32,31 @@ def test_cocoa_normalizes_tab_key_code() -> None:
     assert MacOSCocoaPlatformBackend._normalize_key_code(12) == 12
 
 
+def _send_key(app, window, kind, code, char, *, shift=False):
+    from swirui.platforms.macos import _NSEventModifierFlagShift, _NSPoint
+
+    backend = app.platform_backend
+    number = backend._send(window.native_handle.value, "windowNumber", ctypes.c_long)
+    chars = backend._ns_string(char)
+    event = backend._send(
+        backend._class("NSEvent"),
+        "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:"
+        "characters:charactersIgnoringModifiers:isARepeat:keyCode:",
+        ctypes.c_void_p,
+        (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
+         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool,
+         ctypes.c_ushort),
+        kind, _NSPoint(0, 0), _NSEventModifierFlagShift if shift else 0,
+        0, number, None, chars, chars, False, code,
+    )
+    backend._send(backend._application, "postEvent:atStart:", None,
+                  (ctypes.c_void_p, ctypes.c_bool), event, True)
+    app.process_events()
+
+
 def test_cocoa_checkbox_activates_on_space_and_return_but_not_letters():
     from swirui import App, Checkbox, Window, mount
-    from swirui.platforms.macos import MacOSCocoaPlatformBackend, _NSPoint
+    from swirui.platforms.macos import MacOSCocoaPlatformBackend
     from swirui.rendering import NullRenderer, Rect
 
     backend = MacOSCocoaPlatformBackend()
@@ -44,29 +68,49 @@ def test_cocoa_checkbox_activates_on_space_and_return_but_not_letters():
         app.start()
         app.process_events()
         window.focus_component(option)
-        number = backend._send(window.native_handle.value, "windowNumber", ctypes.c_long)
         for code, char, activates in (
             (13, "w", False), (32, "u", False), (49, " ", True),
             (36, "\r", True), (76, "\x03", True),
         ):
             option.checked = False
-            chars = backend._ns_string(char)
             for kind in (10, 11):  # NSEventTypeKeyDown, NSEventTypeKeyUp
-                event = backend._send(
-                    backend._class("NSEvent"),
-                    "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:"
-                    "characters:charactersIgnoringModifiers:isARepeat:keyCode:",
-                    ctypes.c_void_p,
-                    (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
-                     ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool,
-                     ctypes.c_ushort),
-                    kind, _NSPoint(0, 0), 0, 0, number, None, chars, chars, False, code,
-                )
-                backend._send(backend._application, "postEvent:atStart:", None,
-                              (ctypes.c_void_p, ctypes.c_bool), event, True)
-                app.process_events()
+                _send_key(app, window, kind, code, char)
                 assert option.pressed is (activates and kind == 10)
             assert option.checked is activates
+    finally:
+        app.stop()
+
+
+def test_cocoa_typing_v_stays_in_the_focused_handoff_field(monkeypatch):
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    monkeypatch.setattr(App, "run", lambda app: None)
+    form = run_path(str(Path(__file__).parents[1] / "examples" / "text_inputs_demo.py"))
+    app, window = form["app"], form["window"]
+    name, password, notes = form["name"], form["password"], form["notes"]
+    app.renderer = NullRenderer()
+
+    def press(code, char, *, shift=False):
+        for kind in (10, 11):
+            _send_key(app, window, kind, code, char, shift=shift)
+
+    try:
+        app.start()
+        app.process_events()
+        window.focus_component(name)
+        press(9, "v")
+        press(9, "V", shift=True)
+        assert window.focused_component is name and name.value == "vV"
+        assert password.value == ""
+        press(48, "\t")
+        assert window.focused_component is password
+        original_notes = notes.value
+        press(9, "v")
+        assert window.focused_component is password and password.value == "v"
+        assert notes.value == original_notes
+        press(48, "\x19", shift=True)
+        assert window.focused_component is name
     finally:
         app.stop()
 
