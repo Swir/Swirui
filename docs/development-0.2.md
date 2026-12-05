@@ -206,6 +206,11 @@ In the development checkout, reuse a page's content component when updating
 its `TabItem` with `tabs.set_tabs(...)`. Keeping the same key and component
 lets your app rename or reorder the active tab while someone is editing or
 dragging to select text. A new component under the same key replaces the page.
+When you remove or disable the active tab, the next available tab to its right
+becomes active. If none remain to its right, the preceding available tab takes
+its place. The search follows the old tab order even if the update also moves
+pages. If all previous pages are gone or disabled, the first enabled new tab
+becomes active.
 
 ### Choose a hue while the swatch is gray
 

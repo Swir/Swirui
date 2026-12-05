@@ -190,7 +190,7 @@ class Tabs(Widget):
         normalized = self._validate_tabs(tabs)
         if normalized == self._tabs:
             return self
-        selected_key = self.selected_key
+        selected_index = self._selection_after_update(normalized)
         previous = self.selected_tab
         pages = [tab.content for tab in normalized]
         page_ids = {id(page) for page in pages}
@@ -203,9 +203,7 @@ class Tabs(Widget):
             self.children[:] = pages
             self._tabs = normalized
             self._measurement_key = None
-            self._selected_index = self._index_for_key(selected_key)
-            if self._selected_index is None or self._tabs[self._selected_index].disabled:
-                self._selected_index = self._first_enabled_index()
+            self._selected_index = selected_index
             self._sync_content_visibility()
             self._sync_accessibility_value()
             self._release_inactive_page_input(previous)
@@ -500,6 +498,19 @@ class Tabs(Widget):
             if not self._tabs[index].disabled:
                 return index
         return self._selected_index
+
+    def _selection_after_update(self, tabs: tuple[TabItem, ...]) -> int | None:
+        enabled = {tab.key: index for index, tab in enumerate(tabs) if not tab.disabled}
+        current = self._selected_index
+        if current is not None:
+            # Follow the old reading order even if the app also reorders surviving tabs.
+            for tab in self._tabs[current:]:
+                if tab.key in enabled:
+                    return enabled[tab.key]
+            for tab in reversed(self._tabs[:current]):
+                if tab.key in enabled:
+                    return enabled[tab.key]
+        return next(iter(enabled.values()), None)
 
     def _initial_selection(self, selected_key: Hashable | None) -> int | None:
         if selected_key is None:

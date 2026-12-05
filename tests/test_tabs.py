@@ -220,6 +220,29 @@ def test_tabs_skips_disabled_selection_and_rejects_invalid_descriptors() -> None
         )
 
 
+@pytest.mark.parametrize(("selected", "updated", "disabled", "expected"), [
+    ("accent", ("brand", "notes"), (), "notes"),
+    ("accent", ("brand", "accent", "notes"), ("accent",), "notes"),
+    ("notes", ("brand", "accent"), (), "accent"),
+    ("notes", ("new", "accent", "brand"), ("accent",), "brand"),
+    ("accent", ("new", "notes", "brand"), (), "notes"),
+    ("notes", ("new", "brand"), ("brand",), "new"),
+    ("notes", ("brand",), ("brand",), None),
+])
+def test_tab_update_selects_a_surviving_neighbor(selected, updated, disabled, expected):
+    pages = {key: _panel(key) for key in ("brand", "accent", "notes", "new")}
+    tabs = Tabs(
+        [TabItem(key, key, pages[key]) for key in ("brand", "accent", "notes")],
+        bounds=Rect(0, 0, 360, 240),
+        selected_key=selected,
+    )
+    tabs.set_tabs([TabItem(key, key, pages[key], disabled=key in disabled) for key in updated])
+
+    assert tabs.selected_key == expected
+    visible = [key for key in updated if pages[key].visible]
+    assert visible == ([] if expected is None else [expected])
+
+
 def test_tabs_scene_and_accessibility_expose_selected_tab() -> None:
     overview = _panel("Overview content")
     settings = _panel("Settings content")

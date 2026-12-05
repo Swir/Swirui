@@ -507,7 +507,8 @@ from a page control to change tabs. When you return to a text field, its draft,
 caret and selection are still there. [Try the palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#switch-tabs-while-editing).
 In the development checkout, `Tabs.set_tabs()` can rename or reorder the
 active tab during a text selection. Reuse its key and content component to
-keep the drag and keyboard focus in place.
+keep the drag and keyboard focus in place. Closing the active tab selects the
+next available tab to its right, or the preceding one if no tab to its right is available.
 `Toolbar`, `MenuBar`, `Ribbon`, `ContextMenu` and `CommandPalette` also inherit
 runtime colors, fonts and radii, with focus outlines. Keyboard navigation reveals
 overflow commands within bounded scene viewports; palette `max_visible_rows`
