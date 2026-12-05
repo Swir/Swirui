@@ -4,7 +4,7 @@ from itertools import pairwise
 
 import pytest
 
-from swirui import Panel, TabItem, Tabs, Window, mount
+from swirui import Input, Panel, TabItem, Tabs, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
@@ -122,6 +122,76 @@ def test_tabs_preserves_selection_by_stable_key_across_replacement() -> None:
     assert extra.visible is False
     assert first.parent is None
     assert selected.parent is None
+
+
+def test_updating_tab_descriptors_keeps_live_pages_and_pointer_selection():
+    field = Input("Northline", bounds=Rect(0, 0, 200, 40))
+    keep = _panel("Keep")
+    remove = _panel("Remove")
+    added = _panel("New")
+    tabs = Tabs((TabItem("brand", "Brand", field), TabItem("keep", "Keep", keep),
+                 TabItem("remove", "Remove", remove)), bounds=Rect(10, 10, 320, 140))
+    window = Window(width=360, height=200)
+    mount(window, tabs)
+    lifecycle = []
+    for name, page in (("field", field), ("keep", keep), ("remove", remove), ("new", added)):
+        for event in ("mounted", "unmounted"):
+            page.on(event, lambda e, name=name: lifecycle.append((name, e.type)))
+
+    def pointer(kind, x):
+        window._apply_platform_event(PlatformEvent(
+            kind, NativeWindowHandle(1), x=x, y=field.bounds.y + 12, button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, field.bounds.x + 2)
+    assert window.pointer_capture_component is field
+    tabs.set_tabs((TabItem("keep", "Keep", keep), TabItem("brand", "Brand details", field),
+                   TabItem("new", "New", added)))
+    assert window.pointer_capture_component is field and window.focused_component is field
+    assert tabs.children == [keep, field, added] and remove.parent is None
+    assert sorted(lifecycle) == [("new", "mounted"), ("remove", "unmounted")]
+    assert tabs.selected_index == 1
+    assert tabs.accessible_value_text == "Brand details selected, 2 of 3"
+    pointer(PlatformEventKind.POINTER_UP, field.bounds.right - 2)
+    assert field.selected_text == "Northline" and window.pointer_capture_component is None
+
+
+@pytest.mark.parametrize("change", ["disable", "replace", "switch", "clear"])
+def test_inactive_page_gives_up_capture_and_focus(change):
+    first = Input("Northline", bounds=Rect(0, 0, 200, 40))
+    second = TabItem("notes", "Notes", _panel("Notes"))
+    tabs = Tabs((TabItem("brand", "Brand", first), second), bounds=Rect(10, 10, 320, 140))
+    window = Window(width=360, height=200)
+    mount(window, tabs)
+    window.focus_component(first)
+    first.select(0, 5)
+    window.capture_pointer(first)
+    if change == "disable":
+        tabs.set_tabs((TabItem("brand", "Brand", first, disabled=True), second))
+    elif change == "replace":
+        tabs.set_tabs((TabItem("brand", "Brand details", _panel("Brand details")), second))
+    elif change == "switch":
+        tabs.select_key("notes")
+    else:
+        tabs.set_tabs(())
+    assert window.pointer_capture_component is None and window.focused_component is tabs
+    assert first.selected_text == "North"
+
+
+def test_rejected_tab_update_keeps_existing_pages_and_drops_partial_additions():
+    current = TabItem("brand", "Brand", _panel("Brand"))
+    tabs = Tabs((current,), bounds=Rect(0, 0, 240, 180))
+    mount(Window(), tabs)
+    fresh = TabItem("notes", "Notes", _panel("Notes"))
+    previous_parent = _panel("Source")
+    sibling = _panel("Sibling")
+    previous_parent.add(fresh.content, sibling)
+    with pytest.raises(ValueError, match="own child"):
+        tabs.set_tabs((fresh, TabItem("invalid", "Invalid", tabs)))
+    assert tabs.tabs == (current,) and tabs.selected_key == "brand"
+    assert tabs.children == [current.content] and current.content.mounted
+    assert fresh.content.parent is previous_parent and not fresh.content.mounted
+    assert previous_parent.children == [fresh.content, sibling]
 
 
 def test_tabs_skips_disabled_selection_and_rejects_invalid_descriptors() -> None:

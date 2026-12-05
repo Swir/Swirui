@@ -13,6 +13,7 @@ from swirui.core import (
     Component,
     Event,
     build_accessibility_tree,
+    state_transaction,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
@@ -184,22 +185,31 @@ class Tabs(Widget):
         )
 
     def set_tabs(self, tabs: Sequence[TabItem]) -> Tabs:
-        """Replace tabs while preserving selection by stable key when possible."""
+        """Update the strip, retaining reused pages and selecting by stable key."""
 
         normalized = self._validate_tabs(tabs)
         if normalized == self._tabs:
             return self
         selected_key = self.selected_key
-        for child in tuple(self.children):
-            super().remove(child)
-        self._tabs = normalized
-        self._measurement_key = None
-        self._selected_index = self._index_for_key(selected_key)
-        if self._selected_index is None or self._tabs[self._selected_index].disabled:
-            self._selected_index = self._first_enabled_index()
-        self._attach_contents()
-        self._sync_accessibility_value()
-        self.invalidate(reason="tabs")
+        previous = self.selected_tab
+        pages = [tab.content for tab in normalized]
+        page_ids = {id(page) for page in pages}
+        incoming = [page for page in pages if page.parent is not self]
+        with state_transaction():
+            self._attach_new_pages(incoming)
+            for child in tuple(self.children):
+                if id(child) not in page_ids:
+                    super().remove(child)
+            self.children[:] = pages
+            self._tabs = normalized
+            self._measurement_key = None
+            self._selected_index = self._index_for_key(selected_key)
+            if self._selected_index is None or self._tabs[self._selected_index].disabled:
+                self._selected_index = self._first_enabled_index()
+            self._sync_content_visibility()
+            self._sync_accessibility_value()
+            self._release_inactive_page_input(previous)
+            self.invalidate(reason="tabs")
         return self
 
     def select_index(self, index: int) -> Tabs:
@@ -210,6 +220,7 @@ class Tabs(Widget):
         self._selected_index = normalized
         self._sync_content_visibility()
         self._sync_accessibility_value()
+        self._release_inactive_page_input(previous)
         selected = self._tabs[normalized]
         self.invalidate(reason="selection")
         self.emit(
@@ -384,9 +395,42 @@ class Tabs(Widget):
             super().add(*(tab.content for tab in self._tabs))
         self._sync_content_visibility()
 
+    def _attach_new_pages(self, pages: list[Component]) -> None:
+        # A later page can fail to mount after an earlier one has changed parent.
+        origins = [(page.parent.children.index(page), page.parent, page)
+                   for page in pages if page.parent is not None]
+        try:
+            super().add(*pages)
+        except BaseException:
+            for page in reversed(pages):
+                if page.parent is self:
+                    super().remove(page)
+            for index, parent, page in sorted(origins, key=lambda origin: origin[0]):
+                if page.parent is None:
+                    parent.add(page)
+                    parent.children.remove(page)
+                    parent.children.insert(index, page)
+            raise
+
     def _sync_content_visibility(self) -> None:
         for index, tab in enumerate(self._tabs):
             tab.content.visible = index == self._selected_index
+
+    def _release_inactive_page_input(self, previous: TabItem | None) -> None:
+        window = self.mounted_window
+        current = self.selected_tab
+        if window is None or previous is None or (
+            current is not None and current.content is previous.content
+        ):
+            return
+        captured = window.pointer_capture_component
+        if captured is not None and previous.content._contains_component(captured):
+            window.release_pointer_capture(captured)
+        focused = window.focused_component
+        if (focused is not None and not window._component_is_focus_candidate(focused)
+                and previous.content._contains_component(focused)):
+            target = self if window._component_is_focus_candidate(self) else None
+            window.focus_component(target, preserve_selection=True)
 
     def _sync_accessibility_value(self) -> None:
         selected = self.selected_tab
