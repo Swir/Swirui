@@ -1089,7 +1089,7 @@ class CodeEditor(TextArea):
         if not self.enabled or platform_event is None or platform_event.key_code is None:
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt

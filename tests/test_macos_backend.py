@@ -32,12 +32,19 @@ def test_cocoa_normalizes_tab_key_code() -> None:
     assert MacOSCocoaPlatformBackend._normalize_key_code(12) == 12
 
 
-def _send_key(app, window, kind, code, char, *, shift=False):
-    from swirui.platforms.macos import _NSEventModifierFlagShift, _NSPoint
+def _send_key(app, window, kind, code, char, *, shift=False, ctrl=False, unmodified=None):
+    from swirui.platforms.macos import (
+        _NSEventModifierFlagControl,
+        _NSEventModifierFlagShift,
+        _NSPoint,
+    )
 
     backend = app.platform_backend
     number = backend._send(window.native_handle.value, "windowNumber", ctypes.c_long)
     chars = backend._ns_string(char)
+    flags = _NSEventModifierFlagShift if shift else 0
+    if ctrl:
+        flags |= _NSEventModifierFlagControl
     event = backend._send(
         backend._class("NSEvent"),
         "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:"
@@ -46,8 +53,8 @@ def _send_key(app, window, kind, code, char, *, shift=False):
         (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
          ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool,
          ctypes.c_ushort),
-        kind, _NSPoint(0, 0), _NSEventModifierFlagShift if shift else 0,
-        0, number, None, chars, chars, False, code,
+        kind, _NSPoint(0, 0), flags, 0, number, None, chars,
+        chars if unmodified is None else backend._ns_string(unmodified), False, code,
     )
     backend._send(backend._application, "postEvent:atStart:", None,
                   (ctypes.c_void_p, ctypes.c_bool), event, True)
@@ -81,38 +88,72 @@ def test_cocoa_checkbox_activates_on_space_and_return_but_not_letters():
         app.stop()
 
 
-def test_cocoa_typing_v_stays_in_the_focused_handoff_field(monkeypatch):
+@pytest.fixture
+def handoff_form(monkeypatch):
     from swirui import App
     from swirui.rendering import NullRenderer
 
     monkeypatch.setattr(App, "run", lambda app: None)
     form = run_path(str(Path(__file__).parents[1] / "examples" / "text_inputs_demo.py"))
     app, window = form["app"], form["window"]
-    name, password, notes = form["name"], form["password"], form["notes"]
     app.renderer = NullRenderer()
 
-    def press(code, char, *, shift=False):
+    def press(code, char, **modifiers):
         for kind in (10, 11):
-            _send_key(app, window, kind, code, char, shift=shift)
+            _send_key(app, window, kind, code, char, **modifiers)
 
     try:
         app.start()
         app.process_events()
-        window.focus_component(name)
-        press(9, "v")
-        press(9, "V", shift=True)
-        assert window.focused_component is name and name.value == "vV"
-        assert password.value == ""
-        press(48, "\t")
-        assert window.focused_component is password
-        original_notes = notes.value
-        press(9, "v")
-        assert window.focused_component is password and password.value == "v"
-        assert notes.value == original_notes
-        press(48, "\x19", shift=True)
-        assert window.focused_component is name
+        window.focus_component(form["name"])
+        yield form, press
     finally:
         app.stop()
+
+
+def test_cocoa_typing_v_stays_in_the_focused_handoff_field(handoff_form):
+    form, press = handoff_form
+    window, name, password, notes = (form[key] for key in ("window", "name", "password", "notes"))
+    press(9, "v")
+    press(9, "V", shift=True)
+    assert window.focused_component is name and name.value == "vV"
+    assert password.value == ""
+    press(48, "\t")
+    assert window.focused_component is password
+    original_notes = notes.value
+    press(9, "v")
+    assert window.focused_component is password and password.value == "v"
+    assert notes.value == original_notes
+    press(48, "\x19", shift=True)
+    assert window.focused_component is name
+
+
+def test_cocoa_name_and_notes_edit_only_on_the_matching_keys(handoff_form):
+    form, press = handoff_form
+    window, name, notes = form["window"], form["name"], form["notes"]
+    submits = []
+    name.on("submitted", lambda event: submits.append(event.data["value"]))
+    for code, char in zip((0, 8, 37, 31, 8, 40, 13, 31, 15, 40), "Aclockwork", strict=True):
+        press(code, char, shift=char.isupper())
+    assert name.value == "Aclockwork" and not submits
+    press(0x7B, "\uf702")  # left
+    press(0x33, "\x7f")  # backward delete
+    assert name.value == "Aclockwok"
+    press(0x75, "\uf728")  # forward delete
+    assert name.value == "Aclockwo"
+    # Use the layout's shortcut letter even when its physical key is elsewhere.
+    press(0x0C, "\x01", ctrl=True, unmodified="a")
+    assert name.selected_text == "Aclockwo"
+    press(8, "c")
+    assert name.value == "c"
+    name.on("submitted", lambda _: window.focus_component(notes))
+    notes.value = "Draft"
+    notes.select(5, 5)
+    press(0x24, "\r")
+    assert submits == ["c"] and notes.value == "Draft" and window.focused_component is notes
+    press(0x4C, "\x03")  # keypad Enter
+    press(13, "w")
+    assert notes.value == "Draft\nw"
 
 
 def test_cocoa_creates_shows_resizes_and_destroys_real_window() -> None:

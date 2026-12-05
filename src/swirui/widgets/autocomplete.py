@@ -313,7 +313,7 @@ class Autocomplete(Input):
         ):
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt

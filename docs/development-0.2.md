@@ -965,6 +965,9 @@ Notes and the passage stays in view. Click a visible line to resume there.
 Run `python examples/text_inputs_demo.py` from the development checkout.
 On macOS, type `vV` in **Display name**. Both characters stay in the field.
 Press Tab to reach **Password** and Shift+Tab to return to the name.
+Try typing `Clockwork` in **Display name**. Use the arrow keys and Delete to
+edit it, then press Return to submit. In **Notes**, Return and keypad Enter
+insert a line break at the caret.
 In **Project handoff**, drag across **ivory** on the third line of the notes
 and type a replacement. You can start this edit while another field has
 focus. The first click uses the row and character that were visible when

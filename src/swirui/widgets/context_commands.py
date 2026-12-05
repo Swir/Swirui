@@ -320,7 +320,7 @@ class ContextMenu(Widget):
             return
         if platform_event.alt or platform_event.ctrl or platform_event.meta:
             return
-        key_code = platform_event.key_code
+        key_code = platform_event.editing_key_code
         if key_code == _VK_ESCAPE:
             self.close()
             event.prevent_default()
@@ -329,7 +329,7 @@ class ContextMenu(Widget):
             self._activate_index(self._active_index)
             event.prevent_default()
             return
-        target = _navigation_target(self, self._items, self._active_index, key_code)
+        target = _navigation_target(self, self._items, self._active_index, platform_event)
         if target is None:
             return
         self._active_index = target
@@ -717,7 +717,7 @@ class CommandPalette(Input):
         native = _platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or not self.visible or native is None:
             return
-        code = native.key_code
+        code = native.editing_key_code
         if native.alt or native.meta:
             return
         # Preserve result Home/End; Ctrl or Shift targets the query boundary.
@@ -738,7 +738,7 @@ class CommandPalette(Input):
                 self._activate_index(self._active_index)
             event.prevent_default()
             return
-        target = _navigation_target(self, self._filtered, self._active_index, code)
+        target = _navigation_target(self, self._filtered, self._active_index, native)
         if target is not None:
             self._active_index = target
             self._sync_accessibility()
@@ -899,8 +899,9 @@ def _navigation_target(
     surface: ContextMenu | CommandPalette,
     items: Sequence[CommandItem],
     current: int | None,
-    key_code: int | None,
+    event: PlatformEvent,
 ) -> int | None:
+    key_code = event.editing_key_code
     if key_code == _VK_HOME:
         return _first_enabled(items)
     if key_code == _VK_END:
@@ -910,9 +911,9 @@ def _navigation_target(
     window = surface.mounted_window
     backend = window._platform_backend if window else None
     up, down = _PAGE_KEYS.get(backend.name if backend else "win32", _PAGE_KEYS["win32"])
-    if key_code not in (up, down) or current is None:
+    if event.key_code not in (up, down) or current is None:
         return None
-    step = 1 if key_code == down else -1
+    step = 1 if event.key_code == down else -1
     viewport = surface._viewport()
     page = max(1, int(viewport.bounds.height // viewport.row_height))
     start = min(len(items) - 1, max(0, current + step * page))

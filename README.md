@@ -544,6 +544,8 @@ chooses initial focus when opening and restores focus when dismissing; the galle
 demonstrates both steps. Controls that consume Tab themselves retain that behavior.
 In the development checkout, custom keyboard handlers can use `PlatformEvent.is_tab`
 to recognize Tab across platforms, including when a Mac letter key shares its numeric code.
+Mac text fields accept names such as `Clockwork` without moving the caret or
+submitting mid-word. Return submits a single-line field and starts a new line in notes.
 Pointer coordinates inside modal content follow its dialog-local coordinate space,
 including nested dialogs and pointer capture; the original logical window event
 remains available as `event.data["window_event"]` on routed pointer events.
