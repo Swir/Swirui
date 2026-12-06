@@ -179,6 +179,31 @@ def test_x11_palette_notebook_keeps_punctuation_separate_from_color_and_tab_comm
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_range_demo_adjusts_progress_and_range_with_navigation_keys(native_range_demo):
+    demo = native_range_demo
+    window, volume, interval = demo["window"], demo["volume"], demo["allowed"]
+
+    def press(keysym, *, state=0):
+        for kind in (2, 3):
+            _send_key(demo["app"], window, keysym, kind, state=state)
+
+    press(ord("'"))  # Apostrophe shares the Windows Right Arrow value.
+    assert volume.value == 42
+    press(0xFF55)  # Page Up
+    assert volume.value == demo["progress"].value == demo["ring"].value == 52
+    press(0xFF09)  # Tab to lower thumb
+    press(ord("'"))
+    assert interval.lower_value == 20
+    press(0xFF53)  # Right
+    press(0xFF09)  # Tab to upper thumb
+    press(0xFF51)  # Left
+    assert (interval.lower_value, interval.upper_value) == (25, 75)
+    press(0xFF09, state=1)  # Shift+Tab returns to the lower thumb.
+    press(0xFF50)  # Home
+    assert interval.lower_value == 0 and demo["range_value"].text == "0–75%"
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
 def test_x11_scroll_view_responds_to_navigation_keys():
     from swirui import App
     from swirui.rendering import NullRenderer

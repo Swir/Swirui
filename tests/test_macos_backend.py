@@ -143,6 +143,30 @@ def test_cocoa_palette_notebook_edits_hue_and_switches_pages_only_on_navigation_
         assert tabs.selected_key == "accent" and picker.hex_value == edited
 
 
+def test_cocoa_range_demo_adjusts_only_the_focused_slider_thumb(native_range_demo):
+    demo = native_range_demo
+    window, volume, interval = demo["window"], demo["volume"], demo["allowed"]
+
+    def press(code, char):
+        for kind in (10, 11):
+            _send_key(demo["app"], window, kind, code, char)
+
+    press(0x22, "i")  # I shares the Windows Page Down value.
+    assert volume.value == 42
+    press(0x7C, "\uf703")  # Right
+    assert volume.value == demo["ring"].value == demo["progress"].value == 43
+    press(0x30, "\t")
+    assert window.focused_component is interval and interval.active_thumb == "lower"
+    press(0x22, "i")
+    assert interval.lower_value == 20
+    press(0x7C, "\uf703")
+    press(0x30, "\t")
+    assert interval.active_thumb == "upper"
+    press(0x7B, "\uf702")  # Left
+    assert (interval.lower_value, interval.upper_value) == (25, 75)
+    assert demo["range_value"].text == "25–75%"
+
+
 def test_cocoa_scroll_view_uses_navigation_keys_and_ignores_letters():
     from swirui import App
     from swirui.rendering import NullRenderer

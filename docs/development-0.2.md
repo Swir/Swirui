@@ -655,6 +655,10 @@ once more for the upper limit. Press Left to move the upper limit from 80%
 to 75%. Tab continues to the next control, and Shift+Tab retraces the stops.
 The same sequence works inside a modal dialog.
 
+For a larger adjustment, Page Up and Page Down move the focused handle by
+ten steps. In the default example, Page Up takes the progress slider from
+42% to 52%. The bar and ring follow the new value.
+
 ![The range from 20 to 75 percent with keyboard focus on the upper handle](screenshots/range-keyboard.png)
 
 The arrow inside the focused handle points left for the lower limit and right

@@ -434,7 +434,7 @@ class Slider(_SliderBase):
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or native is None or native.ctrl or native.alt or native.meta:
             return
-        target = self._keyboard_value(self._value, native.key_code)
+        target = self._keyboard_value(self._value, native.editing_key_code)
         if target is None:
             return
         self._set_value(target, input_event=event)
@@ -658,7 +658,7 @@ class RangeSlider(_SliderBase):
         if not self.enabled or native is None or native.ctrl or native.alt or native.meta:
             return
         current = self._lower_value if self._active_thumb == "lower" else self._upper_value
-        target = self._keyboard_value(current, native.key_code)
+        target = self._keyboard_value(current, native.editing_key_code)
         if target is None:
             return
         self._apply_thumb_value(self._active_thumb, target, event)
