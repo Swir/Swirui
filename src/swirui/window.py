@@ -221,14 +221,15 @@ class Window(EventEmitter):
         if component is self.focused_component:
             return
         if component is not None:
-            if not self._component_belongs_to(self.root, component):
+            component_path = self._component_path_for_component(component)
+            if not component_path or any(
+                not any(sibling is child for sibling in parent.children)
+                for parent, child in pairwise(component_path)
+            ):
                 raise ValueError("Focused component must belong to the window root tree.")
             if not component.focusable:
                 raise ValueError("Focused component must be focusable.")
-            component_path = self._component_path_for_component(component)
-            if not component_path or any(
-                not item.enabled or not item.visible for item in component_path
-            ):
+            if any(not item.enabled or not item.visible for item in component_path):
                 raise ValueError("Focused component and its ancestors must be enabled and visible.")
 
         old_component = self.focused_component
@@ -311,12 +312,23 @@ class Window(EventEmitter):
         if self.root is None:
             self.focus_component(None)
             return None
-        candidates = [
-            component
-            for component in self.root.walk()
-            if self._component_is_focus_candidate(component)
-        ]
-        return self._advance_focus(candidates, reverse=reverse)
+        return self._advance_focus(self._focus_candidates(self.root), reverse=reverse)
+
+    def _focus_candidates(self, scope: Component, *, include_scope: bool = True) -> list[Component]:
+        """Collect eligible components in tree order, skipping whole inactive subtrees."""
+        path = self._component_path_for_component(scope)
+        if not path or any(not item.visible or not item.enabled for item in path):
+            return []
+        pending = [scope] if include_scope else list(reversed(scope.children))
+        candidates = []
+        while pending:
+            item = pending.pop()
+            if not item.visible or not item.enabled:
+                continue
+            if item.focusable:
+                candidates.append(item)
+            pending.extend(reversed(item.children))
+        return candidates
 
     def _advance_focus(self, candidates: list[Component], *, reverse: bool,
                        fallback: Component | None = None) -> Component | None:

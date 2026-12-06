@@ -295,11 +295,7 @@ class Modal(Widget):
         if platform_event.is_tab:
             if window is None:
                 return
-            candidates = [
-                item
-                for item in self.walk(include_self=False)
-                if window._component_is_focus_candidate(item)
-            ]
+            candidates = window._focus_candidates(self, include_scope=False)
             window._advance_focus(candidates, reverse=platform_event.shift, fallback=self)
             event.prevent_default()
             return

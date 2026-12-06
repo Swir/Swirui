@@ -235,6 +235,37 @@ def test_focus_traversal_skips_descendants_of_ineligible_ancestors() -> None:
     assert window.focus_next() is first
 
 
+def test_tab_only_queries_fields_on_available_pages():
+    queries = []
+
+    class Field(Component):
+        @property
+        def focusable(self):
+            queries.append(self.key)
+            return super().focusable
+
+    window = Window()
+    page = Component()
+    field = Field(key="draft", focusable=True)
+    page.add(field)
+    first, last = (Component(key=key, focusable=True) for key in ("first", "last"))
+    window.set_root(Component().add(first, page, last))
+    page.visible = False
+    assert window.focus_next() is first
+    assert window.focus_next() is last
+    assert queries == []
+
+    page.enabled = False
+    page.visible = True
+    assert window.focus_next(reverse=True) is first
+    assert queries == []
+
+    page.enabled = True
+    assert window.focus_next() is field
+    assert queries
+    assert window.focus_next() is last
+
+
 def test_tab_default_action_traverses_and_shift_tab_reverses() -> None:
     backend = NullPlatformBackend()
     app = App(platform_backend=backend)
