@@ -4,9 +4,8 @@ from swirui import App, Button, Component, Label, ScrollView, Window, mount
 from swirui.rendering import Color, Rect
 
 
-def main() -> int:
-    app = App("SwirUI ScrollView")
-    window = app.add_window(Window(title="SwirUI — ScrollView", width=760, height=520))
+def build_demo() -> tuple[Window, ScrollView]:
+    window = Window(title="SwirUI — ScrollView", width=760, height=520)
     root = Component("ScrollView demo")
 
     root.add(
@@ -44,6 +43,13 @@ def main() -> int:
 
     root.add(scroll)
     mount(window, root)
+    return window, scroll
+
+
+def main() -> int:
+    app = App("SwirUI ScrollView")
+    window, _ = build_demo()
+    app.add_window(window)
     return app.run()
 
 

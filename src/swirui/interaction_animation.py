@@ -16,6 +16,7 @@ from .animation import (
     ease_out_cubic,
 )
 from .core import Event
+from .platforms.events import PlatformEvent, PointerButton
 from .rendering.geometry import Point
 
 if TYPE_CHECKING:
@@ -85,8 +86,8 @@ class InteractionAnimator:
         self._unsubscribers = (
             widget.on("pointer_enter", self._on_pointer_enter),
             widget.on("pointer_leave", self._on_pointer_leave),
-            widget.on("pointer_down", self._on_pointer_down),
-            widget.on("pointer_up", self._on_pointer_up),
+            widget.on("pointer_down", self._on_pointer_button),
+            widget.on("pointer_up", self._on_pointer_button),
             widget.on("focus_gained", self._on_focus_gained),
             widget.on("focus_lost", self._on_focus_lost),
             widget.on("invalidated", self._on_invalidated),
@@ -132,16 +133,19 @@ class InteractionAnimator:
 
     def _on_pointer_leave(self, _event: Event) -> None:
         self._hovered = False
-        self._pressed = False
+        self._pressed = self._control_pressed(False)
         self._transition()
 
-    def _on_pointer_down(self, _event: Event) -> None:
-        if self.widget.enabled:
-            self._pressed = True
-            self._transition()
-
-    def _on_pointer_up(self, _event: Event) -> None:
-        self._pressed = False
+    def _on_pointer_button(self, event: Event) -> None:
+        pointer = event.data.get("event")
+        if isinstance(pointer, PlatformEvent) and pointer.button not in (None, PointerButton.LEFT):
+            return
+        pressed = event.type == "pointer_down"
+        if pressed and not self.widget.enabled:
+            return
+        if isinstance(pointer, PlatformEvent) and pointer.button is PointerButton.LEFT:
+            pressed = self._control_pressed(pressed)
+        self._pressed = pressed
         self._transition()
 
     def _on_focus_gained(self, _event: Event) -> None:
@@ -155,20 +159,34 @@ class InteractionAnimator:
         self._transition()
 
     def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") != "enabled" or self.widget.enabled:
-            return
-        self._hovered = False
-        self._pressed = False
-        self._focused = False
-        self._transition()
+        reason = event.data.get("reason")
+        if reason == "enabled" and not self.widget.enabled:
+            self._hovered = False
+            self._pressed = False
+            self._focused = False
+            self._transition()
+        elif reason in ("key_down", "key_up") and event.data.get("component") is self.widget:
+            # Let the control decide which keys activate it.
+            pressed = self._control_pressed(self._pressed)
+            if pressed != self._pressed:
+                self._pressed = pressed
+                self._transition()
+
+    def _control_pressed(self, fallback: bool) -> bool:
+        pressed = getattr(self.widget, "pressed", None)
+        return pressed if isinstance(pressed, bool) else fallback
 
     def _transition(self) -> None:
         if self._disposed:
             return
         phase = self._desired_phase()
         target = self._target_opacity(phase)
-        if phase is self._phase and math.isclose(self.widget.opacity, target, abs_tol=1e-12):
-            return
+        if phase is self._phase:
+            if self._animation is not None and self.active:
+                if self._animation.to_value == target:
+                    return
+            elif math.isclose(self.widget.opacity, target, abs_tol=1e-12):
+                return
 
         previous_phase = self._phase
         self._phase = phase

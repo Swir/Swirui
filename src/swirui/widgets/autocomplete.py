@@ -20,7 +20,6 @@ _VK_ESCAPE = 0x1B
 _VK_SPACE = 0x20
 _VK_UP = 0x26
 _VK_DOWN = 0x28
-_VK_TAB = 0x09
 
 _DEFAULT_POPUP_BACKGROUND = Color.from_hex("#07111C")
 _DEFAULT_POPUP_BORDER = Color.from_hex("#153247")
@@ -314,7 +313,7 @@ class Autocomplete(Input):
         ):
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt
@@ -344,7 +343,7 @@ class Autocomplete(Input):
                 return
 
             if (
-                key in (_VK_RETURN, _VK_TAB)
+                (key == _VK_RETURN or platform_event.is_tab)
                 and self.selected_suggestion is not None
                 and self._accept_selected_suggestion(input_event=event)
             ):

@@ -5,7 +5,17 @@ from typing import Any
 
 import pytest
 
-from swirui import App, Button, Component, DataGrid, DataGridColumn, ScrollView, Window, mount
+from swirui import (
+    App,
+    Button,
+    Component,
+    DataGrid,
+    DataGridColumn,
+    RadioButton,
+    ScrollView,
+    Window,
+    mount,
+)
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Rect, SceneNodeKind, WgpuRenderer
 
@@ -128,8 +138,45 @@ def test_scroll_view_routes_scrolled_content_in_real_win32_wgpu_session() -> Non
         assert viewport_node.clip_to_bounds is True
         assert button_node.kind is SceneNodeKind.RECTANGLE
         assert button_node.bounds == Rect(48.0, 88.0, 190.0, 44.0)
+
+        scroll.scroll_to(y=0)
+        window.focus_component(scroll)
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0100, 0x09, 0)
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0101, 0x09, 0)
+        app.process_events()
+        assert window.focused_component is deep_button
+        assert scroll.scroll_y == 84
+        app.invalidate(window)
+        assert _render_due_frame(app) == 1
+        tab_target = next(node for node in window.scene.walk() if node.key == deep_button.key)
+        assert tab_target.bounds.bottom == scroll.bounds.bottom
     finally:
         app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native radio navigation requires Windows")
+def test_scroll_view_reveals_the_radio_selected_by_a_win32_arrow() -> None:
+    app = App(platform_backend=_isolated_backend(), renderer=WgpuRenderer())
+    window = app.add_window(Window(width=400, height=240))
+    scroll = ScrollView(bounds=Rect(50, 70, 220, 54))
+    balanced = RadioButton("Balanced", bounds=Rect(2, 6, 210, 40), checked=True)
+    ultra = RadioButton("Ultra", bounds=Rect(2, 60, 210, 40))
+    mount(window, scroll.add(balanced, ultra))
+    with app:
+        app.process_events()
+        window.focus_component(balanced)
+        assert window.native_handle is not None
+        hwnd = ctypes.c_void_p(window.native_handle.value)
+        user32 = _user32()
+        for arrow, selected, offset in ((0x28, ultra, 46), (0x26, balanced, 6)):
+            user32.SendMessageW(hwnd, 0x0100, arrow, 0)
+            user32.SendMessageW(hwnd, 0x0101, arrow, 0)
+            app.process_events()
+            assert selected.checked and window.focused_component is selected
+            assert scroll.scroll_y == offset
+            assert window.scene is not None
+            box = next(node.bounds for node in window.scene.walk() if node.key == selected.key)
+            assert scroll.bounds.y <= box.y < box.bottom <= scroll.bounds.bottom
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="DataGrid native smoke requires Windows")

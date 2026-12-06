@@ -20,7 +20,6 @@ from swirui.theme import ColorRole, Theme
 from .input import TextArea
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
-_VK_TAB = 0x09
 _VK_Y = 0x59
 _VK_Z = 0x5A
 
@@ -1090,7 +1089,7 @@ class CodeEditor(TextArea):
         if not self.enabled or platform_event is None or platform_event.key_code is None:
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt
@@ -1110,7 +1109,7 @@ class CodeEditor(TextArea):
             event.prevent_default()
             return
 
-        if key == _VK_TAB and not (
+        if platform_event.is_tab and not (
             platform_event.ctrl or platform_event.alt or platform_event.meta
         ):
             if not self._read_only:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from .clipboard import ClipboardError, TextClipboard
 from .core import Component, Event, EventEmitter, EventPhase, state_transaction
+from .core.state import schedule_reactive_update
 from .platforms import (
     ColorScheme,
     DisplayInfo,
@@ -34,7 +35,6 @@ _KEYBOARD_EVENTS = {
     PlatformEventKind.KEY_UP,
     PlatformEventKind.TEXT_INPUT,
 }
-_VK_TAB = 0x09
 _ESCAPE_KEY_CODES = {"win32": 0x1B, "x11": 0xFF1B, "cocoa": 0x35}
 
 
@@ -191,19 +191,17 @@ class Window(EventEmitter):
         return self
 
     def set_scene(self, scene: Scene | None, *, retain_hover: bool = False) -> Window:
-        """Attach a scene. Retained rebuilds can preserve the hovered control by key."""
+        """Attach a scene, keeping hover if the pointer still hits the same control."""
 
         old_scene = self.scene
         self.scene = scene
         previous = self.hovered_scene_node
         if previous is not None:
-            replacement = None
-            if retain_hover and scene is not None:
-                replacement = next((node for node in scene.walk()
-                                    if node.hit_testable and node.key == previous.key), None)
-            if (replacement is not None and self._hover_input is not None
-                    and self._component_path_for_scene_target(replacement) == self._hover_input[1]):
-                self.hovered_scene_node = replacement
+            hover = self._hover_input
+            path = self._pointer_hit_path(hover[0]) if retain_hover and hover is not None else ()
+            if (hover is not None and path and path[-1].key == previous.key
+                    and self._component_path_for_scene_target(path[-1]) == hover[1]):
+                self.hovered_scene_node = path[-1]
             else:
                 self._clear_hover()
         if self.scene is scene:  # A leave handler can cause another rebuild.
@@ -224,14 +222,15 @@ class Window(EventEmitter):
         if component is self.focused_component:
             return
         if component is not None:
-            if not self._component_belongs_to(self.root, component):
+            component_path = self._component_path_for_component(component)
+            if not component_path or any(
+                not any(sibling is child for sibling in parent.children)
+                for parent, child in pairwise(component_path)
+            ):
                 raise ValueError("Focused component must belong to the window root tree.")
             if not component.focusable:
                 raise ValueError("Focused component must be focusable.")
-            component_path = self._component_path_for_component(component)
-            if not component_path or any(
-                not item.enabled or not item.visible for item in component_path
-            ):
+            if any(not item.enabled or not item.visible for item in component_path):
                 raise ValueError("Focused component and its ancestors must be enabled and visible.")
 
         old_component = self.focused_component
@@ -314,12 +313,23 @@ class Window(EventEmitter):
         if self.root is None:
             self.focus_component(None)
             return None
-        candidates = [
-            component
-            for component in self.root.walk()
-            if self._component_is_focus_candidate(component)
-        ]
-        return self._advance_focus(candidates, reverse=reverse)
+        return self._advance_focus(self._focus_candidates(self.root), reverse=reverse)
+
+    def _focus_candidates(self, scope: Component, *, include_scope: bool = True) -> list[Component]:
+        """Collect eligible components in tree order, skipping whole inactive subtrees."""
+        path = self._component_path_for_component(scope)
+        if not path or any(not item.visible or not item.enabled for item in path):
+            return []
+        pending = [scope] if include_scope else list(reversed(scope.children))
+        candidates = []
+        while pending:
+            item = pending.pop()
+            if not item.visible or not item.enabled:
+                continue
+            if item.focusable:
+                candidates.append(item)
+            pending.extend(reversed(item.children))
+        return candidates
 
     def _advance_focus(self, candidates: list[Component], *, reverse: bool,
                        fallback: Component | None = None) -> Component | None:
@@ -342,12 +352,23 @@ class Window(EventEmitter):
             next_component = stops[-1] if reverse else stops[0]
         else:
             if current._step_keyboard_focus(reverse=reverse, entering=False):
+                self._request_keyboard_focus_reveal(current)
                 return current
             current_index = stops.index(entries[current_slot])
             next_component = stops[(current_index + step) % len(stops)]
         next_component._step_keyboard_focus(reverse=reverse, entering=True)
         self.focus_component(next_component)
+        self._request_keyboard_focus_reveal(next_component)
         return next_component
+
+    def _request_keyboard_focus_reveal(self, target: Component) -> None:
+        def reveal_if_current() -> None:
+            if self.focused_component is target and self._component_is_focus_candidate(target):
+                self.emit("scroll_into_view_requested", component=target)
+
+        # Focus and selection handlers can move the control or redirect focus.
+        # Use the settled layout when the move is part of a state transaction.
+        schedule_reactive_update((id(self), id(target)), reveal_if_current)
 
     def set_title(self, title: str) -> None:
         if title == self.title:
@@ -544,11 +565,14 @@ class Window(EventEmitter):
             y=self.physical_to_logical(event.y) if event.y is not None else None,
         )
 
-    def _apply_pointer_event(self, event: PlatformEvent) -> None:
-        scene_path: tuple[SceneNode, ...] = ()
+    def _pointer_hit_path(self, event: PlatformEvent) -> tuple[SceneNode, ...]:
         if (self.scene is not None and event.x is not None and event.y is not None
                 and 0 <= event.x < self.width and 0 <= event.y < self.height):
-            scene_path = self.scene.hit_path_xy(event.x, event.y)
+            return self.scene.hit_path_xy(event.x, event.y)
+        return ()
+
+    def _apply_pointer_event(self, event: PlatformEvent) -> None:
+        scene_path = self._pointer_hit_path(event)
         scene_target = scene_path[-1] if scene_path else None
         hit_component_path = self._component_path_for_scene_target(scene_target)
         hit_component_target = hit_component_path[-1] if hit_component_path else None
@@ -681,7 +705,7 @@ class Window(EventEmitter):
 
         is_tab_traversal = (
             event.kind is PlatformEventKind.KEY_DOWN
-            and event.key_code == _VK_TAB
+            and event.is_tab
             and not event.ctrl
             and not event.alt
             and not event.meta

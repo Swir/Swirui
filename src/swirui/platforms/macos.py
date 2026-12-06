@@ -64,6 +64,15 @@ _NSEventModifierFlagOption = 1 << 19
 _NSEventModifierFlagCommand = 1 << 20
 
 _MAC_KEYCODE_TAB = 48
+# Map physical editing keys to the virtual keys understood by retained editors.
+# Printable characters come from AppKit and depend on the active keyboard layout.
+_EDITING_KEYS = {
+    0x24: 0x0D, 0x4C: 0x0D,  # Return and keypad Enter
+    0x33: 0x08, 0x75: 0x2E,  # backward and forward Delete
+    0x7B: 0x25, 0x7C: 0x27, 0x7D: 0x28, 0x7E: 0x26,  # arrows
+    0x73: 0x24, 0x77: 0x23, 0x74: 0x21, 0x79: 0x22,  # Home, End, Page Up/Down
+    0x35: 0x1B, 0x31: 0x20, _MAC_KEYCODE_TAB: 0x09,  # Escape, Space, Tab
+}
 _SCALE_EPSILON = 1e-6
 
 
@@ -463,18 +472,27 @@ class MacOSCocoaPlatformBackend:
         if event_type in {_NSEventTypeKeyDown, _NSEventTypeKeyUp}:
             shift, ctrl, alt, meta = self._modifiers(event)
             key_code = int(self._send(event, "keyCode", ctypes.c_ushort) or 0)
+            editing_code = _EDITING_KEYS.get(key_code, 0)
+            if ctrl and not (alt or meta or editing_code):
+                shortcut = self._event_text(event, "charactersIgnoringModifiers") or ""
+                if len(shortcut) == 1 and shortcut.isascii() and shortcut.isalpha():
+                    editing_code = ord(shortcut.upper())
             keyboard = PlatformEvent(
                 PlatformEventKind.KEY_DOWN
                 if event_type == _NSEventTypeKeyDown
                 else PlatformEventKind.KEY_UP,
                 handle,
                 key_code=self._normalize_key_code(key_code),
+                native_tab=key_code == _MAC_KEYCODE_TAB,
+                editing_code=editing_code,
+                # Deliver Return to the current editor before a submit can change focus.
+                text="\n" if event_type == _NSEventTypeKeyDown and editing_code == 0x0D else None,
                 shift=shift,
                 ctrl=ctrl,
                 alt=alt,
                 meta=meta,
             )
-            if event_type == _NSEventTypeKeyUp:
+            if event_type == _NSEventTypeKeyUp or ctrl or meta or editing_code == 0x0D:
                 return (keyboard,)
             text = self._event_text(event)
             if not text:
@@ -611,8 +629,8 @@ class MacOSCocoaPlatformBackend:
             bool(flags & _NSEventModifierFlagCommand),
         )
 
-    def _event_text(self, event: int) -> str | None:
-        characters = int(self._send(event, "characters") or 0)
+    def _event_text(self, event: int, selector: str = "characters") -> str | None:
+        characters = int(self._send(event, selector) or 0)
         if not characters:
             return None
         raw = self._send(characters, "UTF8String", ctypes.c_char_p)

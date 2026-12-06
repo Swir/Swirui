@@ -252,6 +252,37 @@ def test_switch_keyboard_activation_updates_knob_and_semantics() -> None:
     assert semantics.focused is True
 
 
+@pytest.mark.parametrize(("backend", "code", "activates"), [
+    ("cocoa", 0x31, True),   # Space
+    ("cocoa", 0x24, True),   # Return
+    ("cocoa", 0x4C, True),   # Keypad Enter
+    ("cocoa", 0x0D, False),  # W on a US keyboard
+    ("cocoa", 0x20, False),  # U on a US keyboard
+    ("x11", 0xFF0D, True),   # Return
+    ("x11", 0xFF8D, True),   # Keypad Enter
+    ("x11", 0x20, True),
+    ("win32", 0x31, False),  # 1
+    ("win32", 0x24, False),  # Home
+    ("win32", 0x20, True),
+    ("win32", 0x0D, True),
+])
+def test_export_setting_uses_activation_keys_from_its_own_backend(backend, code, activates):
+    window = Window()
+    option = Checkbox("Include copyright", bounds=Rect(8, 8, 280, 40))
+    mount(window, option)
+    window._platform_backend = SimpleNamespace(name=backend)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", lambda event: changes.append(event.data["checked"]))
+
+    _key(window, PlatformEventKind.KEY_DOWN, code)
+    assert option.pressed is activates and not option.checked
+    _key(window, PlatformEventKind.KEY_DOWN, code)
+    _key(window, PlatformEventKind.KEY_UP, code)
+    assert not option.pressed and option.accessible_checked is activates
+    assert changes == ([True] if activates else [])
+
+
 def test_radio_group_keeps_one_checked_and_emits_both_state_changes() -> None:
     root = Component("quality")
     balanced = RadioButton(
@@ -333,6 +364,23 @@ def test_radio_arrows_move_selection_and_focus_within_the_current_group(
     assert changes[0].data["input_event"].source is first
     _key(window, PlatformEventKind.KEY_DOWN, 0x09)
     assert window.focused_component is other
+
+
+def test_explicit_key_command_takes_precedence_over_raw_radio_arrows():
+    rect = Rect(0, 0, 120, 32)
+    first = RadioButton("Balanced", bounds=rect, checked=True)
+    second = RadioButton("Ultra", bounds=rect)
+    window = Window()
+    mount(window, Component().add(first, second))
+    window._platform_backend = SimpleNamespace(name="x11")
+    window.focus_component(first)
+
+    event = PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                          key_code=0xFF54, editing_code=0)
+    window._apply_platform_event(event)
+    assert first.checked and window.focused_component is first
+    window._apply_platform_event(replace(event, key_code=0xFF99, editing_code=0x28))
+    assert second.checked and window.focused_component is second
 
 
 def test_tab_enters_the_checked_radio_at_the_group_position_and_skips_the_other_members():

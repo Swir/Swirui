@@ -1,6 +1,21 @@
+from pathlib import Path
+from runpy import run_path
+
 import pytest
 
-from swirui import Button, Component, ScrollView, Window, build_accessibility_tree, mount
+from swirui import (
+    Button,
+    Component,
+    Panel,
+    RadioButton,
+    RangeSlider,
+    ScrollView,
+    Slider,
+    Window,
+    build_accessibility_tree,
+    mount,
+    state_transaction,
+)
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Point, Rect, Scene, SceneNode
 from swirui.widgets import compile_component_scene
@@ -8,6 +23,141 @@ from swirui.widgets import compile_component_scene
 
 def _node(scene: Scene, key: str) -> SceneNode:
     return next(node for node in scene.walk() if node.key == key)
+
+
+def test_tab_keeps_each_demo_button_in_view_in_both_directions():
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
+    window, scroll = demo["build_demo"]()
+    window.focus_component(scroll)
+    handle = NativeWindowHandle(1)
+    for reverse, indices in ((False, range(1, 11)), (True, range(9, 0, -1))):
+        for index in indices:
+            previous_y = scroll.scroll_y
+            key = f"item-{index}"
+            before = _node(window.scene, key).bounds
+            window._apply_platform_event(
+                PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=9, shift=reverse)
+            )
+            assert window.focused_component.key == key
+            after = _node(window.scene, key).bounds
+            assert scroll.bounds.y <= after.y < after.bottom <= scroll.bounds.bottom
+            if scroll.bounds.y <= before.y and before.bottom <= scroll.bounds.bottom:
+                assert after == before
+                assert scroll.scroll_y == previous_y
+            elif reverse:
+                assert after.y == scroll.bounds.y
+            else:
+                assert after.bottom == scroll.bounds.bottom
+
+
+@pytest.mark.parametrize("scale, outer_offset", [(1.0, (120, 105)), (0.5, (100, 90))])
+def test_tab_reveals_a_control_through_nested_scaled_viewports(scale, outer_offset):
+    window = Window()
+    outer = ScrollView(key="outer", bounds=Rect(30, 40, 120, 100))
+    inner = ScrollView(key="inner", bounds=Rect(160, 145, 80, 60))
+    inner.visual_scale = scale
+    target = Button("Action", key="action", bounds=Rect(145, 130, 25, 20))
+    inner.add(target)
+    outer.add(inner)
+    mount(window, outer)
+
+    window.focus_component(inner)
+    assert (outer.scroll_x, outer.scroll_y) == (0, 0)
+    assert window.focus_next() is target
+    assert (inner.scroll_x, inner.scroll_y) == (90, 90)
+    assert (outer.scroll_x, outer.scroll_y) == outer_offset
+    box = _node(window.scene, target.key).bounds
+    assert (box.right, box.bottom) == (outer.bounds.right, outer.bounds.bottom)
+
+
+@pytest.mark.parametrize("redirect", [False, True])
+def test_radio_arrow_uses_final_focus_and_geometry_after_selection(redirect):
+    window = Window()
+    scroll = ScrollView(bounds=Rect(10, 20, 200, 60))
+    first = RadioButton("Balanced", bounds=Rect(0, 0, 170, 30), checked=True)
+    second = RadioButton("Ultra", bounds=Rect(0, 90, 170, 30))
+    scroll.add(first, second)
+    mount(window, scroll)
+    window.focus_component(first)
+
+    def update_preferences(_event):
+        second.bounds = Rect(0, 150, 170, 30)
+        if redirect:
+            window.focus_component(first)
+
+    second.on("changed", update_preferences)
+    with state_transaction():
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x28)
+        )
+    assert second.checked
+    if redirect:
+        assert window.focused_component is first and scroll.scroll_y == 0
+    else:
+        assert window.focused_component is second and scroll.scroll_y == 120
+        assert _node(window.scene, second.key).bounds.bottom == scroll.bounds.bottom
+
+
+def test_range_slider_tracks_both_keyboard_stops_through_nested_scroll_views():
+    window = Window()
+    outer = ScrollView(bounds=Rect(30, 40, 150, 64))
+    inner = ScrollView(bounds=Rect(0, 0, 300, 60))
+    slider = RangeSlider(bounds=Rect(0, 0, 480, 44), lower_value=20, upper_value=80)
+    inner.add(slider)
+    outer.add(inner)
+    mount(window, outer)
+    window.focus_component(inner)
+
+    assert window.focus_next() is slider
+    assert (inner.scroll_x, outer.scroll_x) == (0, 0)
+    assert window.focus_next() is slider
+    upper_key = f"{slider.key}:upper:focus"
+    assert _node(window.scene, upper_key).bounds.right == pytest.approx(outer.bounds.right)
+    assert inner.scroll_x > 0 and outer.scroll_x > 0
+    assert (slider.lower_value, slider.upper_value) == (20, 80)
+
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    )
+    assert slider.upper_value == 100
+    assert _node(window.scene, upper_key).bounds.right == pytest.approx(outer.bounds.right)
+    assert window.focus_next(reverse=True) is slider
+    lower_ring = _node(window.scene, f"{slider.key}:lower:focus").bounds
+    assert lower_ring.x == pytest.approx(outer.bounds.x)
+
+
+@pytest.mark.parametrize("width", [120, 400])
+def test_single_slider_reveals_whole_control_when_it_fits_and_handle_otherwise(width):
+    window = Window()
+    view = ScrollView(bounds=Rect(20, 10, 160, 60))
+    slider = Slider(bounds=Rect(80, 0, width, 44), value=0)
+    view.add(slider)
+    mount(window, view)
+    window.focus_component(view)
+    assert window.focus_next() is slider
+    if width <= view.bounds.width:
+        assert _node(window.scene, slider.key).bounds.right == view.bounds.right
+    else:
+        assert view.scroll_x == 0
+
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    )
+    assert slider.value == 100
+    ring = _node(window.scene, f"{slider.key}:focus").bounds
+    assert view.bounds.x <= ring.x < ring.right <= view.bounds.right
+
+
+def test_tab_leaves_offset_alone_when_oversized_control_covers_viewport():
+    window = Window()
+    scroll = ScrollView(bounds=Rect(20, 10, 100, 100))
+    target = Button("Large", bounds=Rect(10, 20, 300, 250))
+    scroll.add(target)
+    mount(window, scroll)
+    scroll.scroll_to(x=50, y=75)
+    window.focus_component(scroll)
+    assert window.focus_next() is target
+    assert (scroll.scroll_x, scroll.scroll_y) == (50, 75)
 
 
 def test_scroll_view_translates_clips_and_preserves_component_geometry() -> None:
@@ -69,6 +219,45 @@ def test_scroll_view_auto_measures_children_and_clamps_programmatic_offsets() ->
 
     assert second is not None
     assert _node(second, "deep").bounds == Rect(32.0, 80.0, 120.0, 40.0)
+
+
+def test_end_keeps_nested_demo_list_visible_and_each_scroll_range_independent():
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
+    window, inner = demo["build_demo"]()
+    outer = ScrollView(bounds=Rect(48, 72, 520, 292))
+    root = inner.parent
+    with state_transaction():
+        inner.bounds = Rect(0, 0, 520, 360)
+        outer.add(inner)
+        root.add(outer)
+
+    end = PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    window.focus_component(outer)
+    window._apply_platform_event(end)
+    assert outer.scroll_y == outer.max_scroll_y == 68
+    assert _node(window.scene, inner.key).bounds.bottom == outer.bounds.bottom
+    window.focus_component(inner)
+    window._apply_platform_event(end)
+    assert inner.scroll_y == inner.max_scroll_y == 400
+    assert outer.scroll_y == outer.max_scroll_y == 68
+    last = _node(window.scene, "item-10").bounds
+    assert outer.bounds.y <= last.y < last.bottom <= outer.bounds.bottom
+
+
+def test_enabling_panel_clip_clamps_offsets_but_preserves_declared_minimum_and_siblings():
+    view = ScrollView(bounds=Rect(0, 0, 100, 100), content_height=140)
+    panel = Panel(bounds=Rect(0, 0, 80, 70))
+    panel.add(Button("Overflow", bounds=Rect(230, 300, 50, 40)))
+    view.add(panel, Button("Sibling", bounds=Rect(110, 60, 40, 30)))
+    mount(Window(), view)
+
+    view.scroll_to(x=999, y=999)
+    assert (view.scroll_x, view.scroll_y) == (180, 240)
+    panel.clip_to_bounds = True
+    assert (view.content_width, view.content_height) == (150, 140)
+    assert (view.scroll_x, view.scroll_y) == (50, 40)
+    panel.clip_to_bounds = False
+    assert (view.max_scroll_x, view.max_scroll_y) == (180, 240)
 
 
 def test_scroll_view_routes_scrolled_pointer_targets_to_original_child_component() -> None:

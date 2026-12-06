@@ -424,7 +424,7 @@ class Tabs(Widget):
             return
         if platform_event.alt or platform_event.meta:
             return
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         if platform_event.ctrl:
             if platform_event.shift or key not in (_VK_PAGE_UP, _VK_PAGE_DOWN):
                 return

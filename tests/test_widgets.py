@@ -216,6 +216,38 @@ def test_hover_identity_survives_scene_rebuilds() -> None:
     assert window.hovered_scene_node.key == button.key
 
 
+@pytest.mark.parametrize("change", ["resize_button", "cover", "shrink_window"])
+def test_hover_leaves_a_button_when_layout_changes_under_a_stationary_pointer(change):
+    window = Window(width=400, height=240, min_width=100)
+    root = Component("root")
+    button = Button("Preview", bounds=Rect(30, 30, 140, 48))
+    root.add(button)
+    mount(window, root)
+    handle = NativeWindowHandle(1)
+    leaves = []
+    button.on("pointer_leave", leaves.append)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=40, y=50))
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=150, y=50))
+    assert button.hovered
+
+    if change == "resize_button":
+        button.bounds = Rect(30, 30, 70, 48)
+    elif change == "cover":
+        root.add(Button("Details", bounds=Rect(120, 30, 70, 48), z_index=1))
+    else:
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.RESIZE, handle, width=100, height=240)
+        )
+        assert window.width == 100
+
+    assert not button.hovered
+    assert window.hovered_scene_node is None
+    assert len(leaves) == 1
+    assert leaves[0].data["event"].x == 150
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=40, y=50))
+    assert button.hovered
+
+
 @pytest.mark.parametrize("change", ["hide", "remove"])
 def test_hover_leaves_the_original_button_when_its_panel_disappears(change):
     window = Window(width=400, height=240)

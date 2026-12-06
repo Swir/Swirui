@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import CommandItem, CommandPalette, ContextMenu
+from swirui import CommandItem, CommandPalette, ContextMenu, Window, mount
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
 
 
@@ -79,6 +80,28 @@ def test_context_menu_validates_commands() -> None:
     )
     with pytest.raises(KeyError, match="Unknown context-menu command key"):
         menu.activate_key("missing")
+
+
+def test_typing_w_in_the_palette_filters_without_running_a_command():
+    palette = CommandPalette(
+        (CommandItem("open", "Open workspace"), CommandItem("close", "Close")),
+        bounds=Rect(0, 0, 320, 180),
+    )
+    window = Window()
+    mount(window, palette)
+    window.focus_component(palette)
+    invoked = []
+    palette.on("command_invoked", lambda event: invoked.append(event.data["key"]))
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x0D, editing_code=0)
+    )
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text="w"))
+    assert palette.value == "w" and palette.visible and not invoked
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x24, editing_code=0x0D)
+    )
+    assert invoked == ["open"]
 
 
 def test_command_palette_filters_and_preserves_stable_identity() -> None:
