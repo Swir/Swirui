@@ -651,6 +651,11 @@ the project pane, then select `draft` at its new position.
 
 ![The filename changes from main.py to draft.py, then the divider moves and the new filename stem is selected](screenshots/split-pane-editor.png)
 
+With the divider focused, Home sets the first pane to its minimum size
+and End sets it to its maximum (20% and 75% in this example). For panes
+stacked vertically, use Up and Down to move the divider one step.
+[View the project pane at 75% on Windows.](screenshots/split-divider-end.png)
+
 Place controls relative to the top-left corner of their pane. A nested
 `SplitView` uses the same convention. A control that captures the pointer
 continues to receive positions relative to its own pane when the pointer

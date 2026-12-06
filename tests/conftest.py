@@ -6,6 +6,21 @@ import pytest
 
 
 @pytest.fixture
+def native_split_demo():
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    example = Path(__file__).parents[1] / "examples" / "core_split_view_demo.py"
+    window, split = run_path(str(example))["build_demo"]()
+    app = App(renderer=NullRenderer())
+    app.add_window(window)
+    with app:
+        app.process_events()
+        window.focus_component(split)
+        yield app, window, split
+
+
+@pytest.fixture
 def native_range_demo(monkeypatch):
     """Run the shipped slider demo with native input and a null renderer."""
     from swirui import App

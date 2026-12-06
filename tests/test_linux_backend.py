@@ -221,6 +221,21 @@ def test_x11_keypad_navigates_render_quality_only_when_it_sends_an_arrow(monkeyp
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_split_divider_responds_to_navigation_keys_and_ignores_apostrophe(native_split_demo):
+    app, window, split = native_split_demo
+    for keysym, expected in (
+        (ord("'"), 0.34),  # Apostrophe shares the Windows Right value.
+        (0xFF53, 0.39),  # Right
+        (0xFF96, 0.34),  # Keypad Left
+        (0xFF50, 0.20),  # Home
+        (0xFF57, 0.75),  # End
+    ):
+        for kind in (2, 3):
+            _send_key(app, window, keysym, kind)
+        assert split.split_ratio == pytest.approx(expected)
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
 def test_x11_range_demo_adjusts_progress_and_range_with_navigation_keys(native_range_demo):
     demo = native_range_demo
     window, volume, interval = demo["window"], demo["volume"], demo["allowed"]

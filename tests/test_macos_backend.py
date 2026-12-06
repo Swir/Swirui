@@ -143,6 +143,20 @@ def test_cocoa_palette_notebook_edits_hue_and_switches_pages_only_on_navigation_
         assert tabs.selected_key == "accent" and picker.hex_value == edited
 
 
+def test_cocoa_split_divider_responds_to_navigation_keys_and_ignores_letters(native_split_demo):
+    app, window, split = native_split_demo
+    for code, char, expected in (
+        (0x23, "p", 0.34),  # P shares the Windows End value.
+        (0x7C, "\uf703", 0.39),  # Right
+        (0x7B, "\uf702", 0.34),  # Left
+        (0x73, "\uf729", 0.20),  # Home
+        (0x77, "\uf72b", 0.75),  # End
+    ):
+        for kind in (10, 11):
+            _send_key(app, window, kind, code, char)
+        assert split.split_ratio == pytest.approx(expected)
+
+
 def test_cocoa_range_demo_adjusts_only_the_focused_slider_thumb(native_range_demo):
     demo = native_range_demo
     window, volume, interval = demo["window"], demo["volume"], demo["allowed"]

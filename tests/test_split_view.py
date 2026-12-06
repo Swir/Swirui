@@ -1,3 +1,6 @@
+from pathlib import Path
+from runpy import run_path
+
 import pytest
 
 from swirui import (
@@ -20,6 +23,21 @@ def _node(scene: Scene, key: str, *, kind: SceneNodeKind | None = None) -> Scene
         for node in scene.walk()
         if node.key == key and (kind is None or node.kind is kind)
     )
+
+
+def test_demo_surfaces_cover_both_panes_at_keyboard_limits():
+    example = Path(__file__).parents[1] / "examples" / "core_split_view_demo.py"
+    window, split = run_path(str(example))["build_demo"]()
+    window.focus_component(split)
+    for key in (0x24, 0x23):
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key)
+        )
+        for surface_key, pane in (
+            ("explorer:surface", split.first_pane_bounds),
+            ("editor:surface", split.second_pane_bounds),
+        ):
+            assert _node(window.scene, surface_key).bounds.intersection(pane) == pane
 
 
 def test_split_view_translates_local_panes_and_clips_them() -> None:
@@ -125,7 +143,12 @@ def test_split_view_drag_continues_when_pointer_moves_over_child_pane() -> None:
     assert split.dragging is False
 
 
-def test_split_view_keyboard_and_accessibility_semantics() -> None:
+@pytest.mark.parametrize(
+    "down_code,down_edit,end_code,end_edit",
+    [(0x28, None, 0x23, None), (0xFF54, 0x28, 0xFF57, 0x23), (0x7D, 0x28, 0x77, 0x23)],
+    ids=["win32", "x11", "cocoa"],
+)
+def test_split_view_keyboard_and_accessibility_semantics(down_code, down_edit, end_code, end_edit):
     window = Window(width=520, height=300)
     root = Component("root")
     split = SplitView(
@@ -146,12 +169,14 @@ def test_split_view_keyboard_and_accessibility_semantics() -> None:
     handle = NativeWindowHandle(1)
 
     window._apply_platform_event(
-        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x28)
+        PlatformEvent(
+            PlatformEventKind.KEY_DOWN, handle, key_code=down_code, editing_code=down_edit
+        )
     )
     assert split.split_ratio == pytest.approx(0.6)
 
     window._apply_platform_event(
-        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x23)
+        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=end_code, editing_code=end_edit)
     )
     assert split.split_ratio == pytest.approx(0.8)
 
