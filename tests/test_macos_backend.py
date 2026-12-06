@@ -111,6 +111,38 @@ def handoff_form(monkeypatch):
         app.stop()
 
 
+def test_cocoa_palette_notebook_edits_hue_and_switches_pages_only_on_navigation_keys():
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "responsive_tabs.py"))
+    window, tabs = demo["build_demo"]()
+    picker = tabs.selected_tab.content
+    app = App(renderer=NullRenderer())
+    app.add_window(window)
+
+    def press(code, char, **modifiers):
+        for kind in (10, 11):
+            _send_key(app, window, kind, code, char, **modifiers)
+
+    with app:
+        app.process_events()
+        window.focus_component(picker)
+        original = picker.hex_value
+        press(0x22, "i")  # Physical I shares the Windows Page Down value.
+        press(0x22, "\x09", ctrl=True, unmodified="i")
+        assert picker.hex_value == original and window.focused_component is picker
+        assert tabs.selected_key == "accent"
+        hue = picker.channel_value("hue")
+        press(0x7C, "\uf703")  # Right
+        assert picker.channel_value("hue") == pytest.approx(hue + 1 / 360)
+        edited = picker.hex_value
+        press(0x79, "\uf72d", ctrl=True)  # Ctrl+Page Down
+        assert tabs.selected_key == "notes" and window.focused_component is tabs
+        press(0x7B, "\uf702")  # Left on the header
+        assert tabs.selected_key == "accent" and picker.hex_value == edited
+
+
 def test_cocoa_scroll_view_uses_navigation_keys_and_ignores_letters():
     from swirui import App
     from swirui.rendering import NullRenderer

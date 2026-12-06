@@ -144,6 +144,41 @@ def test_x11_edits_name_and_notes_in_project_handoff(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_palette_notebook_keeps_punctuation_separate_from_color_and_tab_commands():
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "responsive_tabs.py"))
+    window, tabs = demo["build_demo"]()
+    picker = tabs.selected_tab.content
+    app = App(renderer=NullRenderer())
+    app.add_window(window)
+
+    def press(keysym, *, state=0):
+        for kind in (2, 3):
+            _send_key(app, window, keysym, kind, state=state)
+
+    with app:
+        app.process_events()
+        window.focus_component(tabs)
+        press(ord("'"))  # Apostrophe shares the Windows Right Arrow value.
+        assert tabs.selected_key == "accent"
+        press(0xFF09)  # Tab into the picker
+        assert window.focused_component is picker
+        original = picker.hex_value
+        press(ord("'"))
+        assert picker.hex_value == original
+        hue = picker.channel_value("hue")
+        press(0xFF55)  # Page Up adjusts the hue by ten degrees.
+        assert picker.channel_value("hue") == pytest.approx(hue + 10 / 360)
+        edited = picker.hex_value
+        press(0xFF56, state=4)  # Ctrl+Page Down
+        assert tabs.selected_key == "notes" and window.focused_component is tabs
+        press(0xFF55, state=4)  # Ctrl+Page Up
+        assert tabs.selected_key == "accent" and picker.hex_value == edited
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
 def test_x11_scroll_view_responds_to_navigation_keys():
     from swirui import App
     from swirui.rendering import NullRenderer

@@ -202,6 +202,11 @@ skip disabled tabs and operate the innermost tab strip. Page Up and Page
 Down on their own still page through a multiline field. A child control can
 handle a shortcut itself by calling `event.prevent_default()`.
 
+In the development checkout, try the same sequence with the keyboard in
+**Accent color adjustments**. Press Tab from the header to focus the hue
+control. Right increases the hue by one degree and Page Up increases it by
+ten. Ctrl+Page Down opens **Notes** and preserves the edited accent.
+
 ### Choose a hue while the swatch is gray
 
 In beta 6, open the palette notebook and click
