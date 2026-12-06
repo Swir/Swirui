@@ -7,7 +7,9 @@ from swirui import (
     Button,
     Component,
     RadioButton,
+    RangeSlider,
     ScrollView,
+    Slider,
     Window,
     build_accessibility_tree,
     mount,
@@ -93,6 +95,56 @@ def test_radio_arrow_uses_final_focus_and_geometry_after_selection(redirect):
     else:
         assert window.focused_component is second and scroll.scroll_y == 120
         assert _node(window.scene, second.key).bounds.bottom == scroll.bounds.bottom
+
+
+def test_range_slider_tracks_both_keyboard_stops_through_nested_scroll_views():
+    window = Window()
+    outer = ScrollView(bounds=Rect(30, 40, 150, 64))
+    inner = ScrollView(bounds=Rect(0, 0, 300, 60))
+    slider = RangeSlider(bounds=Rect(0, 0, 480, 44), lower_value=20, upper_value=80)
+    inner.add(slider)
+    outer.add(inner)
+    mount(window, outer)
+    window.focus_component(inner)
+
+    assert window.focus_next() is slider
+    assert (inner.scroll_x, outer.scroll_x) == (0, 0)
+    assert window.focus_next() is slider
+    upper_key = f"{slider.key}:upper:focus"
+    assert _node(window.scene, upper_key).bounds.right == pytest.approx(outer.bounds.right)
+    assert inner.scroll_x > 0 and outer.scroll_x > 0
+    assert (slider.lower_value, slider.upper_value) == (20, 80)
+
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    )
+    assert slider.upper_value == 100
+    assert _node(window.scene, upper_key).bounds.right == pytest.approx(outer.bounds.right)
+    assert window.focus_next(reverse=True) is slider
+    lower_ring = _node(window.scene, f"{slider.key}:lower:focus").bounds
+    assert lower_ring.x == pytest.approx(outer.bounds.x)
+
+
+@pytest.mark.parametrize("width", [120, 400])
+def test_single_slider_reveals_whole_control_when_it_fits_and_handle_otherwise(width):
+    window = Window()
+    view = ScrollView(bounds=Rect(20, 10, 160, 60))
+    slider = Slider(bounds=Rect(80, 0, width, 44), value=0)
+    view.add(slider)
+    mount(window, view)
+    window.focus_component(view)
+    assert window.focus_next() is slider
+    if width <= view.bounds.width:
+        assert _node(window.scene, slider.key).bounds.right == view.bounds.right
+    else:
+        assert view.scroll_x == 0
+
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    )
+    assert slider.value == 100
+    ring = _node(window.scene, f"{slider.key}:focus").bounds
+    assert view.bounds.x <= ring.x < ring.right <= view.bounds.right
 
 
 def test_tab_leaves_offset_alone_when_oversized_control_covers_viewport():

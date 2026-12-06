@@ -164,6 +164,11 @@ class _SliderBase(Widget):
         self.on("focus_lost", self._on_focus_lost)
         self.on("invalidated", self._on_invalidated)
 
+    def _finish_keyboard_adjustment(self, event: Event) -> None:
+        event.prevent_default()
+        if self.mounted_window is not None:
+            self.mounted_window._request_keyboard_focus_reveal(self)
+
     def on_unmount(self, window: Window) -> None:
         window.release_pointer_capture(self)
         super().on_unmount(window)
@@ -438,7 +443,10 @@ class Slider(_SliderBase):
         if target is None:
             return
         self._set_value(target, input_event=event)
-        event.prevent_default()
+        self._finish_keyboard_adjustment(event)
+
+    def _keyboard_focus_indicator_key(self) -> str:
+        return f"{self.key}:focus"
 
 
 class RangeSlider(_SliderBase):
@@ -560,6 +568,9 @@ class RangeSlider(_SliderBase):
         self.invalidate(reason="active_thumb")
         return True
 
+    def _keyboard_focus_indicator_key(self) -> str:
+        return f"{self.key}:{self._active_thumb}:focus"
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -662,4 +673,4 @@ class RangeSlider(_SliderBase):
         if target is None:
             return
         self._apply_thumb_value(self._active_thumb, target, event)
-        event.prevent_default()
+        self._finish_keyboard_adjustment(event)

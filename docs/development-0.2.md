@@ -671,6 +671,13 @@ ten steps. In the default example, Page Up takes the progress slider from
 
 ![The range from 20 to 75 percent with keyboard focus on the upper handle](screenshots/range-keyboard.png)
 
+In a narrow scroll panel, Tab and Shift+Tab bring the selected handle into
+view. The panel also follows the handle when you change its value with the
+keyboard. Here the range from the example is inside a 285 DIP panel. Tabbing
+to the upper limit reveals its focus ring and keeps the range at 20–80%.
+
+![Upper handle at 80 percent, fully visible at the right edge of a narrow scroll panel](screenshots/range-thumb-scroll.png)
+
 The arrow inside the focused handle points left for the lower limit and right
 for the upper limit, including when both have the same value. Changing focus
 preserves both numbers. The `changed` event fires when a value changes.

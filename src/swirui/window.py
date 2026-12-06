@@ -352,6 +352,7 @@ class Window(EventEmitter):
             next_component = stops[-1] if reverse else stops[0]
         else:
             if current._step_keyboard_focus(reverse=reverse, entering=False):
+                self._request_keyboard_focus_reveal(current)
                 return current
             current_index = stops.index(entries[current_slot])
             next_component = stops[(current_index + step) % len(stops)]

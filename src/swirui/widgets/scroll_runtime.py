@@ -38,21 +38,33 @@ def _nearest_delta(start_gap: float, end_gap: float) -> float:
     return 0.0
 
 
-def _reveal_in_view(view: ScrollView, frame: Rect, box: Rect) -> Rect:
+def _indicator_bounds(node: SceneNode, key: str | None) -> Rect | None:
+    if key is not None:
+        for child in node.children:
+            if child.key == key:
+                return child.transform.transform_rect_bounds(child.bounds)
+    return None
+
+
+def _reveal_in_view(
+    view: ScrollView, frame: Rect, box: Rect, indicator: Rect | None
+) -> tuple[Rect, Rect | None]:
     # Compiled bounds include visual scale, while offsets use layout DIPs.
     sx = view.bounds.width / frame.width
     sy = view.bounds.height / frame.height
     old_x, old_y = view.scroll_x, view.scroll_y
-    view.scroll_by(
-        dx=sx * _nearest_delta(box.x - frame.x, box.right - frame.right),
-        dy=sy * _nearest_delta(box.y - frame.y, box.bottom - frame.bottom),
+    horizontal = indicator if indicator is not None and box.width > frame.width else box
+    vertical = indicator if indicator is not None and box.height > frame.height else box
+    moved = view.scroll_by(
+        dx=sx * _nearest_delta(horizontal.x - frame.x, horizontal.right - frame.right),
+        dy=sy * _nearest_delta(vertical.y - frame.y, vertical.bottom - frame.bottom),
     )
-    return Rect(
-        box.x - (view.scroll_x - old_x) / sx,
-        box.y - (view.scroll_y - old_y) / sy,
-        box.width,
-        box.height,
-    )
+    if moved:
+        dx, dy = (view.scroll_x - old_x) / sx, (view.scroll_y - old_y) / sy
+        box = replace(box, x=box.x - dx, y=box.y - dy)
+        if indicator is not None:
+            indicator = replace(indicator, x=indicator.x - dx, y=indicator.y - dy)
+    return box, indicator
 
 
 class WidgetRuntime(_WidgetRuntime):
@@ -95,13 +107,14 @@ class WidgetRuntime(_WidgetRuntime):
         if not path:
             return
         box = path[0].bounds
+        indicator = _indicator_bounds(path[0], target._keyboard_focus_indicator_key())
         for node in path:
             frame = node.bounds
             view = views.get(node.key)
             if view is not None:
                 if min(frame.width, frame.height, view.bounds.width, view.bounds.height) <= 0:
                     return
-                box = _reveal_in_view(view, frame, box)
+                box, indicator = _reveal_in_view(view, frame, box, indicator)
                 if self.window.focused_component is not target:
                     return
             if node.clip_to_bounds:
@@ -109,8 +122,12 @@ class WidgetRuntime(_WidgetRuntime):
                 if visible is None:
                     return
                 box = visible
+                if indicator is not None:
+                    indicator = indicator.intersection(frame)
             if not node.transform.is_identity:
                 box = node.transform.transform_rect_bounds(box)
+                if indicator is not None:
+                    indicator = node.transform.transform_rect_bounds(indicator)
 
     def _on_pointer_scroll(self, event: Event) -> None:
         platform_event = event.data.get("event")
