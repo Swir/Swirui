@@ -656,6 +656,11 @@ and End sets it to its maximum (20% and 75% in this example). For panes
 stacked vertically, use Up and Down to move the divider one step.
 [View the project pane at 75% on Windows.](screenshots/split-divider-end.png)
 
+If the split is wider or taller than its scroll panel, tabbing to the
+divider brings it into view. The panel follows the divider as you resize
+with the keyboard. Pressing End again at the maximum keeps the view steady.
+[See the focused divider in a 520-DIP-wide panel.](screenshots/split-scroll-focus.png)
+
 Place controls relative to the top-left corner of their pane. A nested
 `SplitView` uses the same convention. A control that captures the pointer
 continues to receive positions relative to its own pane when the pointer
