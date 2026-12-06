@@ -344,6 +344,8 @@ class Window(EventEmitter):
             next_component = stops[(current_index + step) % len(stops)]
         next_component._step_keyboard_focus(reverse=reverse, entering=True)
         self.focus_component(next_component)
+        if self.focused_component is next_component:
+            self.emit("scroll_into_view_requested", component=next_component)
         return next_component
 
     def set_title(self, title: str) -> None:

@@ -967,6 +967,12 @@ beside a button. Down and Up scroll one step. Page Down and Page Up move
 by a viewport with a little overlap so you can follow the list. Use End
 to reach the last item and Home to return to the first.
 
+Tab through the buttons to reach **Retained GPU item 10**. The viewport
+scrolls just far enough to show each focused button. Shift+Tab brings
+earlier buttons back into view as you move up the list.
+
+![The tenth button fully visible at the bottom of the ScrollView after keyboard traversal on Windows](screenshots/scroll-tab-focus.png)
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.

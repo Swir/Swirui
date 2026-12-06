@@ -128,6 +128,18 @@ def test_scroll_view_routes_scrolled_content_in_real_win32_wgpu_session() -> Non
         assert viewport_node.clip_to_bounds is True
         assert button_node.kind is SceneNodeKind.RECTANGLE
         assert button_node.bounds == Rect(48.0, 88.0, 190.0, 44.0)
+
+        scroll.scroll_to(y=0)
+        window.focus_component(scroll)
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0100, 0x09, 0)
+        user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0101, 0x09, 0)
+        app.process_events()
+        assert window.focused_component is deep_button
+        assert scroll.scroll_y == 84
+        app.invalidate(window)
+        assert _render_due_frame(app) == 1
+        tab_target = next(node for node in window.scene.walk() if node.key == deep_button.key)
+        assert tab_target.bounds.bottom == scroll.bounds.bottom
     finally:
         app.stop()
 

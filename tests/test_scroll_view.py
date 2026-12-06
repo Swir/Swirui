@@ -1,3 +1,6 @@
+from pathlib import Path
+from runpy import run_path
+
 import pytest
 
 from swirui import Button, Component, ScrollView, Window, build_accessibility_tree, mount
@@ -8,6 +11,63 @@ from swirui.widgets import compile_component_scene
 
 def _node(scene: Scene, key: str) -> SceneNode:
     return next(node for node in scene.walk() if node.key == key)
+
+
+def test_tab_keeps_each_demo_button_in_view_in_both_directions():
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
+    window, scroll = demo["build_demo"]()
+    window.focus_component(scroll)
+    handle = NativeWindowHandle(1)
+    for reverse, indices in ((False, range(1, 11)), (True, range(9, 0, -1))):
+        for index in indices:
+            previous_y = scroll.scroll_y
+            key = f"item-{index}"
+            before = _node(window.scene, key).bounds
+            window._apply_platform_event(
+                PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=9, shift=reverse)
+            )
+            assert window.focused_component.key == key
+            after = _node(window.scene, key).bounds
+            assert scroll.bounds.y <= after.y < after.bottom <= scroll.bounds.bottom
+            if scroll.bounds.y <= before.y and before.bottom <= scroll.bounds.bottom:
+                assert after == before
+                assert scroll.scroll_y == previous_y
+            elif reverse:
+                assert after.y == scroll.bounds.y
+            else:
+                assert after.bottom == scroll.bounds.bottom
+
+
+@pytest.mark.parametrize("scale, outer_offset", [(1.0, (120, 105)), (0.5, (100, 90))])
+def test_tab_reveals_a_control_through_nested_scaled_viewports(scale, outer_offset):
+    window = Window()
+    outer = ScrollView(key="outer", bounds=Rect(30, 40, 120, 100))
+    inner = ScrollView(key="inner", bounds=Rect(160, 145, 80, 60))
+    inner.visual_scale = scale
+    target = Button("Action", key="action", bounds=Rect(145, 130, 25, 20))
+    inner.add(target)
+    outer.add(inner)
+    mount(window, outer)
+
+    window.focus_component(inner)
+    assert (outer.scroll_x, outer.scroll_y) == (0, 0)
+    assert window.focus_next() is target
+    assert (inner.scroll_x, inner.scroll_y) == (90, 90)
+    assert (outer.scroll_x, outer.scroll_y) == outer_offset
+    box = _node(window.scene, target.key).bounds
+    assert (box.right, box.bottom) == (outer.bounds.right, outer.bounds.bottom)
+
+
+def test_tab_leaves_offset_alone_when_oversized_control_covers_viewport():
+    window = Window()
+    scroll = ScrollView(bounds=Rect(20, 10, 100, 100))
+    target = Button("Large", bounds=Rect(10, 20, 300, 250))
+    scroll.add(target)
+    mount(window, scroll)
+    scroll.scroll_to(x=50, y=75)
+    window.focus_component(scroll)
+    assert window.focus_next() is target
+    assert (scroll.scroll_x, scroll.scroll_y) == (50, 75)
 
 
 def test_scroll_view_translates_clips_and_preserves_component_geometry() -> None:
