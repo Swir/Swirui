@@ -968,6 +968,11 @@ Press Tab to reach **Password** and Shift+Tab to return to the name.
 Try typing `Clockwork` in **Display name**. Use the arrow keys and Delete to
 edit it, then press Return to submit. In **Notes**, Return and keypad Enter
 insert a line break at the caret.
+
+On Linux/X11, enter `coverpng` in **Display name**, move the caret before
+the `p`, and type a period to make `cover.png`. Return submits the name.
+In **Notes**, either Return or keypad Enter starts a new line.
+
 In **Project handoff**, drag across **ivory** on the third line of the notes
 and type a replacement. You can start this edit while another field has
 focus. The first click uses the row and character that were visible when

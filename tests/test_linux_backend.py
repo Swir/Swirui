@@ -4,6 +4,8 @@ import ctypes
 import os
 import sys
 import time
+from pathlib import Path
+from runpy import run_path
 
 import pytest
 
@@ -49,10 +51,29 @@ def test_x11_normalizes_tab_and_pointer_buttons() -> None:
     assert LinuxX11PlatformBackend._pointer_button(4) is None
 
 
+def _send_key(app, window, keysym, kind, *, state=0):
+    from swirui.platforms.linux import _XEvent
+
+    backend = app.platform_backend
+    x11, display = backend._x11, backend._display
+    x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x11.XKeysymToKeycode.restype = ctypes.c_uint8
+    x11.XPutBackEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XEvent)]
+    event = _XEvent()
+    event.type = kind
+    event.xkey.display = display
+    event.xkey.window = window.native_handle.value
+    event.xkey.keycode = x11.XKeysymToKeycode(display, keysym)
+    event.xkey.state = state
+    assert event.xkey.keycode
+    x11.XPutBackEvent(display, ctypes.byref(event))
+    app.process_events()
+
+
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
 def test_x11_checkbox_activates_on_return_and_keypad_enter():
     from swirui import App, Checkbox, Window, mount
-    from swirui.platforms.linux import LinuxX11PlatformBackend, _XEvent
+    from swirui.platforms.linux import LinuxX11PlatformBackend
     from swirui.rendering import NullRenderer, Rect
 
     backend = LinuxX11PlatformBackend()
@@ -64,23 +85,60 @@ def test_x11_checkbox_activates_on_return_and_keypad_enter():
         app.start()
         app.process_events()
         window.focus_component(option)
-        x11, display = backend._x11, backend._display
-        x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-        x11.XKeysymToKeycode.restype = ctypes.c_uint8
-        x11.XPutBackEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XEvent)]
         for keysym in (0xFF0D, 0xFF8D, 0x20):
             option.checked = False
-            event = _XEvent()
-            event.xkey.display = display
-            event.xkey.window = window.native_handle.value
-            event.xkey.keycode = x11.XKeysymToKeycode(display, keysym)
-            assert event.xkey.keycode
             for kind in (2, 3):  # KeyPress, KeyRelease
-                event.type = kind
-                x11.XPutBackEvent(display, ctypes.byref(event))
-                app.process_events()
+                _send_key(app, window, keysym, kind)
                 assert option.pressed is (kind == 2)
             assert option.checked
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_edits_name_and_notes_in_project_handoff(monkeypatch):
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    monkeypatch.setattr(App, "run", lambda self: None)
+    demo = run_path(str(Path(__file__).resolve().parents[1] / "examples/text_inputs_demo.py"))
+    app, window = demo["app"], demo["window"]
+    name, notes = demo["name"], demo["notes"]
+    app.renderer = NullRenderer()
+
+    def stroke(keysym, state=0):
+        for kind in (2, 3):
+            _send_key(app, window, keysym, kind, state=state)
+
+    try:
+        app.start()
+        app.process_events()
+        window.focus_component(name)
+        name.value = "coverpng"
+        name.select(5, 5)
+        stroke(ord("."))
+        assert name.value == "cover.png"
+        stroke(ord("'"))
+        assert name.value == "cover.'png"
+        stroke(0xFF08)  # BackSpace
+        stroke(0xFF51)  # Left
+        stroke(0xFFFF)  # Delete
+        assert name.value == "coverpng" and name.selection_end == 5
+        stroke(ord("a"), state=4)  # Ctrl+A
+        assert name.selected_text == "coverpng"
+        stroke(0xFF09)
+        assert window.focused_component is demo["password"]
+        stroke(0xFF09, state=1)
+        assert window.focused_component is name
+
+        notes.value = "Draft"
+        notes.select(2, 2)
+        name.on("submitted", lambda _event: window.focus_component(notes))
+        stroke(0xFF0D)  # Return submits, moving focus without editing Notes
+        assert demo["status"].text == "Name submitted: coverpng"
+        assert window.focused_component is notes and notes.value == "Draft"
+        stroke(0xFF8D)  # KP_Enter
+        assert notes.value == "Dr\naft"
     finally:
         app.stop()
 
