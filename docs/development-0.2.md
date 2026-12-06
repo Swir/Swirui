@@ -960,6 +960,13 @@ Notes and the passage stays in view. Click a visible line to resume there.
 
 ![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
 
+### Scroll a list of controls with the keyboard
+
+Run `python examples/core_scroll_view_demo.py` and click the empty space
+beside a button. Down and Up scroll one step. Page Down and Page Up move
+by a viewport with a little overlap so you can follow the list. Use End
+to reach the last item and Home to return to the first.
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.

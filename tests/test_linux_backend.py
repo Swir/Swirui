@@ -144,6 +144,30 @@ def test_x11_edits_name_and_notes_in_project_handoff(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_scroll_view_responds_to_navigation_keys():
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
+    window, scroll = demo["build_demo"]()
+    app = App(renderer=NullRenderer())
+    app.add_window(window)
+    with app:
+        app.process_events()
+        window.focus_component(scroll)
+        for keysym, offset in (
+            (0xFF56, 336),  # Page Down
+            (0xFF52, 296),  # Up
+            (0xFF57, 400),  # End
+            (0xFF55, 64),   # Page Up
+            (0xFF50, 0),    # Home
+        ):
+            for kind in (2, 3):
+                _send_key(app, window, keysym, kind)
+            assert scroll.scroll_y == offset
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
 def test_x11_creates_maps_resizes_and_destroys_real_window() -> None:
     from swirui.platforms.linux import LinuxX11PlatformBackend
 

@@ -254,7 +254,7 @@ class ScrollView(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key_code = platform_event.key_code
+        key_code = platform_event.editing_key_code
         page_y = max(self.line_step, self.bounds.height - self._page_overlap)
         changed = False
         if key_code == _VK_LEFT:

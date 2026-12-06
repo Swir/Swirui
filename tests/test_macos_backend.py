@@ -111,6 +111,31 @@ def handoff_form(monkeypatch):
         app.stop()
 
 
+def test_cocoa_scroll_view_uses_navigation_keys_and_ignores_letters():
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
+    window, scroll = demo["build_demo"]()
+    app = App(renderer=NullRenderer())
+    app.add_window(window)
+    with app:
+        app.process_events()
+        window.focus_component(scroll)
+        for code, char, offset in (
+            (0x22, "i", 0),              # I shares the Windows Page Down value
+            (0x7D, "\uf701", 40),       # Down
+            (0x79, "\uf72d", 376),      # Page Down
+            (0x22, "i", 376),
+            (0x77, "\uf72b", 400),      # End
+            (0x74, "\uf72c", 64),       # Page Up
+            (0x73, "\uf729", 0),        # Home
+        ):
+            for kind in (10, 11):
+                _send_key(app, window, kind, code, char)
+            assert scroll.scroll_y == offset
+
+
 def test_cocoa_typing_v_stays_in_the_focused_handoff_field(handoff_form):
     form, press = handoff_form
     window, name, password, notes = (form[key] for key in ("window", "name", "password", "notes"))
