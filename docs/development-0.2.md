@@ -999,6 +999,13 @@ earlier buttons back into view as you move up the list.
 
 ![The tenth button fully visible at the bottom of the ScrollView after keyboard traversal on Windows](screenshots/scroll-tab-focus.png)
 
+You can also place this list inside a shorter `ScrollView`. The outer
+panel measures the list's frame and stops at its bottom edge. Focus the
+list itself and press End to reach item 10. Scrolling through the list
+keeps the outer panel's scroll range stable.
+
+![Items 8 through 10 visible after pressing End in each of the nested scroll views](screenshots/nested-scroll-end.png)
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.

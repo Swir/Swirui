@@ -6,6 +6,7 @@ import pytest
 from swirui import (
     Button,
     Component,
+    Panel,
     RadioButton,
     RangeSlider,
     ScrollView,
@@ -218,6 +219,45 @@ def test_scroll_view_auto_measures_children_and_clamps_programmatic_offsets() ->
 
     assert second is not None
     assert _node(second, "deep").bounds == Rect(32.0, 80.0, 120.0, 40.0)
+
+
+def test_end_keeps_nested_demo_list_visible_and_each_scroll_range_independent():
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
+    window, inner = demo["build_demo"]()
+    outer = ScrollView(bounds=Rect(48, 72, 520, 292))
+    root = inner.parent
+    with state_transaction():
+        inner.bounds = Rect(0, 0, 520, 360)
+        outer.add(inner)
+        root.add(outer)
+
+    end = PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    window.focus_component(outer)
+    window._apply_platform_event(end)
+    assert outer.scroll_y == outer.max_scroll_y == 68
+    assert _node(window.scene, inner.key).bounds.bottom == outer.bounds.bottom
+    window.focus_component(inner)
+    window._apply_platform_event(end)
+    assert inner.scroll_y == inner.max_scroll_y == 400
+    assert outer.scroll_y == outer.max_scroll_y == 68
+    last = _node(window.scene, "item-10").bounds
+    assert outer.bounds.y <= last.y < last.bottom <= outer.bounds.bottom
+
+
+def test_enabling_panel_clip_clamps_offsets_but_preserves_declared_minimum_and_siblings():
+    view = ScrollView(bounds=Rect(0, 0, 100, 100), content_height=140)
+    panel = Panel(bounds=Rect(0, 0, 80, 70))
+    panel.add(Button("Overflow", bounds=Rect(230, 300, 50, 40)))
+    view.add(panel, Button("Sibling", bounds=Rect(110, 60, 40, 30)))
+    mount(Window(), view)
+
+    view.scroll_to(x=999, y=999)
+    assert (view.scroll_x, view.scroll_y) == (180, 240)
+    panel.clip_to_bounds = True
+    assert (view.content_width, view.content_height) == (150, 140)
+    assert (view.scroll_x, view.scroll_y) == (50, 40)
+    panel.clip_to_bounds = False
+    assert (view.max_scroll_x, view.max_scroll_y) == (180, 240)
 
 
 def test_scroll_view_routes_scrolled_pointer_targets_to_original_child_component() -> None:
