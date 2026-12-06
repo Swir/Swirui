@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from .clipboard import ClipboardError, TextClipboard
 from .core import Component, Event, EventEmitter, EventPhase, state_transaction
+from .core.state import schedule_reactive_update
 from .platforms import (
     ColorScheme,
     DisplayInfo,
@@ -356,9 +357,17 @@ class Window(EventEmitter):
             next_component = stops[(current_index + step) % len(stops)]
         next_component._step_keyboard_focus(reverse=reverse, entering=True)
         self.focus_component(next_component)
-        if self.focused_component is next_component:
-            self.emit("scroll_into_view_requested", component=next_component)
+        self._request_keyboard_focus_reveal(next_component)
         return next_component
+
+    def _request_keyboard_focus_reveal(self, target: Component) -> None:
+        def reveal_if_current() -> None:
+            if self.focused_component is target and self._component_is_focus_candidate(target):
+                self.emit("scroll_into_view_requested", component=target)
+
+        # Focus and selection handlers can move the control or redirect focus.
+        # Use the settled layout when the move is part of a state transaction.
+        schedule_reactive_update((id(self), id(target)), reveal_if_current)
 
     def set_title(self, title: str) -> None:
         if title == self.title:

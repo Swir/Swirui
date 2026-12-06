@@ -3,7 +3,16 @@ from runpy import run_path
 
 import pytest
 
-from swirui import Button, Component, ScrollView, Window, build_accessibility_tree, mount
+from swirui import (
+    Button,
+    Component,
+    RadioButton,
+    ScrollView,
+    Window,
+    build_accessibility_tree,
+    mount,
+    state_transaction,
+)
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Point, Rect, Scene, SceneNode
 from swirui.widgets import compile_component_scene
@@ -56,6 +65,34 @@ def test_tab_reveals_a_control_through_nested_scaled_viewports(scale, outer_offs
     assert (outer.scroll_x, outer.scroll_y) == outer_offset
     box = _node(window.scene, target.key).bounds
     assert (box.right, box.bottom) == (outer.bounds.right, outer.bounds.bottom)
+
+
+@pytest.mark.parametrize("redirect", [False, True])
+def test_radio_arrow_uses_final_focus_and_geometry_after_selection(redirect):
+    window = Window()
+    scroll = ScrollView(bounds=Rect(10, 20, 200, 60))
+    first = RadioButton("Balanced", bounds=Rect(0, 0, 170, 30), checked=True)
+    second = RadioButton("Ultra", bounds=Rect(0, 90, 170, 30))
+    scroll.add(first, second)
+    mount(window, scroll)
+    window.focus_component(first)
+
+    def update_preferences(_event):
+        second.bounds = Rect(0, 150, 170, 30)
+        if redirect:
+            window.focus_component(first)
+
+    second.on("changed", update_preferences)
+    with state_transaction():
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x28)
+        )
+    assert second.checked
+    if redirect:
+        assert window.focused_component is first and scroll.scroll_y == 0
+    else:
+        assert window.focused_component is second and scroll.scroll_y == 120
+        assert _node(window.scene, second.key).bounds.bottom == scroll.bounds.bottom
 
 
 def test_tab_leaves_offset_alone_when_oversized_control_covers_viewport():

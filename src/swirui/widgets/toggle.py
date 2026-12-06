@@ -521,6 +521,7 @@ class RadioButton(_ToggleControl):
             if (window.focused_component is target and target.parent is parent
                     and window._component_is_focus_candidate(target)):
                 target._activate(input_event=event)
+                window._request_keyboard_focus_reveal(target)
 
     def _set_checked(self, value: bool, *, input_event: Event | None) -> None:
         if value:

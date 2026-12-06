@@ -356,6 +356,13 @@ Up and Left go backward. Down and Right go forward.
 On Linux/X11 with Num Lock off, the keypad arrows also select a quality
 option. Turn Num Lock on and the same keys leave the selection in place.
 
+When the group is inside a `ScrollView`, the arrow keys bring the selected
+option into view. In the compact panel below, Down selects **Ultra** and
+scrolls just far enough to show its full focus indicator. Up brings
+**Balanced** back into view.
+
+![Ultra selected in a short scrollable Render quality panel on Windows](screenshots/radio-arrow-scroll.png)
+
 In beta 4, each group is one Tab stop.
 Press Tab from either quality option to reach **Renderer telemetry**.
 Shift+Tab returns to the checked option. If no available option is checked,
