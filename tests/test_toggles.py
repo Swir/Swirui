@@ -366,6 +366,23 @@ def test_radio_arrows_move_selection_and_focus_within_the_current_group(
     assert window.focused_component is other
 
 
+def test_explicit_key_command_takes_precedence_over_raw_radio_arrows():
+    rect = Rect(0, 0, 120, 32)
+    first = RadioButton("Balanced", bounds=rect, checked=True)
+    second = RadioButton("Ultra", bounds=rect)
+    window = Window()
+    mount(window, Component().add(first, second))
+    window._platform_backend = SimpleNamespace(name="x11")
+    window.focus_component(first)
+
+    event = PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                          key_code=0xFF54, editing_code=0)
+    window._apply_platform_event(event)
+    assert first.checked and window.focused_component is first
+    window._apply_platform_event(replace(event, key_code=0xFF99, editing_code=0x28))
+    assert second.checked and window.focused_component is second
+
+
 def test_tab_enters_the_checked_radio_at_the_group_position_and_skips_the_other_members():
     window = Window()
     rect = Rect(0, 0, 120, 32)

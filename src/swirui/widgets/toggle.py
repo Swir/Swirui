@@ -28,9 +28,8 @@ from .pressable import _PressableWidget
 if TYPE_CHECKING:
     from swirui.window import Window
 
-# Backends report arrows as Win32 virtual keys, X11 keysyms or Cocoa hardware codes.
-_WINDOWS_RADIO_STEPS = {0x25: -1, 0x26: -1, 0x27: 1, 0x28: 1}
-_RADIO_STEPS = {
+_RADIO_ARROW_STEPS = {0x25: -1, 0x26: -1, 0x27: 1, 0x28: 1}
+_RAW_RADIO_STEPS = {
     "x11": {0xFF51: -1, 0xFF52: -1, 0xFF53: 1, 0xFF54: 1},
     "cocoa": {0x7B: -1, 0x7E: -1, 0x7C: 1, 0x7D: 1},
 }
@@ -500,9 +499,13 @@ class RadioButton(_ToggleControl):
         window = self.mounted_window
         if window is None or window.focused_component is not self:
             return
-        backend = window._platform_backend
-        steps = _RADIO_STEPS.get(backend.name if backend else "win32", _WINDOWS_RADIO_STEPS)
-        step = steps.get(key.key_code)
+        if key.editing_code is None:
+            # Older event producers supply only their backend's raw key code.
+            backend = window._platform_backend
+            steps = _RAW_RADIO_STEPS.get(backend.name if backend else "win32", _RADIO_ARROW_STEPS)
+            step = steps.get(key.key_code)
+        else:
+            step = _RADIO_ARROW_STEPS.get(key.editing_code)
         if step is None or not window._component_is_focus_candidate(self):
             return
         choices = [member for member in self._group_members()

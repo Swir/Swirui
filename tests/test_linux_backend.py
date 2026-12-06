@@ -179,6 +179,48 @@ def test_x11_palette_notebook_keeps_punctuation_separate_from_color_and_tab_comm
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
+def test_x11_keypad_navigates_render_quality_only_when_it_sends_an_arrow(monkeypatch):
+    from swirui import App
+    from swirui.rendering import NullRenderer
+
+    example = Path(__file__).parents[1] / "examples" / "core_toggles_demo.py"
+    monkeypatch.setattr(sys, "argv", [str(example)])
+    monkeypatch.setattr(App, "run", lambda self: 0)
+    demo = run_path(str(example))
+    app, window = demo["app"], demo["window"]
+    balanced, ultra = demo["quality_balanced"], demo["quality_ultra"]
+    app.renderer = NullRenderer()
+    with app:
+        app.process_events()
+        window.focus_component(balanced)
+        backend = app.platform_backend
+        modifiers = backend._x11.XkbKeysymToModifiers
+        modifiers.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        modifiers.restype = ctypes.c_uint
+        num_lock = modifiers(backend._display, 0xFF7F)  # XK_Num_Lock
+        if not num_lock:
+            pytest.skip("The X11 keymap has no Num Lock modifier.")
+
+        def press(symbol, state=0):
+            for kind in (2, 3):
+                _send_key(app, window, symbol, kind, state=state)
+
+        press(0xFF99, num_lock)  # Same physical key, digit 2.
+        assert balanced.checked and window.focused_component is balanced
+        press(0xFF99)  # KP_Down
+        assert ultra.checked and window.focused_component is ultra
+        assert demo["status"].text.startswith("Ultra quality")
+        press(0xFF09)
+        assert window.focused_component is demo["telemetry"]
+        press(0xFF09, state=1)
+        assert window.focused_component is ultra
+        press(0xFF97, num_lock)  # Same physical key, digit 8.
+        assert ultra.checked and window.focused_component is ultra
+        press(0xFF97)  # KP_Up
+        assert balanced.checked and window.focused_component is balanced
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="A real X11 display is required.")
 def test_x11_range_demo_adjusts_progress_and_range_with_navigation_keys(native_range_demo):
     demo = native_range_demo
     window, volume, interval = demo["window"], demo["volume"], demo["allowed"]

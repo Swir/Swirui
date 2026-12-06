@@ -353,6 +353,9 @@ In the same demo, press Tab to focus **Balanced**. Down selects **Ultra**
 and moves the focus ring with the dot. Down again wraps to **Balanced**.
 Up and Left go backward. Down and Right go forward.
 
+On Linux/X11 with Num Lock off, the keypad arrows also select a quality
+option. Turn Num Lock on and the same keys leave the selection in place.
+
 In beta 4, each group is one Tab stop.
 Press Tab from either quality option to reach **Renderer telemetry**.
 Shift+Tab returns to the checked option. If no available option is checked,
