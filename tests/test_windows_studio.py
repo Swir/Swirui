@@ -10,10 +10,9 @@ from swirui.studio import Studio
 from swirui.studio_comparison import AppearanceComparison, bind_comparison
 
 
-def _exercise_save_dialog(target):
+def _exercise_save_dialog(target, progress):
     import ctypes
     import threading
-    import time
 
     from swirui.rendering import NullRenderer
 
@@ -37,7 +36,7 @@ def _exercise_save_dialog(target):
     app = App(title, renderer=NullRenderer())
     window = app.add_window(Window(width=320, height=200))
 
-    def answer(owner, accept):
+    def answer(owner, accept, finished):
         edit = None
 
         def read(function, handle):
@@ -54,37 +53,48 @@ def _exercise_save_dialog(target):
                 return 0
             return 1
 
-        deadline = time.monotonic() + 12
-        while time.monotonic() < deadline:
+        progress.value = "waiting for the owned Save dialog" if accept else "waiting for Cancel"
+        while not finished.is_set():
             dialog = user32.GetLastActivePopup(owner)
             if (dialog and dialog != owner and user32.GetWindow(dialog, 4) == owner
                     and user32.IsWindowVisible(dialog)
                     and read(user32.GetWindowTextW, dialog) == title):
                 if not accept:
+                    progress.value = "waiting for the dialog to close after Cancel"
                     user32.PostMessageW(dialog, 0x0010, 0, 0)  # WM_CLOSE
                     return
+                progress.value = "waiting for the Save button"
                 ok = user32.GetDlgItem(dialog, 1)
                 if ok and user32.IsWindowEnabled(ok):
+                    progress.value = "waiting for the filename field"
                     if edit is None:
                         user32.EnumChildWindows(dialog, find_filename, 0)
                     if edit:
+                        progress.value = "entering the Unicode destination"
                         # EM_SETSEL + EM_REPLACESEL trigger the same edit notifications as typing.
                         typed = str(target.with_suffix(""))
                         if read(user32.GetWindowTextW, edit) == typed:
+                            progress.value = "waiting for the dialog to close after Save"
                             user32.PostMessageW(dialog, 0x0111, 1, ok)  # BN_CLICKED, IDOK
                             return
                         user32.SendMessageW(edit, 0x00B1, 0, -1)
                         user32.SendMessageW(edit, 0x00C2, 1, ctypes.create_unicode_buffer(typed))
-            time.sleep(0.05)
+            finished.wait(0.05)
 
     try:
         app.start()
         for accept in (False, True):
-            thread = threading.Thread(target=answer, args=(window.native_handle.value, accept),
-                                      daemon=True)
+            finished = threading.Event()
+            thread = threading.Thread(
+                target=answer, args=(window.native_handle.value, accept, finished), daemon=True,
+            )
             thread.start()
-            result = window.choose_save_file(suggested, title=title)
-            thread.join(2)
+            try:
+                result = window.choose_save_file(suggested, title=title)
+            finally:
+                finished.set()
+                thread.join(2)
+            assert not thread.is_alive(), "The dialog input thread did not finish"
             if accept:
                 assert result is not None, "Accepting the destination returned Cancel"
                 assert result.name == target.name, (result, target)
@@ -100,12 +110,15 @@ def _exercise_save_dialog(target):
 def test_owned_save_dialog_cancels_and_returns_unicode_json_path(tmp_path):
     from multiprocessing import get_context
 
-    child = get_context("spawn").Process(target=_exercise_save_dialog,
-                                         args=(tmp_path / "Zażółć motif.json",))
+    context = get_context("spawn")
+    progress = context.Array("u", 100)
+    progress.value = "starting the native window"
+    child = context.Process(target=_exercise_save_dialog,
+                            args=(tmp_path / "Zażółć motif.json", progress))
     child.start()
     try:
         child.join(35)
-        assert child.exitcode == 0, "Windows Save As failed or timed out"
+        assert child.exitcode == 0, f"Windows Save As failed while {progress.value}"
     finally:
         if child.is_alive():
             child.kill()
