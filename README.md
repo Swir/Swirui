@@ -818,6 +818,16 @@ renderer = WgpuRenderer(custom_shader=effect)
 
 ## GPU and Runtime Examples
 
+From this development checkout, try a timeline with a custom accent. It inherits
+the parent panel’s theme and keeps the selected event when you switch themes.
+
+```shell
+python examples/timeline_demo.py --orientation horizontal --theme light --accent "#087967"
+```
+
+For a compact vertical history with the time beside each event name, run
+`python examples/timeline_demo.py --item-extent 36`.
+
 ```text
 examples/reactive_runtime_demo.py
 examples/async_persistent_state_demo.py

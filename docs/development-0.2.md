@@ -969,3 +969,57 @@ with a single variant fills the window. A preview opened with one explicit
 If a save is incomplete or the file is missing, the last valid preview stays
 on screen. The title shows **F5 to retry** and the terminal shows the reason.
 Save the corrected file and press **F5** again.
+
+## Keep the selected timeline event in view
+
+Run `python examples/timeline_demo.py` from the development checkout.
+Select **Merge** and shorten the window. The timeline keeps that event in
+view as the number of visible rows changes. Click **Verify** in the
+smaller window to select it.
+
+Focus the timeline with Tab and use **Page Down** or **Page Up** to move by the
+number of whole events that fit in the window. For example, when two rows fit,
+Page Down moves from **Idea** to **Verify**. Paging skips disabled events and
+stops at the first or last available event. On a horizontal timeline the page
+size follows the available width.
+
+Use the wheel or a trackpad over the timeline to browse other events.
+The selection stays on the same event until you choose another one.
+Click a visible row to select it. On a horizontal timeline, scroll
+sideways or use Shift+wheel. When the timeline reaches its edge, the
+surrounding scroll panel takes up the remaining movement.
+
+When your app refreshes the history with `timeline.set_items(events)`, reuse
+each event's `TimelineItem.key`. If earlier entries arrive while someone is
+browsing with the wheel, the first visible event stays in place. If that event
+was removed, the timeline keeps the next surviving visible event in position
+as far as the new scroll limits allow.
+
+![Verify selected between Build and Merge after scrolling the Windows timeline](screenshots/timeline-compact.png)
+
+For a dense event list, use `Timeline(..., item_extent=36)`. Short rows place
+the timestamp beside the title when both have room. Taller rows stack the
+labels and show the description when it fits. The accessibility tree retains
+the full title, timestamp and description at every row size.
+
+```shell
+python examples/timeline_demo.py --item-extent 36 --accent "#76D9BE"
+```
+
+![Four short rows with event names on the left, times on the right and Verify selected](screenshots/timeline-dense.png)
+
+To see the same events from left to right, run the demo with a light background
+and a teal marker. The line connects the first and last markers. Use the Left
+and Right arrow keys to move along it.
+
+```shell
+python examples/timeline_demo.py --orientation horizontal --theme light --accent "#087967"
+```
+
+In your app, set the parent panel's `theme` to update the timeline's rows,
+markers, text and keyboard focus outline together. Changing the theme keeps
+the selected event in place. To give one timeline its own appearance, pass
+`theme=` to `Timeline`. An explicit `font_family=` keeps your chosen typeface
+when the theme changes.
+
+![Horizontal Windows timeline connecting Idea, Build, Verify and Merge, with Verify selected in teal](screenshots/timeline-light.png)
