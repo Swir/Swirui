@@ -87,6 +87,44 @@ def test_timeline_activation_scene_and_accessibility_contract() -> None:
     assert snapshot.children[2].description == "12:00. Run native qualification."
 
 
+@pytest.mark.parametrize(("height", "show_time", "show_description"), [
+    (8, False, False), (36, True, False), (48, True, False), (64, True, True), (78, True, True),
+])
+def test_dense_vertical_timeline_keeps_labels_in_their_own_row(height, show_time, show_description):
+    timeline = Timeline(_items(), bounds=Rect(10, 20, 300, 240), item_extent=height)
+    nodes = list(timeline.build_scene_node().walk())
+    for index, item in enumerate(timeline.items):
+        labels = {n.key.rsplit(":", 1)[-1]: n for n in nodes
+                  if n.text and n.key.startswith(f"{timeline.key}:item:{index}:")}
+        assert labels["title"].text == item.title
+        assert ("time" in labels) == show_time
+        assert ("description" in labels) == show_description
+        cell = timeline.item_bounds(index)
+        for name, node in labels.items():
+            assert node.bounds.intersection(cell) == node.bounds
+            assert all(node.bounds.intersection(other.bounds) is None
+                       for key, other in labels.items() if key != name)
+    assert timeline.accessibility_snapshot().children[0].description.endswith(
+        "Define the retained widget contract."
+    )
+
+
+def test_dense_timeline_gives_the_title_space_when_the_timestamp_will_not_fit():
+    window = Window()
+    wide = Rect(0, 0, 300, 120)
+    timeline = Timeline(_items(), key="history", bounds=wide, item_extent=32)
+    mount(window, timeline)
+    window.focus_component(timeline)
+    timeline.select_key("verify")
+    timeline.bounds = Rect(0, 0, 90, 120)
+    keys = {n.key for n in window.scene.walk()}
+    assert "history:item:0:title" in keys and "history:item:0:time" not in keys
+    assert timeline.accessibility_snapshot().children[0].value_text == "09:00"
+    timeline.bounds = wide
+    assert any(n.key == "history:item:0:time" for n in window.scene.walk())
+    assert window.focused_component is timeline and timeline.selected_key == "verify"
+
+
 def test_horizontal_timeline_uses_orientation_specific_geometry() -> None:
     timeline = Timeline(
         _items(),

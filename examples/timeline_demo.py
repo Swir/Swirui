@@ -1,6 +1,7 @@
 """Timeline demo for retained professional SwirUI applications."""
 
 import argparse
+import math
 
 from swirui import (
     FUTURE_DARK,
@@ -22,9 +23,13 @@ def main() -> None:
     parser.add_argument("--theme", choices=("dark", "light"), default="dark")
     parser.add_argument("--accent", help="Accent color as an opaque hex RGB value.")
     parser.add_argument("--orientation", choices=tuple(TimelineOrientation), default="vertical")
+    parser.add_argument("--item-extent", type=float, help="Row height or column width in DIPs.")
     args = parser.parse_args()
     orientation = TimelineOrientation(args.orientation)
     horizontal = orientation is TimelineOrientation.HORIZONTAL
+    extent = args.item_extent if args.item_extent is not None else (134 if horizontal else 78)
+    if not math.isfinite(extent) or extent <= 0:
+        parser.error("--item-extent must be finite and positive")
     theme = FUTURE_LIGHT if args.theme == "light" else FUTURE_DARK
     if args.accent:
         theme = theme.with_accent(args.accent)
@@ -40,7 +45,7 @@ def main() -> None:
         ),
         bounds=Rect(0, 0, 0, 0),
         orientation=orientation,
-        item_extent=134 if horizontal else 78,
+        item_extent=extent,
         key="demo-timeline",
     )
     timeline.on(
@@ -54,7 +59,8 @@ def main() -> None:
 
     def fit_timeline(*_args: object) -> None:
         width = min(620.0, max(0.0, window.width - 48.0))
-        height = min(96.0 if horizontal else 330.0, max(0.0, window.height - 48.0))
+        preferred_height = 96.0 if horizontal else min(330.0, len(timeline.items) * extent)
+        height = min(preferred_height, max(0.0, window.height - 48.0))
         with state_transaction():
             root.bounds = Rect(0, 0, window.width, window.height)
             timeline.bounds = Rect(

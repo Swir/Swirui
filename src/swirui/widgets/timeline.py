@@ -14,6 +14,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .measurement import measure_line_width
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 _VK_RETURN = 0x0D
@@ -412,45 +413,14 @@ class Timeline(Widget):
             kind=SceneNodeKind.GROUP,
             bounds=cell,
             z_index=2,
+            clip_to_bounds=self._orientation is TimelineOrientation.VERTICAL,
             hit_testable=False,
         )
         if self._orientation is TimelineOrientation.VERTICAL:
             marker_x = cell.x + 28.0 - self._marker_size * 0.5
             marker_y = cell.y + self._item_extent * 0.5 - self._marker_size * 0.5
-            text_x = cell.x + 52.0
-            text_width = max(0.0, cell.right - text_x - 12.0)
             node.add(self._marker_node(index, marker_x, marker_y, marker_color))
-            node.add(
-                self._text_node(
-                    f"{self.key}:item:{index}:time",
-                    Rect(text_x, cell.y + 8.0, text_width, 16.0),
-                    item.timestamp,
-                    11.0,
-                    detail_color,
-                    4,
-                )
-            )
-            node.add(
-                self._text_node(
-                    f"{self.key}:item:{index}:title",
-                    Rect(text_x, cell.y + 27.0, text_width, 20.0),
-                    item.title,
-                    14.0,
-                    title_color,
-                    4,
-                )
-            )
-            if item.description is not None:
-                node.add(
-                    self._text_node(
-                        f"{self.key}:item:{index}:description",
-                        Rect(text_x, cell.y + 50.0, text_width, 17.0),
-                        item.description,
-                        11.0,
-                        detail_color,
-                        4,
-                    )
-                )
+            self._add_vertical_labels(node, index, item, title_color, detail_color)
             return background, node
 
         center_x = cell.x + self._item_extent * 0.5
@@ -479,6 +449,52 @@ class Timeline(Widget):
             )
         )
         return background, node
+
+    def _add_vertical_labels(
+        self, node: SceneNode, index: int, item: TimelineItem, title_color: Color,
+        detail_color: Color,
+    ) -> None:
+        cell = node.bounds
+        x = cell.x + 52.0
+        width = cell.right - x - 12.0
+        if width <= 0:
+            return
+        key = f"{self.key}:item:{index}"
+        title_height, time_height, detail_height, gap = 20.0, 16.0, 17.0, 3.0
+        two_lines = time_height + gap + title_height
+        three_lines = two_lines + gap + detail_height
+        description = item.description if cell.height >= three_lines else None
+        time_box = None
+        if cell.height >= two_lines:
+            block_height = three_lines if description is not None else two_lines
+            y = cell.y + min(8.0, (cell.height - block_height) / 2)
+            time_box = Rect(x, y, width, time_height)
+            title_box = Rect(x, time_box.bottom + gap, width, title_height)
+        else:
+            height = min(cell.height, title_height)
+            title_width = width
+            if cell.height >= time_height:
+                window = self.mounted_window
+                stamp_width = math.ceil(measure_line_width(
+                    item.timestamp, 11.0, self._font_family, window.scale if window else 1.0,
+                    window._text_shaper if window else None,
+                )) + 1
+                # Keep at least half the text area available for the event name.
+                if stamp_width <= (width - 8.0) / 2:
+                    title_width = width - stamp_width - 8.0
+                    time_box = Rect(
+                        x + width - stamp_width, cell.y + (cell.height - time_height) / 2,
+                        stamp_width, time_height,
+                    )
+            title_box = Rect(x, cell.y + (cell.height - height) / 2, title_width, height)
+        if time_box is not None:
+            node.add(self._text_node(f"{key}:time", time_box, item.timestamp,
+                                     11.0, detail_color, 4))
+        node.add(self._text_node(f"{key}:title", title_box, item.title, 14.0, title_color, 4))
+        if description is not None:
+            detail_box = Rect(x, title_box.bottom + gap, width, detail_height)
+            node.add(self._text_node(f"{key}:description", detail_box, description,
+                                     11.0, detail_color, 4))
 
     def _marker_node(
         self,

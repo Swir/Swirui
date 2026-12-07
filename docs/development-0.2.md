@@ -997,6 +997,17 @@ as far as the new scroll limits allow.
 
 ![Verify selected between Build and Merge after scrolling the Windows timeline](screenshots/timeline-compact.png)
 
+For a dense event list, use `Timeline(..., item_extent=36)`. Short rows place
+the timestamp beside the title when both have room. Taller rows stack the
+labels and show the description when it fits. The accessibility tree retains
+the full title, timestamp and description at every row size.
+
+```shell
+python examples/timeline_demo.py --item-extent 36 --accent "#76D9BE"
+```
+
+![Four short rows with event names on the left, times on the right and Verify selected](screenshots/timeline-dense.png)
+
 To see the same events from left to right, run the demo with a light background
 and a teal marker. The line connects the first and last markers. Use the Left
 and Right arrow keys to move along it.
