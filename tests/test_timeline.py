@@ -106,6 +106,27 @@ def test_horizontal_timeline_uses_orientation_specific_geometry() -> None:
 
 
 @pytest.mark.parametrize("orientation", list(TimelineOrientation))
+def test_connector_is_visible_between_markers_and_stops_at_the_endpoints(orientation):
+    vertical = orientation is TimelineOrientation.VERTICAL
+    bounds = Rect(10, 20, 300, 300)
+    timeline = Timeline(_items(), key="history", bounds=bounds, orientation=orientation,
+                        line_thickness=4, item_extent=72)
+    nodes = list(timeline.build_scene_node().walk())
+    keys = [node.key for node in nodes]
+    axis = keys.index("history:axis")
+    assert max(keys.index(f"history:item:{i}") for i in range(3)) < axis
+    assert axis < min(keys.index(f"history:item:{i}:marker") for i in range(3))
+    assert nodes[axis].bounds == (Rect(36, 56, 4, 144) if vertical else Rect(46, 48, 144, 4))
+
+    timeline.bounds = Rect(10, 20, 90, 90)
+    timeline.select_key("verify")
+    line = next(node for node in timeline.build_scene_node().walk() if node.key == "history:axis")
+    assert line.bounds == (Rect(36, 20, 4, 54) if vertical else Rect(10, 48, 54, 4))
+    timeline.set_items((_items()[0],))
+    assert all(node.key != "history:axis" for node in timeline.build_scene_node().walk())
+
+
+@pytest.mark.parametrize("orientation", list(TimelineOrientation))
 def test_compact_timeline_draws_and_picks_visible_items_after_resize(orientation):
     items = tuple(TimelineItem(i, f"Event {i}", f"10:0{i}") for i in range(6))
     timeline = Timeline(items, bounds=Rect(12, 20, 460, 460), orientation=orientation,

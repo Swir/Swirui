@@ -822,7 +822,7 @@ From this development checkout, try a timeline with a custom accent. It inherits
 the parent panel’s theme and keeps the selected event when you switch themes.
 
 ```shell
-python examples/timeline_demo.py --theme light --accent "#087967"
+python examples/timeline_demo.py --orientation horizontal --theme light --accent "#087967"
 ```
 
 ```text

@@ -319,8 +319,8 @@ class Timeline(Widget):
         if not self._items or self.bounds.width <= 0.0 or self.bounds.height <= 0.0:
             return root
 
-        root.add(self._build_axis())
         offset = self._visible_offset()
+        self._add_axis(root, offset)
         first = int(offset // self._item_extent)
         for index in range(first, len(self._items)):
             cell = self._cell_bounds(index, offset)
@@ -329,7 +329,7 @@ class Timeline(Widget):
                     break
             elif cell.x >= self.bounds.right:
                 break
-            root.add(self._build_item(index, self._items[index], cell))
+            root.add(*self._build_item(index, self._items[index], cell))
         return root
 
     def accessibility_snapshot(
@@ -367,38 +367,29 @@ class Timeline(Widget):
             children=children,
         )
 
-    def _build_axis(self) -> SceneNode:
+    def _add_axis(self, root: SceneNode, offset: float) -> None:
+        start = max(0.0, self._item_extent * 0.5 - offset)
+        end = min(self._view_extent, (len(self._items) - 0.5) * self._item_extent - offset)
+        if end <= start:
+            return
         if self._orientation is TimelineOrientation.VERTICAL:
-            x = self.bounds.x + 28.0 - self._line_thickness * 0.5
-            return SceneNode(
-                key=f"{self.key}:axis",
-                kind=SceneNodeKind.RECTANGLE,
-                bounds=Rect(
-                    x,
-                    self.bounds.y + 18.0,
-                    self._line_thickness,
-                    max(0.0, self.bounds.height - 36.0),
-                ),
-                fill=self._axis,
-                z_index=1,
-                hit_testable=False,
+            bounds = Rect(
+                self.bounds.x + 28.0 - self._line_thickness * 0.5,
+                self.bounds.y + start, self._line_thickness, end - start,
             )
-        y = self.bounds.y + 30.0 - self._line_thickness * 0.5
-        return SceneNode(
-            key=f"{self.key}:axis",
-            kind=SceneNodeKind.RECTANGLE,
-            bounds=Rect(
-                self.bounds.x + 18.0,
-                y,
-                max(0.0, self.bounds.width - 36.0),
-                self._line_thickness,
-            ),
-            fill=self._axis,
-            z_index=1,
-            hit_testable=False,
-        )
+        else:
+            bounds = Rect(
+                self.bounds.x + start, self.bounds.y + 30.0 - self._line_thickness * 0.5,
+                end - start, self._line_thickness,
+            )
+        root.add(SceneNode(
+            key=f"{self.key}:axis", kind=SceneNodeKind.RECTANGLE, bounds=bounds,
+            fill=self._axis, z_index=1, hit_testable=False,
+        ))
 
-    def _build_item(self, index: int, item: TimelineItem, cell: Rect) -> SceneNode:
+    def _build_item(
+        self, index: int, item: TimelineItem, cell: Rect
+    ) -> tuple[SceneNode, SceneNode]:
         selected = index == self._selected_index
         disabled = item.disabled or (self._theme is not None and not self.enabled)
         title_color = self._disabled_text if disabled else self._foreground
@@ -408,12 +399,18 @@ class Timeline(Widget):
         marker_color = self._accent if selected else self._axis
         if disabled:
             marker_color = self._disabled_marker
-        node = SceneNode(
+        background = SceneNode(
             key=f"{self.key}:item:{index}",
             kind=SceneNodeKind.RECTANGLE,
             bounds=cell,
             fill=self._selected_background if selected else self._item_background,
             corner_radius=CornerRadius.uniform(self._item_radius),
+            hit_testable=False,
+        )
+        node = SceneNode(
+            key=f"{self.key}:item:{index}:content",
+            kind=SceneNodeKind.GROUP,
+            bounds=cell,
             z_index=2,
             hit_testable=False,
         )
@@ -454,7 +451,7 @@ class Timeline(Widget):
                         4,
                     )
                 )
-            return node
+            return background, node
 
         center_x = cell.x + self._item_extent * 0.5
         marker_x = center_x - self._marker_size * 0.5
@@ -481,7 +478,7 @@ class Timeline(Widget):
                 4,
             )
         )
-        return node
+        return background, node
 
     def _marker_node(
         self,
