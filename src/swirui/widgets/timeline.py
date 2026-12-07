@@ -183,21 +183,39 @@ class Timeline(Widget):
         return None if item is None else item.key
 
     def set_items(self, items: Sequence[TimelineItem]) -> Timeline:
-        """Replace entries while preserving selection by stable key when possible."""
+        """Replace entries, retaining the selection and manually browsed position by key."""
 
         normalized = self._validate_items(items)
         if normalized == self._items:
             return self
-        selected_key = self.selected_key
+        selected = self.selected_item
+        browsed_offset = self._browsed_offset_after_refresh(normalized)
         self._items = normalized
-        self._selected_index = self._index_for_key(selected_key)
+        self._selected_index = self._index_for_key(selected.key) if selected is not None else None
         if self._selected_index is None or self._items[self._selected_index].disabled:
             self._selected_index = self._first_enabled_index()
-            self._follow_selection = True
+            self._follow_selection = browsed_offset is None
+        if browsed_offset is not None:
+            self._offset = self._clamp_offset(browsed_offset)
         self._sync_accessibility_value()
         self.invalidate(reason="items")
         self.emit("items_changed", count=len(self._items))
         return self
+
+    def _browsed_offset_after_refresh(self, items: tuple[TimelineItem, ...]) -> float | None:
+        if self._follow_selection or not items or self._view_extent <= 0:
+            return None
+        offset = self._clamp_offset(self._offset)
+        end = offset + self._view_extent
+        new_indices = {item.key: index for index, item in enumerate(items)}
+        first = int(offset // self._item_extent)
+        for old_index in range(first, len(self._items)):
+            if old_index * self._item_extent >= end:
+                break
+            new_index = new_indices.get(self._items[old_index].key)
+            if new_index is not None:
+                return offset + (new_index - old_index) * self._item_extent
+        return None
 
     def select_index(self, index: int) -> Timeline:
         normalized = self._normalize_index(index)
@@ -627,9 +645,7 @@ class Timeline(Widget):
             None,
         )
 
-    def _index_for_key(self, key: Hashable | None) -> int | None:
-        if key is None:
-            return None
+    def _index_for_key(self, key: Hashable) -> int | None:
         return next((index for index, item in enumerate(self._items) if item.key == key), None)
 
     def _normalize_index(self, index: int) -> int:

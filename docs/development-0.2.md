@@ -989,6 +989,12 @@ Click a visible row to select it. On a horizontal timeline, scroll
 sideways or use Shift+wheel. When the timeline reaches its edge, the
 surrounding scroll panel takes up the remaining movement.
 
+When your app refreshes the history with `timeline.set_items(events)`, reuse
+each event's `TimelineItem.key`. If earlier entries arrive while someone is
+browsing with the wheel, the first visible event stays in place. If that event
+was removed, the timeline keeps the next surviving visible event in position
+as far as the new scroll limits allow.
+
 ![Verify selected between Build and Merge after scrolling the Windows timeline](screenshots/timeline-compact.png)
 
 To try your own accent, run the demo with a light background and a teal marker.

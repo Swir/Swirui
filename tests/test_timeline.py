@@ -199,6 +199,57 @@ def test_timeline_passes_unused_wheel_motion_to_the_parent():
 
 
 @pytest.mark.parametrize("orientation", list(TimelineOrientation))
+def test_live_refresh_keeps_manually_browsed_events_in_place(orientation):
+    window = Window()
+    items = tuple(TimelineItem(i, str(i), "12:00") for i in range(8))
+    timeline = Timeline(items, bounds=Rect(12, 12, 128, 128), item_extent=64,
+                        orientation=orientation)
+    mount(window, timeline)
+    window.focus_component(timeline)
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_SCROLL, handle, x=45, y=48, delta_y=145.5,
+        shift=orientation is TimelineOrientation.HORIZONTAL,
+    ))
+    first, second = timeline.item_bounds(2), timeline.item_bounds(3)
+    assert timeline.bounds.intersection(first) != first
+    earlier = TimelineItem(-1, "Earlier", "09:00")
+    timeline.set_items((earlier, *items))
+    assert timeline.item_bounds(3) == first
+    assert timeline.item_bounds(4) == second
+    assert timeline.selected_key == 0 and window.focused_component is timeline
+
+    # Both the offscreen selection and the partly visible leading event expire.
+    timeline.set_items((earlier, items[1], *items[3:]))
+    assert timeline.selected_key == -1
+    assert timeline.item_bounds(2) == second
+    assert window.focused_component is timeline
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, handle, button=PointerButton.LEFT,
+        x=second.x + 20, y=second.y + 20,
+    ))
+    assert timeline.selected_key == 3
+
+
+def test_refresh_clamps_to_shorter_history_and_preserves_a_none_item_key():
+    window = Window()
+    items = tuple(TimelineItem(i, str(i), "12:00") for i in (0, None, 2, 3, 4, 5, 6))
+    timeline = Timeline(items, bounds=Rect(0, 0, 200, 120), item_extent=60)
+    mount(window, timeline)
+    timeline.select_index(1)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_SCROLL, NativeWindowHandle(1), x=20, y=20, delta_y=175.5,
+    ))
+    timeline.set_items(items[:3])
+    assert timeline.selected_item == items[1]
+    assert timeline.item_bounds(2).bottom == timeline.bounds.bottom
+    timeline.set_items(())
+    assert timeline.selected_item is None
+    timeline.set_items(items)
+    assert timeline.selected_item == items[0] and timeline.item_bounds(0).y == 0
+
+
+@pytest.mark.parametrize("orientation", list(TimelineOrientation))
 def test_page_keys_move_by_visible_items_and_keep_the_parent_in_place(orientation):
     window = Window()
     outer = ScrollView(bounds=Rect(0, 0, 350, 320), content_height=700)
