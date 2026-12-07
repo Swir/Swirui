@@ -100,6 +100,7 @@ class Timeline(Widget):
             raise ValueError("font_family must not be empty.")
         self._font_family = family
         self._selected_index = self._initial_selection(selected_key)
+        self._offset = 0.0
 
         super().__init__(
             bounds=bounds,
@@ -192,16 +193,33 @@ class Timeline(Widget):
         return self
 
     def item_bounds(self, index: int) -> Rect:
-        normalized = self._normalize_index(index)
+        """Return the item's displayed bounds, including the timeline's scroll offset."""
+        return self._cell_bounds(self._normalize_index(index), self._visible_offset())
+
+    def _visible_offset(self) -> float:
+        extent = (self.bounds.height if self._orientation is TimelineOrientation.VERTICAL
+                  else self.bounds.width)
+        if self._selected_index is None:
+            self._offset = 0.0
+        elif extent > 0.0:
+            start = self._selected_index * self._item_extent
+            # Reveal the leading edge when even one whole item cannot fit.
+            minimum = start - max(0.0, extent - self._item_extent)
+            end_offset = max(0.0, len(self._items) * self._item_extent - extent)
+            self._offset = min(start, end_offset, max(minimum, self._offset))
+        return self._offset
+
+    def _cell_bounds(self, index: int, offset: float) -> Rect:
+        position = index * self._item_extent - offset
         if self._orientation is TimelineOrientation.VERTICAL:
             return Rect(
                 self.bounds.x,
-                self.bounds.y + self._item_extent * normalized,
+                self.bounds.y + position,
                 self.bounds.width,
                 self._item_extent,
             )
         return Rect(
-            self.bounds.x + self._item_extent * normalized,
+            self.bounds.x + position,
             self.bounds.y,
             self._item_extent,
             self.bounds.height,
@@ -223,14 +241,16 @@ class Timeline(Widget):
             return root
 
         root.add(self._build_axis())
-        for index, item in enumerate(self._items):
-            cell = self.item_bounds(index)
+        offset = self._visible_offset()
+        first = int(offset // self._item_extent)
+        for index in range(first, len(self._items)):
+            cell = self._cell_bounds(index, offset)
             if self._orientation is TimelineOrientation.VERTICAL:
                 if cell.y >= self.bounds.bottom:
                     break
             elif cell.x >= self.bounds.right:
                 break
-            root.add(self._build_item(index, item, cell))
+            root.add(self._build_item(index, self._items[index], cell))
         return root
 
     def accessibility_snapshot(
@@ -441,9 +461,10 @@ class Timeline(Widget):
         ):
             return
         if self._orientation is TimelineOrientation.VERTICAL:
-            index = int((platform_event.y - self.bounds.y) // self._item_extent)
+            position = platform_event.y - self.bounds.y
         else:
-            index = int((platform_event.x - self.bounds.x) // self._item_extent)
+            position = platform_event.x - self.bounds.x
+        index = int((position + self._visible_offset()) // self._item_extent)
         if 0 <= index < len(self._items) and not self._items[index].disabled:
             self.select_index(index)
             event.prevent_default()

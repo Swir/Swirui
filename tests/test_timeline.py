@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import Timeline, TimelineItem, TimelineOrientation
+from swirui import Timeline, TimelineItem, TimelineOrientation, Window, mount
 from swirui.core import AccessibilityRole
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
 
 
@@ -90,6 +91,38 @@ def test_horizontal_timeline_uses_orientation_specific_geometry() -> None:
     axis = next(node for node in scene.walk() if node.key == "horizontal-history:axis")
     assert axis.bounds.width > axis.bounds.height
     assert any(node.key == "horizontal-history:item:1:marker" for node in scene.walk())
+
+
+@pytest.mark.parametrize("orientation", list(TimelineOrientation))
+def test_compact_timeline_draws_and_picks_visible_items_after_resize(orientation):
+    items = tuple(TimelineItem(i, f"Event {i}", f"10:0{i}") for i in range(6))
+    timeline = Timeline(items, bounds=Rect(12, 20, 460, 460), orientation=orientation,
+                        item_extent=72, selected_key=5)
+    window = Window()
+    mount(window, timeline)
+    vertical = orientation is TimelineOrientation.VERTICAL
+    frame = Rect(12, 20, 310, 170) if vertical else Rect(12, 20, 170, 130)
+    timeline.bounds = frame
+
+    cell = timeline.item_bounds(5)
+    assert frame.intersection(cell) == cell
+    assert [n.text for n in window.scene.walk() if n.key.endswith(":title")] == [
+        "Event 3", "Event 4", "Event 5",
+    ]
+    # The first visible item has only its trailing 26 DIPs in view.
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, NativeWindowHandle(1), button=PointerButton.LEFT,
+        x=frame.x + 10, y=frame.y + 10,
+    ))
+    assert timeline.selected_key == 3
+    cell = timeline.item_bounds(3)
+    assert frame.intersection(cell) == cell
+    assert (cell.x, cell.y) == (frame.x, frame.y)
+
+    timeline.set_items((items[5], items[3]))
+    assert timeline.selected_key == 3 and timeline.selected_index == 1
+    first = timeline.item_bounds(0)
+    assert (first.x, first.y) == (frame.x, frame.y)
 
 
 def test_timeline_validates_identity_and_selection_contract() -> None:

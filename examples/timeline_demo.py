@@ -14,7 +14,7 @@ def main() -> None:
             TimelineItem("verify", "Verify", "12:00", "Run Win32 + wgpu qualification."),
             TimelineItem("merge", "Merge", "14:00", "Integrate only after exact-head green."),
         ),
-        bounds=Rect(90.0, 70.0, 620.0, 330.0),
+        bounds=Rect(0, 0, 0, 0),
         key="demo-timeline",
     )
     timeline.on(
@@ -25,6 +25,16 @@ def main() -> None:
         "item_activated",
         lambda event: print("Activated:", event.data["item"].title),
     )
+
+    def fit_timeline(*_args: object) -> None:
+        width = min(620.0, max(0.0, window.width - 48.0))
+        height = min(330.0, max(0.0, window.height - 48.0))
+        timeline.bounds = Rect(
+            (window.width - width) / 2, (window.height - height) / 2, width, height
+        )
+
+    fit_timeline()
+    window.on("resized", fit_timeline)
     mount(window, timeline)
     app.run()
 

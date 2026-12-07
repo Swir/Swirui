@@ -969,3 +969,13 @@ with a single variant fills the window. A preview opened with one explicit
 If a save is incomplete or the file is missing, the last valid preview stays
 on screen. The title shows **F5 to retry** and the terminal shows the reason.
 Save the corrected file and press **F5** again.
+
+## Keep the selected timeline event in view
+
+Run `python examples/timeline_demo.py` from the development checkout.
+Select **Merge** and shorten the window. The timeline keeps that event in
+view as the number of visible rows changes. Click **Verify** in the
+smaller window to select it. Horizontal timelines follow the selected
+event along the horizontal axis in the same way.
+
+![Build, Verify and the selected Merge event in a compact Windows timeline](screenshots/timeline-compact.png)
