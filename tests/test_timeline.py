@@ -1,8 +1,20 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
-from swirui import ScrollView, Timeline, TimelineItem, TimelineOrientation, Window, mount
+from swirui import (
+    FUTURE_DARK,
+    FUTURE_LIGHT,
+    Component,
+    ScrollView,
+    Timeline,
+    TimelineItem,
+    TimelineOrientation,
+    Window,
+    mount,
+)
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
@@ -184,6 +196,53 @@ def test_timeline_passes_unused_wheel_motion_to_the_parent():
     assert timeline.item_bounds(2).bottom == timeline.bounds.bottom
     assert (outer.scroll_x, outer.scroll_y) == (7.5, 22.25)
     assert timeline.selected_key == "plan"
+
+
+@pytest.mark.parametrize("orientation", list(TimelineOrientation))
+def test_timeline_inherits_live_theme_without_moving_selection_or_focus(orientation):
+    window = Window()
+    timeline = Timeline(_items(), key="history", bounds=Rect(8, 10, 120, 120),
+                        selected_key="verify", orientation=orientation)
+    root = Component().add(timeline)
+    mount(window, root)
+    window.focus_component(timeline)
+
+    def nodes():
+        return {n.key: n for n in window.scene.walk()}
+
+    def styles():
+        return [(n.key, n.fill, n.corner_radius, n.font_family) for n in nodes().values()]
+
+    original = styles()
+    position = timeline.item_bounds(2)
+    theme = replace(FUTURE_LIGHT.with_accent("#087967"), font_family="Arial", control_radius=7)
+    root.theme = theme
+    scene = nodes()
+    assert scene["history"].fill == theme.surface_color("surface")
+    assert scene["history:item:2"].fill == theme.surface_color("selection")
+    assert scene["history:item:2"].corner_radius.top_left == 7
+    assert scene["history:item:2:marker"].fill == theme.surface_color("accent")
+    assert scene["history:item:2:title"].fill == theme.text_color("text")
+    assert scene["history:item:2:time"].fill == theme.text_color("text")
+    assert scene["history:item:2:title"].font_family == "Arial"
+    assert scene["history:item:1:title"].fill == theme.text_color("disabled_text")
+    assert scene["history:item:1:marker"].fill == theme.surface_color("disabled_text")
+    assert scene["history:theme-focus:0"].fill == theme.surface_color("focus")
+    assert timeline.item_bounds(2) == position
+    assert timeline.selected_key == "verify" and window.focused_component is timeline
+
+    timeline.theme = FUTURE_DARK
+    root.theme = None
+    assert nodes()["history:item:2"].fill == FUTURE_DARK.surface_color("selection")
+    timeline.theme = None
+    assert styles() == original
+
+
+def test_timeline_explicit_font_survives_a_local_theme_switch():
+    timeline = Timeline(_items(), bounds=Rect(0, 0, 300, 240), theme=FUTURE_LIGHT,
+                        font_family="Consolas")
+    timeline.theme = FUTURE_DARK
+    assert {n.font_family for n in timeline.build_scene_node().walk() if n.text} == {"Consolas"}
 
 
 def test_timeline_validates_identity_and_selection_contract() -> None:

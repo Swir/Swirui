@@ -984,3 +984,17 @@ sideways or use Shift+wheel. When the timeline reaches its edge, the
 surrounding scroll panel takes up the remaining movement.
 
 ![Verify selected between Build and Merge after scrolling the Windows timeline](screenshots/timeline-compact.png)
+
+To try your own accent, run the demo with a light background and a teal marker.
+
+```shell
+python examples/timeline_demo.py --theme light --accent "#087967"
+```
+
+In your app, set the parent panel's `theme` to update the timeline's rows,
+markers, text and keyboard focus outline together. Changing the theme keeps
+the selected event in place. To give one timeline its own appearance, pass
+`theme=` to `Timeline`. An explicit `font_family=` keeps your chosen typeface
+when the theme changes.
+
+![Light Windows timeline with a teal marker on Verify and a matching keyboard focus outline](screenshots/timeline-light.png)

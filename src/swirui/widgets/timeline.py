@@ -11,6 +11,7 @@ from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.theme import Theme
 
 from .base import Widget
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
@@ -72,18 +73,31 @@ class TimelineItem:
 class Timeline(Widget):
     """Focusable retained timeline with stable-key selection and activation."""
 
+    _background: Color
+    _item_background: Color
+    _selected_background: Color
+    _foreground: Color
+    _muted: Color
+    _axis: Color
+    _accent: Color
+    _disabled_text: Color
+    _disabled_marker: Color
+    _frame_radius: float
+    _item_radius: float
+
     def __init__(
         self,
         items: Sequence[TimelineItem],
         *,
         bounds: Rect,
         key: str | None = None,
+        theme: Theme | None = None,
         selected_key: Hashable | None = None,
         orientation: TimelineOrientation = TimelineOrientation.VERTICAL,
         item_extent: float = 78.0,
         marker_size: float = 12.0,
         line_thickness: float = 2.0,
-        font_family: str = "Segoe UI",
+        font_family: str | None = None,
         opacity: float = 1.0,
         z_index: int = 0,
         accessible_name: str = "Timeline",
@@ -96,7 +110,7 @@ class Timeline(Widget):
         self._item_extent = self._positive(item_extent, "item_extent")
         self._marker_size = self._positive(marker_size, "marker_size")
         self._line_thickness = self._positive(line_thickness, "line_thickness")
-        family = str(font_family).strip()
+        family = "Segoe UI" if font_family is None else str(font_family).strip()
         if not family:
             raise ValueError("font_family must not be empty.")
         self._font_family = family
@@ -115,6 +129,25 @@ class Timeline(Widget):
             accessible_name=accessible_name,
             accessible_description=accessible_description,
         )
+        self._bind_theme(
+            theme,
+            {
+                "_background": ("surface", "surface", _BACKGROUND),
+                "_item_background": ("surface", "raised", _ITEM_BACKGROUND),
+                "_selected_background": ("surface", "selection", _SELECTED_BACKGROUND),
+                "_foreground": ("text", "text", _FOREGROUND),
+                "_muted": ("text", "muted", _MUTED),
+                "_axis": ("surface", "border", _AXIS),
+                "_accent": ("surface", "accent", _ACCENT),
+                "_disabled_text": ("text", "disabled_text", _DISABLED),
+                "_disabled_marker": ("surface", "disabled_text", _DISABLED),
+                "_font_family": ("token", "font_family", "Segoe UI"),
+                "_frame_radius": ("token", "control_radius", 8.0),
+                "_item_radius": ("token", "control_radius", 6.0),
+            },
+            {"_font_family": family if font_family is not None else None},
+        )
+        self._enable_theme_focus_frame()
         self.on("pointer_down", self._on_pointer_down)
         self.on("pointer_scroll", self._on_pointer_scroll)
         self.on("key_down", self._on_key_down)
@@ -253,11 +286,12 @@ class Timeline(Widget):
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=_BACKGROUND,
-            corner_radius=CornerRadius.uniform(8.0),
+            fill=self._background,
+            corner_radius=CornerRadius.uniform(self._frame_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
+        self._add_theme_focus_frame(root)
         if not self._items or self.bounds.width <= 0.0 or self.bounds.height <= 0.0:
             return root
 
@@ -321,7 +355,7 @@ class Timeline(Widget):
                     self._line_thickness,
                     max(0.0, self.bounds.height - 36.0),
                 ),
-                fill=_AXIS,
+                fill=self._axis,
                 z_index=1,
                 hit_testable=False,
             )
@@ -335,19 +369,27 @@ class Timeline(Widget):
                 max(0.0, self.bounds.width - 36.0),
                 self._line_thickness,
             ),
-            fill=_AXIS,
+            fill=self._axis,
             z_index=1,
             hit_testable=False,
         )
 
     def _build_item(self, index: int, item: TimelineItem, cell: Rect) -> SceneNode:
         selected = index == self._selected_index
+        disabled = item.disabled or (self._theme is not None and not self.enabled)
+        title_color = self._disabled_text if disabled else self._foreground
+        detail_color = self._disabled_text if disabled else self._muted
+        if selected and self._theme is not None:
+            detail_color = title_color
+        marker_color = self._accent if selected else self._axis
+        if disabled:
+            marker_color = self._disabled_marker
         node = SceneNode(
             key=f"{self.key}:item:{index}",
             kind=SceneNodeKind.RECTANGLE,
             bounds=cell,
-            fill=_SELECTED_BACKGROUND if selected else _ITEM_BACKGROUND,
-            corner_radius=CornerRadius.uniform(6.0),
+            fill=self._selected_background if selected else self._item_background,
+            corner_radius=CornerRadius.uniform(self._item_radius),
             z_index=2,
             hit_testable=False,
         )
@@ -356,14 +398,14 @@ class Timeline(Widget):
             marker_y = cell.y + self._item_extent * 0.5 - self._marker_size * 0.5
             text_x = cell.x + 52.0
             text_width = max(0.0, cell.right - text_x - 12.0)
-            node.add(self._marker_node(index, item, marker_x, marker_y, selected))
+            node.add(self._marker_node(index, marker_x, marker_y, marker_color))
             node.add(
                 self._text_node(
                     f"{self.key}:item:{index}:time",
                     Rect(text_x, cell.y + 8.0, text_width, 16.0),
                     item.timestamp,
                     11.0,
-                    _MUTED if not item.disabled else _DISABLED,
+                    detail_color,
                     4,
                 )
             )
@@ -373,7 +415,7 @@ class Timeline(Widget):
                     Rect(text_x, cell.y + 27.0, text_width, 20.0),
                     item.title,
                     14.0,
-                    _FOREGROUND if not item.disabled else _DISABLED,
+                    title_color,
                     4,
                 )
             )
@@ -384,7 +426,7 @@ class Timeline(Widget):
                         Rect(text_x, cell.y + 50.0, text_width, 17.0),
                         item.description,
                         11.0,
-                        _MUTED if not item.disabled else _DISABLED,
+                        detail_color,
                         4,
                     )
                 )
@@ -394,14 +436,14 @@ class Timeline(Widget):
         marker_x = center_x - self._marker_size * 0.5
         marker_y = self.bounds.y + 30.0 - self._marker_size * 0.5
         text_width = max(0.0, cell.width - 12.0)
-        node.add(self._marker_node(index, item, marker_x, marker_y, selected))
+        node.add(self._marker_node(index, marker_x, marker_y, marker_color))
         node.add(
             self._text_node(
                 f"{self.key}:item:{index}:time",
                 Rect(cell.x + 6.0, cell.y + 6.0, text_width, 15.0),
                 item.timestamp,
                 10.0,
-                _MUTED if not item.disabled else _DISABLED,
+                detail_color,
                 4,
             )
         )
@@ -411,7 +453,7 @@ class Timeline(Widget):
                 Rect(cell.x + 6.0, cell.y + 44.0, text_width, 20.0),
                 item.title,
                 12.0,
-                _FOREGROUND if not item.disabled else _DISABLED,
+                title_color,
                 4,
             )
         )
@@ -420,12 +462,10 @@ class Timeline(Widget):
     def _marker_node(
         self,
         index: int,
-        item: TimelineItem,
         x: float,
         y: float,
-        selected: bool,
+        color: Color,
     ) -> SceneNode:
-        color = _DISABLED if item.disabled else _ACCENT if selected else _AXIS
         return SceneNode(
             key=f"{self.key}:item:{index}:marker",
             kind=SceneNodeKind.RECTANGLE,
