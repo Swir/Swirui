@@ -13,6 +13,7 @@ from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 
 from .base import Widget
+from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
@@ -101,6 +102,7 @@ class Timeline(Widget):
         self._font_family = family
         self._selected_index = self._initial_selection(selected_key)
         self._offset = 0.0
+        self._follow_selection = True
 
         super().__init__(
             bounds=bounds,
@@ -114,6 +116,7 @@ class Timeline(Widget):
             accessible_description=accessible_description,
         )
         self.on("pointer_down", self._on_pointer_down)
+        self.on("pointer_scroll", self._on_pointer_scroll)
         self.on("key_down", self._on_key_down)
         self._sync_accessibility_value()
 
@@ -155,6 +158,7 @@ class Timeline(Widget):
         self._selected_index = self._index_for_key(selected_key)
         if self._selected_index is None or self._items[self._selected_index].disabled:
             self._selected_index = self._first_enabled_index()
+            self._follow_selection = True
         self._sync_accessibility_value()
         self.invalidate(reason="items")
         self.emit("items_changed", count=len(self._items))
@@ -163,10 +167,14 @@ class Timeline(Widget):
     def select_index(self, index: int) -> Timeline:
         normalized = self._normalize_index(index)
         item = self._items[normalized]
-        if item.disabled or normalized == self._selected_index:
+        if item.disabled:
+            return self
+        if normalized == self._selected_index:
+            self._resume_selection_follow()
             return self
         previous = self.selected_item
         self._selected_index = normalized
+        self._follow_selection = True
         self._sync_accessibility_value()
         self.invalidate(reason="selection")
         self.emit(
@@ -189,6 +197,7 @@ class Timeline(Widget):
         index = self._selected_index
         if item is None or index is None or item.disabled:
             return self
+        self._resume_selection_follow()
         self.emit("item_activated", index=index, key=item.key, item=item)
         return self
 
@@ -196,17 +205,29 @@ class Timeline(Widget):
         """Return the item's displayed bounds, including the timeline's scroll offset."""
         return self._cell_bounds(self._normalize_index(index), self._visible_offset())
 
+    def _resume_selection_follow(self) -> None:
+        if not self._follow_selection:
+            old_offset = self._offset
+            self._follow_selection = True
+            if self._visible_offset() != old_offset:
+                self.invalidate(reason="timeline_scroll")
+
+    @property
+    def _view_extent(self) -> float:
+        return (self.bounds.height if self._orientation is TimelineOrientation.VERTICAL
+                else self.bounds.width)
+
+    def _clamp_offset(self, offset: float) -> float:
+        return max(0.0, min(offset, len(self._items) * self._item_extent - self._view_extent))
+
     def _visible_offset(self) -> float:
-        extent = (self.bounds.height if self._orientation is TimelineOrientation.VERTICAL
-                  else self.bounds.width)
-        if self._selected_index is None:
-            self._offset = 0.0
-        elif extent > 0.0:
+        self._offset = self._clamp_offset(self._offset)
+        extent = self._view_extent
+        if self._follow_selection and self._selected_index is not None and extent > 0.0:
             start = self._selected_index * self._item_extent
             # Reveal the leading edge when even one whole item cannot fit.
             minimum = start - max(0.0, extent - self._item_extent)
-            end_offset = max(0.0, len(self._items) * self._item_extent - extent)
-            self._offset = min(start, end_offset, max(minimum, self._offset))
+            self._offset = min(start, max(minimum, self._offset))
         return self._offset
 
     def _cell_bounds(self, index: int, offset: float) -> Rect:
@@ -444,6 +465,26 @@ class Timeline(Widget):
             return
         self.accessible_value_text = (
             f"{item.title}, {item.timestamp}, item {index + 1} of {len(self._items)}"
+        )
+
+    def _on_pointer_scroll(self, event: Event) -> None:
+        if not self.enabled or not self.visible:
+            return
+        deltas = routed_scroll_deltas(event)
+        if deltas is None:
+            return
+        dx, dy = deltas
+        vertical = self._orientation is TimelineOrientation.VERTICAL
+        before = self._visible_offset()
+        offset = self._clamp_offset(before + (dy if vertical else dx))
+        consumed = offset - before
+        if consumed:
+            self._follow_selection = False
+            self._offset = offset
+            self.invalidate(reason="timeline_scroll")
+        update_scroll_residual(
+            event, delta_x=dx if vertical else dx - consumed,
+            delta_y=dy - consumed if vertical else dy, consumed=bool(consumed),
         )
 
     def _on_pointer_down(self, event: Event) -> None:

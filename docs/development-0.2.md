@@ -975,7 +975,12 @@ Save the corrected file and press **F5** again.
 Run `python examples/timeline_demo.py` from the development checkout.
 Select **Merge** and shorten the window. The timeline keeps that event in
 view as the number of visible rows changes. Click **Verify** in the
-smaller window to select it. Horizontal timelines follow the selected
-event along the horizontal axis in the same way.
+smaller window to select it.
 
-![Build, Verify and the selected Merge event in a compact Windows timeline](screenshots/timeline-compact.png)
+Use the wheel or a trackpad over the timeline to browse other events.
+The selection stays on the same event until you choose another one.
+Click a visible row to select it. On a horizontal timeline, scroll
+sideways or use Shift+wheel. When the timeline reaches its edge, the
+surrounding scroll panel takes up the remaining movement.
+
+![Verify selected between Build and Merge after scrolling the Windows timeline](screenshots/timeline-compact.png)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import Timeline, TimelineItem, TimelineOrientation, Window, mount
+from swirui import ScrollView, Timeline, TimelineItem, TimelineOrientation, Window, mount
 from swirui.core import AccessibilityRole
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
@@ -123,6 +123,67 @@ def test_compact_timeline_draws_and_picks_visible_items_after_resize(orientation
     assert timeline.selected_key == 3 and timeline.selected_index == 1
     first = timeline.item_bounds(0)
     assert (first.x, first.y) == (frame.x, frame.y)
+
+
+@pytest.mark.parametrize("orientation", list(TimelineOrientation))
+def test_wheel_browses_without_selecting_and_keyboard_reveals_selected_event(orientation):
+    window = Window()
+    items = tuple(TimelineItem(i, f"Event {i}", f"12:0{i}") for i in range(5))
+    frame = Rect(8, 12, 128, 128)
+    timeline = Timeline(items, bounds=frame, item_extent=64, orientation=orientation)
+    mount(window, timeline)
+    changes = []
+    timeline.on("selection_changed", changes.append)
+    horizontal = orientation is TimelineOrientation.HORIZONTAL
+    handle = NativeWindowHandle(1)
+
+    def wheel(delta):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_SCROLL, handle, x=30, y=30, delta_y=delta, shift=horizontal,
+        ))
+
+    wheel(12.5)
+    first = timeline.item_bounds(0)
+    assert (frame.x - first.x if horizontal else frame.y - first.y) == 12.5
+    wheel(250)
+    last = timeline.item_bounds(4)
+    assert frame.intersection(last) == last
+    assert timeline.selected_key == 0 and changes == [] and window.focused_component is None
+    timeline.set_items((*items, TimelineItem(5, "Later event", "13:00")))
+    assert timeline.item_bounds(4) == last
+    timeline.set_items(items)
+
+    window.focus_component(timeline)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x24))
+    assert frame.intersection(timeline.item_bounds(0)) == timeline.item_bounds(0)
+    assert changes == []
+    wheel(250)
+    activated = []
+    timeline.on("item_activated", lambda event: activated.append(event.data["key"]))
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x0D))
+    assert activated == [0]
+    first = timeline.item_bounds(0)
+    assert frame.intersection(first) == first
+    wheel(250)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, handle, x=28, y=32, button=PointerButton.LEFT,
+    ))
+    assert timeline.selected_key == 3 and len(changes) == 1
+
+
+def test_timeline_passes_unused_wheel_motion_to_the_parent():
+    window = Window()
+    outer = ScrollView(bounds=Rect(0, 0, 220, 150), content_width=260, content_height=320)
+    timeline = Timeline(_items(), bounds=Rect(10, 10, 160, 90), item_extent=50)
+    outer.add(timeline)
+    mount(window, outer)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_SCROLL, NativeWindowHandle(1), x=40, y=40,
+        delta_x=7.5, delta_y=82.25,
+    ))
+    assert timeline.item_bounds(2).bottom == timeline.bounds.bottom
+    assert (outer.scroll_x, outer.scroll_y) == (7.5, 22.25)
+    assert timeline.selected_key == "plan"
 
 
 def test_timeline_validates_identity_and_selection_contract() -> None:
