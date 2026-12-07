@@ -360,3 +360,32 @@ def test_timeline_validates_identity_and_selection_contract() -> None:
     )
     with pytest.raises(KeyError, match="Unknown timeline key"):
         timeline.select_key("missing")
+
+
+def test_select_key_looks_up_equal_keys_without_scanning_the_history():
+    comparisons = 0
+
+    class EventKey(int):
+        __hash__ = int.__hash__
+
+        def __eq__(self, other):
+            nonlocal comparisons
+            comparisons += 1
+            return super().__eq__(other)
+
+    items = tuple(TimelineItem(EventKey(i), str(i), "12:00") for i in range(256))
+    timeline = Timeline(items, bounds=Rect(12, 12, 300, 120))
+    comparisons = 0
+    timeline.select_key(EventKey(255))
+    assert timeline.selected_index == 255
+    assert comparisons < 5
+
+    timeline.set_items(tuple(reversed(items[1:])))
+    with pytest.raises(ValueError, match="Duplicate timeline key"):
+        timeline.set_items((items[0], items[1], items[0]))
+    with pytest.raises(KeyError):
+        timeline.select_key(EventKey(0))
+    comparisons = 0
+    timeline.select_key(EventKey(1))
+    assert timeline.selected_index == 254
+    assert comparisons < 5

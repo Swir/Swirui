@@ -105,7 +105,8 @@ class Timeline(Widget):
         accessible_name: str = "Timeline",
         accessible_description: str | None = None,
     ) -> None:
-        self._items = self._validate_items(items)
+        self._items = tuple(items)
+        self._indices_by_key = self._index_items(self._items)
         if not isinstance(orientation, TimelineOrientation):
             raise TypeError("orientation must be TimelineOrientation.")
         self._orientation = orientation
@@ -185,13 +186,17 @@ class Timeline(Widget):
     def set_items(self, items: Sequence[TimelineItem]) -> Timeline:
         """Replace entries, retaining the selection and manually browsed position by key."""
 
-        normalized = self._validate_items(items)
+        normalized = tuple(items)
+        if normalized is self._items:
+            return self
+        new_indices = self._index_items(normalized)
         if normalized == self._items:
             return self
         selected = self.selected_item
-        browsed_offset = self._browsed_offset_after_refresh(normalized)
+        browsed_offset = self._browsed_offset_after_refresh(new_indices)
         self._items = normalized
-        self._selected_index = self._index_for_key(selected.key) if selected is not None else None
+        self._indices_by_key = new_indices
+        self._selected_index = new_indices.get(selected.key) if selected is not None else None
         if self._selected_index is None or self._items[self._selected_index].disabled:
             self._selected_index = self._first_enabled_index()
             self._follow_selection = browsed_offset is None
@@ -202,12 +207,11 @@ class Timeline(Widget):
         self.emit("items_changed", count=len(self._items))
         return self
 
-    def _browsed_offset_after_refresh(self, items: tuple[TimelineItem, ...]) -> float | None:
-        if self._follow_selection or not items or self._view_extent <= 0:
+    def _browsed_offset_after_refresh(self, new_indices: dict[Hashable, int]) -> float | None:
+        if self._follow_selection or not new_indices or self._view_extent <= 0:
             return None
         offset = self._clamp_offset(self._offset)
         end = offset + self._view_extent
-        new_indices = {item.key: index for index, item in enumerate(items)}
         first = int(offset // self._item_extent)
         for old_index in range(first, len(self._items)):
             if old_index * self._item_extent >= end:
@@ -240,7 +244,7 @@ class Timeline(Widget):
         return self
 
     def select_key(self, key: Hashable) -> Timeline:
-        index = self._index_for_key(key)
+        index = self._indices_by_key.get(key)
         if index is None:
             raise KeyError(f"Unknown timeline key: {key!r}")
         return self.select_index(index)
@@ -625,7 +629,7 @@ class Timeline(Widget):
     def _initial_selection(self, selected_key: Hashable | None) -> int | None:
         if selected_key is None:
             return self._first_enabled_index()
-        index = self._index_for_key(selected_key)
+        index = self._indices_by_key.get(selected_key)
         if index is None:
             raise KeyError(f"Unknown selected timeline key: {selected_key!r}")
         if self._items[index].disabled:
@@ -644,9 +648,6 @@ class Timeline(Widget):
             ),
             None,
         )
-
-    def _index_for_key(self, key: Hashable) -> int | None:
-        return next((index for index, item in enumerate(self._items) if item.key == key), None)
 
     def _normalize_index(self, index: int) -> int:
         normalized = int(index)
@@ -668,16 +669,15 @@ class Timeline(Widget):
         return None
 
     @staticmethod
-    def _validate_items(items: Sequence[TimelineItem]) -> tuple[TimelineItem, ...]:
-        normalized = tuple(items)
-        keys: set[Hashable] = set()
-        for item in normalized:
+    def _index_items(items: tuple[TimelineItem, ...]) -> dict[Hashable, int]:
+        indices: dict[Hashable, int] = {}
+        for index, item in enumerate(items):
             if not isinstance(item, TimelineItem):
                 raise TypeError("Timeline items must be TimelineItem values.")
-            if item.key in keys:
+            if item.key in indices:
                 raise ValueError(f"Duplicate timeline key: {item.key!r}")
-            keys.add(item.key)
-        return normalized
+            indices[item.key] = index
+        return indices
 
     @staticmethod
     def _positive(value: float, name: str) -> float:
