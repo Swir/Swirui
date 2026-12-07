@@ -18,6 +18,8 @@ from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
+_VK_PAGE_UP = 0x21
+_VK_PAGE_DOWN = 0x22
 _VK_END = 0x23
 _VK_HOME = 0x24
 _VK_LEFT = 0x25
@@ -572,6 +574,18 @@ class Timeline(Widget):
             return self._first_enabled_index()
         if key_code == _VK_END:
             return self._last_enabled_index()
+        if key_code in (_VK_PAGE_UP, _VK_PAGE_DOWN):
+            if self._selected_index is None:
+                return None
+            direction = 1 if key_code == _VK_PAGE_DOWN else -1
+            page = max(1, int(self._view_extent // self._item_extent))
+            last = len(self._items) - 1
+            target = min(last, max(0, self._selected_index + direction * page))
+            while 0 <= target <= last:
+                if not self._items[target].disabled:
+                    return target
+                target += direction
+            return self._last_enabled_index() if direction > 0 else self._first_enabled_index()
         if self._orientation is TimelineOrientation.VERTICAL:
             if key_code not in {_VK_UP, _VK_DOWN}:
                 return None

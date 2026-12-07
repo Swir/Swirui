@@ -977,6 +977,12 @@ Select **Merge** and shorten the window. The timeline keeps that event in
 view as the number of visible rows changes. Click **Verify** in the
 smaller window to select it.
 
+Focus the timeline with Tab and use **Page Down** or **Page Up** to move by the
+number of whole events that fit in the window. For example, when two rows fit,
+Page Down moves from **Idea** to **Verify**. Paging skips disabled events and
+stops at the first or last available event. On a horizontal timeline the page
+size follows the available width.
+
 Use the wheel or a trackpad over the timeline to browse other events.
 The selection stays on the same event until you choose another one.
 Click a visible row to select it. On a horizontal timeline, scroll

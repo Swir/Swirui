@@ -199,6 +199,44 @@ def test_timeline_passes_unused_wheel_motion_to_the_parent():
 
 
 @pytest.mark.parametrize("orientation", list(TimelineOrientation))
+def test_page_keys_move_by_visible_items_and_keep_the_parent_in_place(orientation):
+    window = Window()
+    outer = ScrollView(bounds=Rect(0, 0, 350, 320), content_height=700)
+    vertical = orientation is TimelineOrientation.VERTICAL
+    frame = Rect(8, 12, 280, 150) if vertical else Rect(8, 12, 150, 280)
+    items = tuple(TimelineItem(i, str(i), "12:00", disabled=i in (0, 3, 7, 8)) for i in range(9))
+    timeline = Timeline(items, bounds=frame, item_extent=64, orientation=orientation)
+    outer.add(timeline)
+    mount(window, outer)
+    window.focus_component(timeline)
+    selected = []
+    timeline.on("selection_changed", lambda event: selected.append(event.data["key"]))
+
+    def press(key, **modifiers):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key, **modifiers,
+        ))
+        return timeline.selected_key
+
+    assert press(0x22, ctrl=True) == 1
+    assert press(0x22) == 4  # Two slots forward, then skip disabled item 3.
+    assert press(0x22) == 6
+    assert press(0x22) == 6
+    cell = timeline.item_bounds(6)
+    assert frame.intersection(cell) == cell
+    assert press(0x21) == 4
+    assert press(0x21) == 2
+    assert press(0x21) == 1
+    assert press(0x21) == 1
+    timeline.bounds = Rect(8, 12, 880, 880)
+    assert press(0x22) == 6  # A page past the end lands on the last enabled item.
+    timeline.bounds = Rect(8, 12, 30, 30)
+    assert press(0x21) == 5
+    assert selected == [4, 6, 4, 2, 1, 6, 5]
+    assert window.focused_component is timeline and outer.scroll_y == 0
+
+
+@pytest.mark.parametrize("orientation", list(TimelineOrientation))
 def test_timeline_inherits_live_theme_without_moving_selection_or_focus(orientation):
     window = Window()
     timeline = Timeline(_items(), key="history", bounds=Rect(8, 10, 120, 120),
