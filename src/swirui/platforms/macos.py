@@ -473,8 +473,11 @@ class MacOSCocoaPlatformBackend:
                 ctrl=ctrl,
                 alt=alt,
                 meta=meta,
+                key_equivalent=(
+                    self._event_text(event, "charactersIgnoringModifiers") if meta else None
+                ),
             )
-            if event_type == _NSEventTypeKeyUp:
+            if meta or event_type == _NSEventTypeKeyUp:
                 return (keyboard,)
             text = self._event_text(event)
             if not text:
@@ -611,8 +614,8 @@ class MacOSCocoaPlatformBackend:
             bool(flags & _NSEventModifierFlagCommand),
         )
 
-    def _event_text(self, event: int) -> str | None:
-        characters = int(self._send(event, "characters") or 0)
+    def _event_text(self, event: int, selector: str = "characters") -> str | None:
+        characters = int(self._send(event, selector) or 0)
         if not characters:
             return None
         raw = self._send(characters, "UTF8String", ctypes.c_char_p)

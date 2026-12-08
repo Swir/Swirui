@@ -1,8 +1,18 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from swirui import CodeEditor, Component, Input, PasswordInput, TextArea, Window, mount
+from swirui import (
+    CodeEditor,
+    CommandPalette,
+    Component,
+    Input,
+    PasswordInput,
+    TextArea,
+    Window,
+    mount,
+)
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import (
     NativeWindowHandle,
@@ -75,6 +85,34 @@ def test_native_keys_edit_inside_text_before_submitting_or_starting_a_line(
             assert field.value == "ac\nwz" and not submitted
         else:
             assert field.value == "acwz" and submitted == ["acwz"]
+    finally:
+        window._platform_backend = None
+        runtime.unmount()
+
+
+@pytest.mark.parametrize("kind", [Input, PasswordInput, TextArea, CommandPalette])
+def test_cocoa_select_all_respects_modifier_and_capture_handlers(kind):
+    bounds = Rect(0, 0, 320, 100)
+    field = CommandPalette([], bounds=bounds) if kind is CommandPalette else kind(bounds=bounds)
+    field.value = "Draft notes"
+    window = Window()
+    root = Component().add(field)
+    runtime = mount(window, root)
+    try:
+        window._platform_backend = SimpleNamespace(name="cocoa")
+        window.focus_component(field)
+        field.select(0, 5)
+        command_a = PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                                  key_code=0x0C, meta=True, key_equivalent="a")
+        for modifier in ("alt", "ctrl", "shift"):
+            window._apply_platform_event(replace(command_a, **{modifier: True}))
+            assert field.selected_text == "Draft"
+        unsubscribe = root.on("key_down", lambda e: e.prevent_default(), capture=True)
+        window._apply_platform_event(command_a)
+        assert field.selected_text == "Draft"
+        unsubscribe()
+        window._apply_platform_event(command_a)
+        assert field.selected_text == field.value == "Draft notes"
     finally:
         window._platform_backend = None
         runtime.unmount()

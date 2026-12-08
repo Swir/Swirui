@@ -693,6 +693,17 @@ class _TextInputBase(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform_event is None:
             return
+        if platform_event.meta:
+            if (
+                event.source is self
+                and not event.default_prevented
+                and platform_event.key_equivalent in ("a", "A")
+                and not (platform_event.shift or platform_event.alt or platform_event.ctrl)
+                and _keyboard_backend(self) == "cocoa"
+            ):
+                self.select_all()
+                event.prevent_default()
+            return
         key = _editing_key_code(self, platform_event)
         if key is not None:
             self._handle_editing_key(event, platform_event, key)

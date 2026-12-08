@@ -87,6 +87,9 @@ Text fields in the preview and in your own apps support mouse drag selection.
 Enter submits an `Input` or `PasswordInput`. In a `TextArea`, Enter starts
 a new line at the caret or replaces the selection with a line break. Run
 `python examples/text_inputs_demo.py` to try both.
+On macOS, Command+A selects all text in the focused field or command query.
+Custom Command shortcuts can read `event.data["event"].key_equivalent` in
+a key-down handler. Option-generated characters still enter the field as text.
 On Windows, Shift+click extends the selection from its original anchor.
 Use Ctrl+Left or Ctrl+Right to move by word in a text field. Hold Shift to
 select the same range, including across lines in a `TextArea`. Ctrl+Backspace

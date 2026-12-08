@@ -11,10 +11,11 @@ import pytest
 from swirui import App
 
 
-def _post_cocoa_key(backend, window, code, text):
-    from swirui.platforms.macos import _NSEventTypeKeyDown, _NSPoint
+def _post_cocoa_key(backend, window, code, text, *, flags=0, equivalent=None, key_up=False):
+    from swirui.platforms.macos import _NSEventTypeKeyDown, _NSEventTypeKeyUp, _NSPoint
 
     characters = backend._ns_string(text)
+    basic = characters if equivalent is None else backend._ns_string(equivalent)
     number = backend._send(window, "windowNumber", ctypes.c_long)
     event = backend._send(
         backend._class("NSEvent"),
@@ -23,7 +24,8 @@ def _post_cocoa_key(backend, window, code, text):
         ctypes.c_void_p,
         (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
          ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_ushort),
-        _NSEventTypeKeyDown, _NSPoint(), 0, 0, number, None, characters, characters, False, code,
+        _NSEventTypeKeyUp if key_up else _NSEventTypeKeyDown,
+        _NSPoint(), flags, 0, number, None, characters, basic, False, code,
     )
     assert event
     backend._send(backend._application, "postEvent:atStart:", None,
@@ -118,6 +120,53 @@ def test_native_handoff_form_edits_text_and_handles_return(monkeypatch):
             notes.select(5, 6)
             _press(app, window, 0x24, 0xFF0D, "\r")
             assert notes.value == "Cover\nartwork" and notes.caret_index == 6
+
+    monkeypatch.setattr(App, "run", exercise)
+    run_path(str(Path(__file__).resolve().parents[1] / "examples/text_inputs_demo.py"),
+             run_name="__main__")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Uses AppKit Command key equivalents")
+def test_cocoa_shortcuts_keep_the_handoff_form_text_intact(monkeypatch):
+    from swirui.platforms.macos import _NSEventModifierFlagCommand, _NSEventModifierFlagOption
+
+    def exercise(app):
+        with app:
+            app.process_events()
+            window = app.windows[0]
+            fields = {node.accessible_name: node for node in window.root.walk()}
+            name, notes = fields["Display name"], fields["Notes"]
+            name.value, notes.value = "Project handoff", "Draft notes"
+            window.focus_component(name)
+            name.select(0, 7)
+            shortcuts, releases, typed = [], [], []
+
+            def shortcut(event):
+                key = event.data["event"]
+                if key.meta:
+                    shortcuts.append(key.key_equivalent)
+                    if key.key_equivalent == "s":
+                        window.focus_component(notes)
+                        notes.select(0, 5)
+
+            window.on("key_down", shortcut)
+            window.on("key_up", lambda e: releases.append(e.data["event"].key_equivalent))
+            window.on("text_input", lambda e: typed.append(e.data["event"].text))
+
+            def press(code, text, flags, equivalent):
+                for key_up in (False, True):
+                    _post_cocoa_key(app.platform_backend, window.native_handle.value, code, text,
+                                    flags=flags, equivalent=equivalent, key_up=key_up)
+                app.process_events()
+
+            # AppKit supplies the layout's shortcut letter independently of the physical position.
+            press(0x0C, "a", _NSEventModifierFlagCommand, "a")
+            assert name.value == name.selected_text == "Project handoff"
+            press(0x01, "s", _NSEventModifierFlagCommand, "s")
+            assert shortcuts == releases == ["a", "s"] and typed == []
+            assert window.focused_component is notes and notes.selected_text == "Draft"
+            press(0x01, "ß", _NSEventModifierFlagOption, "s")
+            assert typed == ["ß"] and notes.value == "ß notes"
 
     monkeypatch.setattr(App, "run", exercise)
     run_path(str(Path(__file__).resolve().parents[1] / "examples/text_inputs_demo.py"),

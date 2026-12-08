@@ -750,8 +750,11 @@ class CommandPalette(Input):
         native = _platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or not self.visible or native is None:
             return
+        if native.meta:
+            super()._on_key_down(event)
+            return
         code = _editing_key_code(self, native)
-        if code is None or native.alt or native.meta:
+        if code is None or native.alt:
             return
         # Preserve result Home/End; Ctrl or Shift targets the query boundary.
         if code in (_VK_HOME, _VK_END) and (native.ctrl or native.shift):
