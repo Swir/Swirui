@@ -284,6 +284,30 @@ def test_focused_toggle_uses_its_backend_activation_keys(control, backend, keys,
         assert len(changes) == 1 and window.focused_component is option
 
 
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+@pytest.mark.parametrize("cancel_on", ["key_down", "key_up"])
+def test_parent_can_handle_activation_without_changing_the_setting(control, cancel_on):
+    window, form = Window(), Component("settings")
+    option = control("Light appearance", bounds=Rect(10, 10, 220, 40))
+    form.add(option)
+    mount(window, form)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", changes.append)
+    unsubscribe = form.on(cancel_on, lambda event: event.prevent_default(), capture=True)
+
+    _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    assert option.pressed is (cancel_on == "key_up")
+    _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert not option.pressed and not option.checked and not changes
+    assert option.accessible_checked is False and window.focused_component is option
+
+    unsubscribe()
+    _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert option.checked and option.accessible_checked and len(changes) == 1
+
+
 def test_radio_group_keeps_one_checked_and_emits_both_state_changes() -> None:
     root = Component("quality")
     balanced = RadioButton(

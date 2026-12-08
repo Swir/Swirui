@@ -430,7 +430,7 @@ class _ToggleControl(Widget):
 
     def _on_key_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self._activation_key(native) or not self.enabled:
+        if event.default_prevented or not self._activation_key(native) or not self.enabled:
             return
         self._set_interaction(pressed=True, reason="key_down")
         event.prevent_default()
@@ -439,7 +439,7 @@ class _ToggleControl(Widget):
         native = self._platform_event(event, PlatformEventKind.KEY_UP)
         if not self._activation_key(native):
             return
-        activate = self.enabled and self._pressed
+        activate = self.enabled and self._pressed and not event.default_prevented
         self._set_interaction(pressed=False, reason="key_up")
         event.prevent_default()
         if activate:
