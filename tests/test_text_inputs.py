@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from swirui import CodeEditor, Component, Input, PasswordInput, TextArea, Window, mount
@@ -35,6 +37,47 @@ def _send(
             ctrl=ctrl,
         )
     )
+
+
+@pytest.mark.parametrize("kind", [Input, PasswordInput, TextArea])
+@pytest.mark.parametrize(
+    "backend,letters,left,backspace,enter",
+    [
+        ("cocoa", (0x08, 0x2F, 0x0D), 0x7B, 0x33, 0x24),
+        ("x11", tuple(map(ord, "c.w")), 0xFF51, 0xFF08, 0xFF0D),
+        ("win32", (0x43, 0xBE, 0x57), 0x25, 0x08, 0x0D),
+    ],
+)
+def test_native_keys_edit_inside_text_before_submitting_or_starting_a_line(
+    kind, backend, letters, left, backspace, enter,
+):
+    field = kind("az", bounds=Rect(0, 0, 320, 140))
+    window = Window()
+    runtime = mount(window, field)
+    submitted = []
+    field.on("submitted", lambda event: submitted.append(event.data["value"]))
+    try:
+        window._platform_backend = SimpleNamespace(name=backend)
+        window.focus_component(field)
+        field.select(1, 1)
+        for code, char in zip(letters, "c.w", strict=True):
+            _send(window, PlatformEventKind.KEY_DOWN, key_code=code)
+            _send(window, PlatformEventKind.TEXT_INPUT, text=char)
+        assert field.value == "ac.wz" and not submitted
+
+        _send(window, PlatformEventKind.KEY_DOWN, key_code=left)
+        _send(window, PlatformEventKind.KEY_DOWN, key_code=backspace)
+        assert field.value == "acwz" and field.caret_index == 2
+        _send(window, PlatformEventKind.KEY_DOWN, key_code=enter)
+        if backend == "win32":
+            _send(window, PlatformEventKind.TEXT_INPUT, text="\r")
+        if kind is TextArea:
+            assert field.value == "ac\nwz" and not submitted
+        else:
+            assert field.value == "acwz" and submitted == ["acwz"]
+    finally:
+        window._platform_backend = None
+        runtime.unmount()
 
 
 def test_input_compiles_retained_textbox_placeholder_and_semantics() -> None:

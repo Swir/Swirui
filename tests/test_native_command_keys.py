@@ -1,4 +1,4 @@
-"""Exercise the command demo through the native desktop event queues."""
+"""Exercise keyboard input in the example applications through native event queues."""
 
 import ctypes
 import os
@@ -52,38 +52,73 @@ def _post_x11_key(backend, window, keysym):
     x11.XSync(backend._display, 0)
 
 
-@pytest.mark.skipif(
+pytestmark = pytest.mark.skipif(
     sys.platform != "darwin"
     and not (sys.platform.startswith("linux") and os.environ.get("DISPLAY")),
     reason="Requires a Cocoa desktop or an X11 display",
 )
+
+
+def _press(app, window, cocoa_code, keysym, text):
+    handle = window.native_handle.value
+    if sys.platform == "darwin":
+        _post_cocoa_key(app.platform_backend, handle, cocoa_code, text)
+    else:
+        _post_x11_key(app.platform_backend, handle, keysym)
+    app.process_events()
+
+
 def test_native_demo_types_a_workspace_query_before_invoking(monkeypatch):
     def exercise(app):
         with app:
             app.process_events()
             window = app.windows[0]
-            handle = window.native_handle.value
             palette = window.root.find("demo-palette")
             window.focus_component(palette)
             invoked = []
             palette.on("command_invoked", lambda event: invoked.append(event.data["key"]))
 
-            def press(cocoa_code, keysym, text):
-                if sys.platform == "darwin":
-                    _post_cocoa_key(app.platform_backend, handle, cocoa_code, text)
-                else:
-                    _post_x11_key(app.platform_backend, handle, keysym)
-                app.process_events()
-
             for code, char in zip((0x0D, 0x1F, 0x0F, 0x28), "work", strict=True):
-                press(code, ord(char), char)
+                _press(app, window, code, ord(char), char)
             assert palette.query == "work" and not invoked
             assert [item.key for item in palette.filtered_items] == ["open"]
-            press(0x24, 0xFF0D, "\r")
+            _press(app, window, 0x24, 0xFF0D, "\r")
             assert invoked == ["open"]
-            press(0x35, 0xFF1B, "\x1b")
+            _press(app, window, 0x35, 0xFF1B, "\x1b")
             assert not palette.visible and window.focused_component.key == "show-palette"
 
     monkeypatch.setattr(App, "run", exercise)
     run_path(str(Path(__file__).resolve().parents[1] / "examples/context_commands_demo.py"),
+             run_name="__main__")
+
+
+def test_native_handoff_form_edits_text_and_handles_return(monkeypatch):
+    def exercise(app):
+        with app:
+            app.process_events()
+            window = app.windows[0]
+            fields = {node.accessible_name: node for node in window.root.walk()}
+            name, notes = fields["Display name"], fields["Notes"]
+            submitted = []
+            name.on("submitted", lambda event: submitted.append(event.data["value"]))
+            window.focus_component(name)
+            name.value = "az"
+            name.select(1, 1)
+            for code, char in zip((0x08, 0x1F, 0x08, 0x1F, 0x00, 0x2F, 0x0D),
+                                  "cocoa.w", strict=True):
+                _press(app, window, code, ord(char), char)
+            assert name.value == "acocoa.wz" and not submitted
+            _press(app, window, 0x7B, 0xFF51, "\uf702")
+            _press(app, window, 0x33, 0xFF08, "\x7f")
+            _press(app, window, 0x24, 0xFF0D, "\r")
+            assert submitted == ["acocoawz"] and window.focused_component is name
+
+            window.focus_component(notes)
+            notes.value = "Cover artwork"
+            notes.select(5, 6)
+            _press(app, window, 0x24, 0xFF0D, "\r")
+            assert notes.value == "Cover\nartwork" and notes.caret_index == 6
+
+    monkeypatch.setattr(App, "run", exercise)
+    run_path(str(Path(__file__).resolve().parents[1] / "examples/text_inputs_demo.py"),
              run_name="__main__")

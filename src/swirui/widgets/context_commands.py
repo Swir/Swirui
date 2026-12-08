@@ -15,40 +15,18 @@ from .base import Widget
 from .command_surfaces import CommandItem
 from .command_viewport import CommandViewport
 from .input import (
-    _VK_BACK,
-    _VK_DELETE,
     _VK_DOWN,
     _VK_END,
+    _VK_ESCAPE,
     _VK_HOME,
-    _VK_LEFT,
     _VK_PAGE_DOWN,
     _VK_PAGE_UP,
     _VK_RETURN,
-    _VK_RIGHT,
+    _VK_SPACE,
     _VK_UP,
     Input,
+    _editing_key_code,
 )
-
-_VK_ESCAPE = 0x1B
-_VK_SPACE = 0x20
-
-# Cocoa sends hardware key codes and X11 sends keysyms. An unrecognized code
-# must not reach the Win32 editing path (the Cocoa W key is Win32 Return).
-_COMMAND_KEYS = {
-    "cocoa": {
-        0x24: _VK_RETURN, 0x4C: _VK_RETURN, 0x35: _VK_ESCAPE, 0x31: _VK_SPACE,
-        0x7B: _VK_LEFT, 0x7C: _VK_RIGHT, 0x7D: _VK_DOWN, 0x7E: _VK_UP,
-        0x73: _VK_HOME, 0x77: _VK_END, 0x74: _VK_PAGE_UP, 0x79: _VK_PAGE_DOWN,
-        0x33: _VK_BACK, 0x75: _VK_DELETE,
-    },
-    "x11": {
-        0xFF0D: _VK_RETURN, 0xFF8D: _VK_RETURN, 0xFF1B: _VK_ESCAPE, 0x20: _VK_SPACE,
-        0xFF51: _VK_LEFT, 0xFF53: _VK_RIGHT, 0xFF54: _VK_DOWN, 0xFF52: _VK_UP,
-        0xFF50: _VK_HOME, 0xFF57: _VK_END, 0xFF55: _VK_PAGE_UP, 0xFF56: _VK_PAGE_DOWN,
-        0xFF08: _VK_BACK, 0xFFFF: _VK_DELETE,
-        ord("a"): ord("A"), ord("c"): ord("C"), ord("v"): ord("V"), ord("x"): ord("X"),
-    },
-}
 
 _BACKGROUND = Color.from_hex("#06101A")
 _ROW_BACKGROUND = Color.from_hex("#081723")
@@ -348,7 +326,7 @@ class ContextMenu(Widget):
             return
         if platform_event.alt or platform_event.ctrl or platform_event.meta:
             return
-        key_code = _command_key_code(self, platform_event)
+        key_code = _editing_key_code(self, platform_event)
         if key_code == _VK_ESCAPE:
             self.close()
             event.prevent_default()
@@ -772,7 +750,7 @@ class CommandPalette(Input):
         native = _platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or not self.visible or native is None:
             return
-        code = _command_key_code(self, native)
+        code = _editing_key_code(self, native)
         if code is None or native.alt or native.meta:
             return
         # Preserve result Home/End; Ctrl or Shift targets the query boundary.
@@ -942,15 +920,6 @@ def _next_enabled(
         if not items[index].disabled:
             return index
     return current
-
-
-def _command_key_code(surface: Widget, event: PlatformEvent) -> int | None:
-    window = surface.mounted_window
-    backend = window._platform_backend if window else None
-    keys = _COMMAND_KEYS.get(backend.name) if backend else None
-    if keys is None or event.key_code is None:
-        return event.key_code
-    return keys.get(event.key_code)
 
 
 def _navigation_target(

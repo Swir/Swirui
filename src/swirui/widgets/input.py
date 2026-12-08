@@ -38,6 +38,26 @@ _VK_A = 0x41
 _VK_C = 0x43
 _VK_V = 0x56
 _VK_X = 0x58
+_VK_ESCAPE = 0x1B
+_VK_SPACE = 0x20
+
+# Cocoa sends hardware codes and X11 sends keysyms. Only known editing keys
+# reach the key-down handlers. Printable characters arrive through text input.
+_NATIVE_EDITING_KEYS = {
+    "cocoa": {
+        0x24: _VK_RETURN, 0x4C: _VK_RETURN, 0x35: _VK_ESCAPE, 0x31: _VK_SPACE,
+        0x7B: _VK_LEFT, 0x7C: _VK_RIGHT, 0x7D: _VK_DOWN, 0x7E: _VK_UP,
+        0x73: _VK_HOME, 0x77: _VK_END, 0x74: _VK_PAGE_UP, 0x79: _VK_PAGE_DOWN,
+        0x33: _VK_BACK, 0x75: _VK_DELETE,
+    },
+    "x11": {
+        0xFF0D: _VK_RETURN, 0xFF8D: _VK_RETURN, 0xFF1B: _VK_ESCAPE, 0x20: _VK_SPACE,
+        0xFF51: _VK_LEFT, 0xFF53: _VK_RIGHT, 0xFF54: _VK_DOWN, 0xFF52: _VK_UP,
+        0xFF50: _VK_HOME, 0xFF57: _VK_END, 0xFF55: _VK_PAGE_UP, 0xFF56: _VK_PAGE_DOWN,
+        0xFF08: _VK_BACK, 0xFFFF: _VK_DELETE,
+        ord("a"): _VK_A, ord("c"): _VK_C, ord("v"): _VK_V, ord("x"): _VK_X,
+    },
+}
 
 _DEFAULT_BACKGROUND = Color.from_hex("#07111C")
 _DEFAULT_FOCUSED_BACKGROUND = Color.from_hex("#0B1C2B")
@@ -46,6 +66,19 @@ _DEFAULT_FOREGROUND = Color.from_hex("#F4FAFF")
 _DEFAULT_PLACEHOLDER = Color.from_hex("#8DA8B8")
 _DEFAULT_SELECTION = Color.from_hex("#125D83")
 _DEFAULT_CARET = Color.from_hex("#62E5FF")
+
+
+def _keyboard_backend(widget: Widget) -> str:
+    window = widget.mounted_window
+    backend = window._platform_backend if window else None
+    return backend.name if backend else "win32"
+
+
+def _editing_key_code(widget: Widget, event: PlatformEvent) -> int | None:
+    keys = _NATIVE_EDITING_KEYS.get(_keyboard_backend(widget))
+    if keys is None or event.key_code is None:
+        return event.key_code
+    return keys.get(event.key_code)
 
 
 def _starts_word_run(text: str, index: int) -> bool:
@@ -658,9 +691,11 @@ class _TextInputBase(Widget):
 
     def _on_key_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if not self.enabled or platform_event is None:
             return
-        self._handle_editing_key(event, platform_event, platform_event.key_code)
+        key = _editing_key_code(self, platform_event)
+        if key is not None:
+            self._handle_editing_key(event, platform_event, key)
 
     def _handle_editing_key(self, event: Event, platform_event: PlatformEvent, key: int) -> None:
         if platform_event.alt or platform_event.meta:
@@ -693,6 +728,10 @@ class _TextInputBase(Widget):
             self._move_vertical(1, extend=platform_event.shift)
         elif key == _VK_RETURN and not self._multiline:
             self.emit("submitted", value=self._value, input_event=event)
+        elif key == _VK_RETURN and _keyboard_backend(self) in ("cocoa", "x11"):
+            # These backends emit only key-down for Return. Win32 also sends WM_CHAR.
+            if not self._read_only:
+                self._replace_selection("\n", input_event=event)
         else:
             return
         event.prevent_default()

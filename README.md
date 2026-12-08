@@ -84,6 +84,9 @@ to see the change with your draft and text selection still in place.
 The `SilkRibbon` behind each preview card now has a continuous satin fold.
 Its highlight and shaded reverse follow your accent when you switch themes.
 Text fields in the preview and in your own apps support mouse drag selection.
+Enter submits an `Input` or `PasswordInput`. In a `TextArea`, Enter starts
+a new line at the caret or replaces the selection with a line break. Run
+`python examples/text_inputs_demo.py` to try both.
 On Windows, Shift+click extends the selection from its original anchor.
 Use Ctrl+Left or Ctrl+Right to move by word in a text field. Hold Shift to
 select the same range, including across lines in a `TextArea`. Ctrl+Backspace
