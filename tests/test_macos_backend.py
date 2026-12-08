@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import sys
 import time
 
@@ -134,3 +135,50 @@ def test_cocoa_pointer_button_mapping() -> None:
         is PointerButton.RIGHT
     )
     assert backend._pointer_button(_NSEventTypeRightMouseUp, 0) is PointerButton.RIGHT
+
+
+def test_cocoa_space_and_return_activate_a_focused_switch() -> None:
+    from swirui import App, Switch, Window, mount
+    from swirui.platforms.macos import (
+        MacOSCocoaPlatformBackend,
+        _NSEventTypeKeyDown,
+        _NSEventTypeKeyUp,
+        _NSPoint,
+    )
+    from swirui.rendering import Rect
+
+    backend = MacOSCocoaPlatformBackend()
+    app = App(platform_backend=backend)
+    window = app.add_window(Window(width=400, height=180))
+    setting = Switch("Light appearance", bounds=Rect(20, 20, 280, 48))
+    mount(window, setting)
+    with app:
+        app.process_events()
+        window.focus_component(setting)
+        assert window.native_handle is not None
+        number = backend._send(window.native_handle.value, "windowNumber", ctypes.c_long)
+        for code, text, activates in (
+            (0x20, "u", False), (0x0D, "w", False), (0x31, " ", True),
+            (0x24, "\r", True), (0x4C, "\x03", True),
+        ):
+            before = setting.checked
+            characters = backend._ns_string(text)
+            for kind in (_NSEventTypeKeyDown, _NSEventTypeKeyUp):
+                native = backend._send(
+                    backend._class("NSEvent"),
+                    "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:"
+                    "characters:charactersIgnoringModifiers:isARepeat:keyCode:",
+                    ctypes.c_void_p,
+                    (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
+                     ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool,
+                     ctypes.c_ushort),
+                    kind, _NSPoint(), 0, time.monotonic(), number, None,
+                    characters, characters, False, code,
+                )
+                assert native
+                backend._send(backend._application, "postEvent:atStart:", None,
+                              (ctypes.c_void_p, ctypes.c_bool), native, True)
+                app.process_events()
+                assert setting.pressed == (kind == _NSEventTypeKeyDown and activates)
+            assert setting.checked == (not before if activates else before)
+            assert window.focused_component is setting

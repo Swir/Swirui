@@ -28,8 +28,11 @@ from .measurement import measure_line_width, measure_text_block
 if TYPE_CHECKING:
     from swirui.window import Window
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
+_WINDOWS_ACTIVATION_KEYS = (0x20, 0x0D)  # Space, Return (including keypad Enter)
+_ACTIVATION_KEYS = {
+    "x11": (0x20, 0xFF0D, 0xFF8D, 0xFF80),  # Space, Return, KP_Enter, KP_Space
+    "cocoa": (0x31, 0x24, 0x4C),  # Space, Return, keypad Enter
+}
 # Backends report arrows as Win32 virtual keys, X11 keysyms or Cocoa hardware codes.
 _WINDOWS_RADIO_STEPS = {0x25: -1, 0x26: -1, 0x27: 1, 0x28: 1}
 _RADIO_STEPS = {
@@ -453,15 +456,13 @@ class _ToggleControl(Widget):
             self._hovered = False
             self._pressed = False
 
-    @staticmethod
-    def _activation_key(event: PlatformEvent | None) -> bool:
-        return bool(
-            event is not None
-            and event.key_code in (_VK_RETURN, _VK_SPACE)
-            and not event.ctrl
-            and not event.alt
-            and not event.meta
-        )
+    def _activation_key(self, event: PlatformEvent | None) -> bool:
+        if event is None or event.ctrl or event.alt or event.meta:
+            return False
+        window = self.mounted_window
+        backend = window._platform_backend if window is not None else None
+        keys = _ACTIVATION_KEYS.get(backend.name if backend else "win32", _WINDOWS_ACTIVATION_KEYS)
+        return event.key_code in keys
 
     @staticmethod
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
