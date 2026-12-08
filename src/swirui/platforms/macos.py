@@ -469,6 +469,7 @@ class MacOSCocoaPlatformBackend:
                 else PlatformEventKind.KEY_UP,
                 handle,
                 key_code=self._normalize_key_code(key_code),
+                native_tab=key_code == _MAC_KEYCODE_TAB,
                 shift=shift,
                 ctrl=ctrl,
                 alt=alt,

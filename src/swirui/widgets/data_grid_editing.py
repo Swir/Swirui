@@ -15,7 +15,6 @@ from .data_grid_accessibility import DataGrid as _DataGrid
 from .data_grid_selection import DataGridSelectionMode
 
 _VK_BACK = 0x08
-_VK_TAB = 0x09
 _VK_RETURN = 0x0D
 _VK_ESCAPE = 0x1B
 _VK_HOME = 0x24
@@ -410,7 +409,7 @@ class DataGrid(_DataGrid):
             elif key == _VK_DELETE:
                 self.set_edit_text("")
                 event.prevent_default()
-            elif key == _VK_TAB:
+            elif platform_event.is_tab:
                 self.commit_edit()
             elif key == _VK_F2 or key in _EDIT_NAVIGATION_KEYS:
                 event.prevent_default()

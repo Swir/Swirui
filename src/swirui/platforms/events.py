@@ -80,3 +80,9 @@ class PlatformEvent:
     ctrl: bool = False
     alt: bool = False
     meta: bool = False
+    native_tab: bool | None = None
+
+    @property
+    def is_tab(self) -> bool:
+        """Identify Tab even on backends where another key also reports 0x09."""
+        return self.key_code == 0x09 if self.native_tab is None else self.native_tab

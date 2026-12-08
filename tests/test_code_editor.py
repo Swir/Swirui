@@ -80,6 +80,10 @@ def test_code_editor_tab_shift_tab_undo_and_redo() -> None:
     )
     line_two = original.index("return")
     editor.select(line_two, line_two)
+    editor.emit("key_down", event=PlatformEvent(
+        PlatformEventKind.KEY_DOWN, _WINDOW, key_code=0x09, native_tab=False,
+    ))
+    assert editor.value == original and not editor.can_undo
 
     tab = editor.emit(
         "key_down",

@@ -14,7 +14,6 @@ from swirui.theme import Theme
 from .base import Widget
 
 _VK_ESCAPE = 0x1B
-_VK_TAB = 0x09
 
 _MODAL_BACKDROP = Color(0.0, 0.0, 0.0, 0.62)
 _MODAL_BACKGROUND = Color.from_hex("#07111C")
@@ -293,7 +292,7 @@ class Modal(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
         window = self.mounted_window
-        if platform_event.key_code == _VK_TAB:
+        if platform_event.is_tab:
             if window is None:
                 return
             candidates = [
