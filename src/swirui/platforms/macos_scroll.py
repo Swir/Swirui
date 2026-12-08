@@ -5,11 +5,10 @@ from __future__ import annotations
 import ctypes
 import math
 
-from .events import NativeWindowHandle, PlatformEvent, PlatformEventKind
+from .events import WHEEL_STEP_DIP, NativeWindowHandle, PlatformEvent, PlatformEventKind
 from .macos import MacOSCocoaPlatformBackend as _BaseMacOSCocoaPlatformBackend
 
 _NSEventTypeScrollWheel = 22
-_NON_PRECISE_SCROLL_STEP_DIP = 48.0
 
 
 def _normalize_scroll_deltas(
@@ -31,7 +30,7 @@ def _normalize_scroll_deltas(
     raw_y = float(delta_y)
     if not math.isfinite(raw_x) or not math.isfinite(raw_y):
         return (0.0, 0.0)
-    scale = 1.0 if precise else _NON_PRECISE_SCROLL_STEP_DIP
+    scale = 1.0 if precise else WHEEL_STEP_DIP
     return (raw_x * scale, -raw_y * scale)
 
 

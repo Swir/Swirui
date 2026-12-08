@@ -5,13 +5,12 @@ from __future__ import annotations
 import ctypes
 
 from ._windows_legacy import _Point, _signed_word
-from .events import NativeWindowHandle, PlatformEvent, PlatformEventKind
+from .events import WHEEL_STEP_DIP, NativeWindowHandle, PlatformEvent, PlatformEventKind
 from .windows import Win32PlatformBackend as _BaseWin32PlatformBackend
 
 _WM_MOUSEWHEEL = 0x020A
 _WM_MOUSEHWHEEL = 0x020E
 _WHEEL_DELTA = 120.0
-_WHEEL_STEP_DIP = 48.0
 
 
 class Win32PlatformBackend(_BaseWin32PlatformBackend):
@@ -40,7 +39,7 @@ class Win32PlatformBackend(_BaseWin32PlatformBackend):
                 return super()._wndproc(hwnd, message, wparam, lparam)
 
             raw_delta = _signed_word((int(wparam) >> 16) & 0xFFFF)
-            dip_delta = (raw_delta / _WHEEL_DELTA) * _WHEEL_STEP_DIP
+            dip_delta = (raw_delta / _WHEEL_DELTA) * WHEEL_STEP_DIP
             delta_x = dip_delta if message == _WM_MOUSEHWHEEL else 0.0
             delta_y = -dip_delta if message == _WM_MOUSEWHEEL else 0.0
             self._events.append(

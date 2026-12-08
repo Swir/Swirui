@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .events import NativeWindowHandle, PlatformEvent, PlatformEventKind
+from .events import WHEEL_STEP_DIP, NativeWindowHandle, PlatformEvent, PlatformEventKind
 from .linux import LinuxX11PlatformBackend as _BaseLinuxX11PlatformBackend
 from .linux import (
     _ButtonPress,
@@ -13,12 +13,11 @@ from .linux import (
     _XEvent,
 )
 
-_WHEEL_STEP_DIP = 48.0
 _SCROLL_BUTTON_DELTAS: dict[int, tuple[float, float]] = {
-    4: (0.0, -_WHEEL_STEP_DIP),
-    5: (0.0, _WHEEL_STEP_DIP),
-    6: (-_WHEEL_STEP_DIP, 0.0),
-    7: (_WHEEL_STEP_DIP, 0.0),
+    4: (0.0, -WHEEL_STEP_DIP),
+    5: (0.0, WHEEL_STEP_DIP),
+    6: (-WHEEL_STEP_DIP, 0.0),
+    7: (WHEEL_STEP_DIP, 0.0),
 }
 
 
