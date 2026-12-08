@@ -21,6 +21,7 @@ from typing import Any
 
 from .base import DisplayInfo, NativeWindowSpec
 from .events import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
+from .macos_clipboard import MacOSTextClipboard
 
 
 class _NSPoint(ctypes.Structure):
@@ -98,6 +99,7 @@ class MacOSCocoaPlatformBackend:
         self._configure_runtime()
         self._selectors: dict[str, int] = {}
         self._application = 0
+        self._clipboard: MacOSTextClipboard | None = None
         self._autorelease_pool = 0
         self._run_loop_mode = 0
         self._distant_past = 0
@@ -161,6 +163,18 @@ class MacOSCocoaPlatformBackend:
     def displays(self) -> tuple[DisplayInfo, ...]:
         self._require_initialized()
         return tuple(self._display_by_id[display_id] for display_id in self._display_order)
+
+    def _window_clipboard(self, handle: NativeWindowHandle) -> MacOSTextClipboard:
+        self._require_window(handle)
+        if self._clipboard is None:
+            self._clipboard = MacOSTextClipboard(self._core_foundation, self._ns_string)
+        return self._clipboard
+
+    def get_clipboard_text(self, handle: NativeWindowHandle) -> str | None:
+        return self._window_clipboard(handle).read_text()
+
+    def set_clipboard_text(self, handle: NativeWindowHandle, text: str) -> None:
+        self._window_clipboard(handle).write_text(text)
 
     def create_window(self, spec: NativeWindowSpec) -> NativeWindowHandle:
         self._require_initialized()
@@ -336,6 +350,9 @@ class MacOSCocoaPlatformBackend:
             return
         for handle in tuple(self._windows):
             self.destroy_window(handle)
+        if self._clipboard is not None:
+            self._clipboard.close()
+            self._clipboard = None
         self._display_by_id.clear()
         self._display_order = ()
         self._run_loop_mode = 0
@@ -473,8 +490,11 @@ class MacOSCocoaPlatformBackend:
                 ctrl=ctrl,
                 alt=alt,
                 meta=meta,
+                key_equivalent=(
+                    self._event_text(event, "charactersIgnoringModifiers") if meta else None
+                ),
             )
-            if event_type == _NSEventTypeKeyUp:
+            if meta or event_type == _NSEventTypeKeyUp:
                 return (keyboard,)
             text = self._event_text(event)
             if not text:
@@ -611,8 +631,8 @@ class MacOSCocoaPlatformBackend:
             bool(flags & _NSEventModifierFlagCommand),
         )
 
-    def _event_text(self, event: int) -> str | None:
-        characters = int(self._send(event, "characters") or 0)
+    def _event_text(self, event: int, selector: str = "characters") -> str | None:
+        characters = int(self._send(event, selector) or 0)
         if not characters:
             return None
         raw = self._send(characters, "UTF8String", ctypes.c_char_p)
