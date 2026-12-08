@@ -11,6 +11,33 @@ def send(window, kind, **kwargs):
     window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), **kwargs))
 
 
+@pytest.mark.parametrize("close_first", [True, False])
+def test_open_at_reveals_the_selected_command_after_manual_scrolling(close_first):
+    menu = ContextMenu(
+        [CommandItem(i, f"Action {i}") for i in range(20)], bounds=Rect(10, 10, 220, 76),
+        key="menu", dismiss_on_invoke=False,
+    )
+    window = Window(width=400, height=240)
+    runtime = mount(window, menu)
+    invoked = []
+    menu.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        window.focus_component(menu)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x23)
+        menu.scroll_by(-10_000)
+        assert menu.active_item.key == 19 and menu.row_bounds(19).y >= menu.bounds.bottom
+        if close_first:
+            menu.close()
+        menu.open_at(10, 10)
+        accent = next(n for n in window.scene.walk() if n.key == "menu:item:19:accent")
+        assert menu.bounds.y <= accent.bounds.y < accent.bounds.bottom <= menu.bounds.bottom
+        assert menu.row_bounds(19).bottom == menu.bounds.bottom and not invoked
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x0D)
+        assert invoked == [19]
+    finally:
+        runtime.unmount()
+
+
 @pytest.mark.parametrize("kind", [ContextMenu, CommandPalette])
 def test_wheel_scroll_reveals_later_commands_without_changing_selection(kind):
     control = kind(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Sequence
 
-from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
+from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event, state_transaction
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect, Size
 from swirui.rendering.scene import SceneNode, SceneNodeKind
@@ -133,10 +133,17 @@ class ContextMenu(Widget):
         return self
 
     def open_at(self, x: float, y: float) -> ContextMenu:
+        """Show the menu at the given position and reveal its active command."""
         if not math.isfinite(x) or not math.isfinite(y):
             raise ValueError("Context menu coordinates must be finite.")
-        self.bounds = Rect(float(x), float(y), self.bounds.width, self.bounds.height)
-        self.visible = True
+        with state_transaction():
+            self.bounds = Rect(float(x), float(y), self.bounds.width, self.bounds.height)
+            viewport = self._viewport()
+            previous_offset = viewport.offset
+            viewport.reveal(self._active_index)
+            if viewport.offset != previous_offset:
+                self.invalidate(reason="scroll_offset")
+            self.visible = True
         return self
 
     def close(self) -> ContextMenu:

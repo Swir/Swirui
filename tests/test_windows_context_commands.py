@@ -1,6 +1,8 @@
 import ctypes
 import sys
 import time
+from pathlib import Path
+from runpy import run_path
 from typing import Any
 
 import pytest
@@ -37,6 +39,45 @@ def _send_click(user32: Any, hwnd: int, x: int, y: int) -> None:
     point = _lparam(x, y)
     user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0201, 0, point)
     user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0202, 0, point)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Exercises the example with Win32 key events")
+def test_command_example_reopens_both_popups_from_their_launchers(monkeypatch):
+    def exercise(app):
+        user32 = _user32()
+
+        def press(window, key):
+            user32.SendMessageW(window.native_handle.value, 0x0100, key, 1)
+            user32.SendMessageW(window.native_handle.value, 0x0101, key, 0)
+            app.process_events()
+
+        with app:
+            app.process_events()
+            pw, mw = app.windows
+            palette = pw.root.find("demo-palette")
+            menu = mw.root.find("demo-context")
+            assert pw.focused_component is palette and mw.focused_component is menu
+            palette.set_query("gr")
+            palette.select(1, 2)
+            press(pw, 0x1B)
+            assert not palette.visible and pw.focused_component.key == "show-palette"
+            press(pw, 0x0D)
+            assert pw.focused_component is palette and palette.selected_text == "r"
+            press(mw, 0x23)
+            menu.scroll_by(-1000)
+            press(mw, 0x1B)
+            assert not menu.visible and mw.focused_component.key == "show-menu"
+            press(mw, 0x0D)
+            assert mw.focused_component is menu and menu.active_item.key == "export"
+            assert menu.row_bounds(3).bottom == menu.bounds.bottom
+            invoked = []
+            menu.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+            press(mw, 0x0D)
+            assert invoked == ["export"]
+
+    monkeypatch.setattr(App, "run", exercise)
+    run_path(str(Path(__file__).resolve().parents[1] / "examples/context_commands_demo.py"),
+             run_name="__main__")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Context command smoke requires Windows")
