@@ -98,8 +98,9 @@ class ContextMenu(Widget):
         )
         self._enable_theme_focus_frame()
         self.on("pointer_scroll", self._on_pointer_scroll)
-        self.on("pointer_move", self._on_pointer_move)
-        self.on("pointer_up", self._on_pointer_up)
+        self.on("pointer_move", self._on_scrollbar_drag)
+        self.on("pointer_up", self._on_scrollbar_drag)
+        self.on("pointer_capture_lost", self._row_viewport.on_capture_lost)
         self.on("pointer_down", self._on_pointer_down)
         self.on("key_down", self._on_key_down)
         self._sync_accessibility()
@@ -172,11 +173,8 @@ class ContextMenu(Widget):
     def _on_pointer_scroll(self, event: Event) -> None:
         self._viewport().on_scroll(self, event)
 
-    def _on_pointer_move(self, event: Event) -> None:
-        self._viewport().on_pointer_move(self, event)
-
-    def _on_pointer_up(self, event: Event) -> None:
-        self._viewport().on_pointer_up(self, event)
+    def _on_scrollbar_drag(self, event: Event) -> None:
+        self._viewport().on_scrollbar_drag(self, event)
 
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
@@ -416,8 +414,9 @@ class CommandPalette(Input):
         )
         self._enable_theme_focus_frame()
         self.on("pointer_scroll", self._on_pointer_scroll)
-        self.on("pointer_move", self._on_pointer_move)
-        self.on("pointer_up", self._on_pointer_up)
+        self.on("pointer_move", self._on_scrollbar_drag)
+        self.on("pointer_up", self._on_scrollbar_drag)
+        self.on("pointer_capture_lost", self._row_viewport.on_capture_lost)
         self.on("changed", self._on_query_changed)
         self._sync_accessibility()
 
@@ -530,11 +529,8 @@ class CommandPalette(Input):
     def _on_pointer_scroll(self, event: Event) -> None:
         self._viewport().on_scroll(self, event)
 
-    def _on_pointer_move(self, event: Event) -> None:
-        self._viewport().on_pointer_move(self, event)
-
-    def _on_pointer_up(self, event: Event) -> None:
-        self._viewport().on_pointer_up(self, event)
+    def _on_scrollbar_drag(self, event: Event) -> None:
+        self._viewport().on_scrollbar_drag(self, event)
 
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(

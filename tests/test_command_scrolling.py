@@ -76,6 +76,56 @@ def test_modal_scrollbar_drag_pages_and_clicks_exact_result(kind):
         runtime.unmount()
 
 
+@pytest.mark.parametrize("kind", [ContextMenu, CommandPalette])
+def test_scrollbar_drag_finishes_at_release_outside_the_popup(kind):
+    control = kind(
+        [CommandItem(i, f"Action {i}") for i in range(20)], bounds=Rect(10, 10, 280, 160)
+    )
+    window = Window(width=440, height=300)
+    runtime = mount(window, control)
+    invoked = []
+    control.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        thumb = next(n.bounds for n in window.scene.walk() if n.key.endswith(":scrollbar:thumb"))
+        send(
+            window, PlatformEventKind.POINTER_DOWN, x=thumb.x + 1, y=thumb.y + 4,
+            button=PointerButton.LEFT,
+        )
+        assert window.pointer_capture_component is control
+        # The release can carry the last position even without an intervening move.
+        send(window, PlatformEventKind.POINTER_UP, x=320, y=250, button=PointerButton.LEFT)
+        assert control.row_bounds(19).bottom == control.bounds.bottom
+        assert control.active_item.key == 0 and not invoked
+        assert window.pointer_capture_component is None
+    finally:
+        runtime.unmount()
+
+
+def test_cancelled_scrollbar_drag_does_not_scroll_during_query_selection():
+    palette = CommandPalette(
+        [CommandItem(i, f"Action {i}") for i in range(20)], bounds=Rect(0, 0, 300, 170),
+        query="Action",
+    )
+    window = Window(width=400, height=300)
+    runtime = mount(window, palette)
+    try:
+        palette.scroll_by(200)
+        thumb = next(n.bounds for n in window.scene.walk() if n.key.endswith(":scrollbar:thumb"))
+        send(
+            window, PlatformEventKind.POINTER_DOWN, x=thumb.x + 1, y=thumb.y + 4,
+            button=PointerButton.LEFT,
+        )
+        assert window.pointer_capture_component is palette
+        window.release_pointer_capture(palette)
+        send(window, PlatformEventKind.POINTER_DOWN, x=12, y=20, button=PointerButton.LEFT)
+        send(window, PlatformEventKind.POINTER_MOVE, x=170, y=20)
+        send(window, PlatformEventKind.POINTER_UP, x=170, y=20, button=PointerButton.LEFT)
+        assert palette.selected_text == "Action"
+        assert palette.scroll_offset == 200
+    finally:
+        runtime.unmount()
+
+
 def test_fractional_scroll_clips_rows_below_query_and_preserves_offset_on_resize():
     palette = CommandPalette(
         [CommandItem(i, f"Action {i}") for i in range(100)],
