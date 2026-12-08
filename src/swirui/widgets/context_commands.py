@@ -426,6 +426,7 @@ class CommandPalette(Input):
         self.on("pointer_up", self._on_scrollbar_drag)
         self.on("pointer_capture_lost", self._row_viewport.on_capture_lost)
         self.on("changed", self._on_query_changed)
+        self.on("invalidated", self._on_visibility_change)
         self._sync_accessibility()
 
     @property
@@ -471,6 +472,14 @@ class CommandPalette(Input):
         active_key = None if self.active_item is None else self.active_item.key
         self._apply_filter(active_key=active_key, reason="query")
         self.emit("query_changed", query=self.value, result_count=len(self._filtered))
+
+    def _on_visibility_change(self, event: Event) -> None:
+        if (
+            event.data.get("reason") == "visible"
+            and event.data.get("component") is self
+            and self.visible
+        ):
+            self._viewport().reveal(self._active_index)
 
     def intrinsic_size(self, available: Size | None = None) -> Size:
         return Widget.intrinsic_size(self, available)

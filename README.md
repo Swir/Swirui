@@ -521,7 +521,9 @@ track clicks and captured thumb dragging. You can release the thumb outside the
 popup to finish scrolling. `scroll_by(delta)` and `scroll_offset`
 use logical pixels. Scrolling preserves the active command; keyboard navigation
 reveals it again. Calling `menu.open_at(x, y)` also brings the active command
-back into view. Unconsumed wheel motion can bubble to enclosing scroll surfaces.
+back into view. Reopening a hidden palette with `palette.visible = True`
+reveals the selected result for the current query. Unconsumed wheel motion
+can bubble to enclosing scroll surfaces.
 In beta 6, Page Down and Page Up move the highlight by a
 page of results. Enter invokes the highlighted command. [Try paging through
 a library of themes](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#page-through-a-theme-library).

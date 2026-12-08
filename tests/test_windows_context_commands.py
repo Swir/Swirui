@@ -57,12 +57,17 @@ def test_command_example_reopens_both_popups_from_their_launchers(monkeypatch):
             palette = pw.root.find("demo-palette")
             menu = mw.root.find("demo-context")
             assert pw.focused_component is palette and mw.focused_component is menu
-            palette.set_query("gr")
-            palette.select(1, 2)
+            palette.bounds = Rect(palette.bounds.x, palette.bounds.y, palette.bounds.width, 128)
+            palette.set_query("ctrl")
+            press(pw, 0x23)
+            palette.select(1, 3)
+            palette.scroll_by(-1000)
             press(pw, 0x1B)
             assert not palette.visible and pw.focused_component.key == "show-palette"
             press(pw, 0x0D)
-            assert pw.focused_component is palette and palette.selected_text == "r"
+            assert pw.focused_component is palette and palette.selected_text == "tr"
+            assert palette.active_item.key == "export"
+            assert "demo-palette:result:3:accent" in {node.key for node in pw.scene.walk()}
             press(mw, 0x23)
             menu.scroll_by(-1000)
             press(mw, 0x1B)

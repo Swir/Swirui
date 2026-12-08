@@ -38,6 +38,36 @@ def test_open_at_reveals_the_selected_command_after_manual_scrolling(close_first
         runtime.unmount()
 
 
+def test_reopened_palette_shows_the_filtered_result_enter_will_invoke():
+    palette = CommandPalette(
+        [CommandItem(i, f"Action {i}") for i in range(30)],
+        bounds=Rect(10, 10, 220, 128), key="palette", query="2", dismiss_on_invoke=False,
+    )
+    window = Window(width=400, height=240)
+    runtime = mount(window, palette)
+    invoked = []
+    palette.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        window.focus_component(palette)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x23)
+        send(window, PlatformEventKind.POINTER_SCROLL, x=80, y=100, delta_y=-1000)
+        palette.visible = True
+        assert palette.scroll_offset == 0 and palette.active_item.key == 29
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x1B)
+        assert not palette.visible
+        palette.set_visible(True)
+        index = palette.active_index
+        assert palette.query == "2" and palette.active_item.key == 29
+        assert f"palette:result:{index}:accent" in {node.key for node in window.scene.walk()}
+        assert palette.row_bounds(index).bottom == palette.bounds.bottom
+        assert not invoked
+        window.focus_component(palette)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x0D)
+        assert invoked == [29]
+    finally:
+        runtime.unmount()
+
+
 @pytest.mark.parametrize("kind", [ContextMenu, CommandPalette])
 def test_wheel_scroll_reveals_later_commands_without_changing_selection(kind):
     control = kind(
