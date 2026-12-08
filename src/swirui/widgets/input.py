@@ -40,6 +40,7 @@ _VK_V = 0x56
 _VK_X = 0x58
 _VK_ESCAPE = 0x1B
 _VK_SPACE = 0x20
+_COMMAND_EDIT_SHORTCUTS = {"a": _VK_A, "c": _VK_C, "x": _VK_X, "v": _VK_V}
 
 # Cocoa sends hardware codes and X11 sends keysyms. Only known editing keys
 # reach the key-down handlers. Printable characters arrive through text input.
@@ -694,15 +695,15 @@ class _TextInputBase(Widget):
         if not self.enabled or platform_event is None:
             return
         if platform_event.meta:
+            shortcut = _COMMAND_EDIT_SHORTCUTS.get((platform_event.key_equivalent or "").lower())
             if (
                 event.source is self
                 and not event.default_prevented
-                and platform_event.key_equivalent in ("a", "A")
+                and shortcut is not None
                 and not (platform_event.shift or platform_event.alt or platform_event.ctrl)
                 and _keyboard_backend(self) == "cocoa"
             ):
-                self.select_all()
-                event.prevent_default()
+                self._apply_text_shortcut(shortcut, event)
             return
         key = _editing_key_code(self, platform_event)
         if key is not None:
@@ -712,11 +713,10 @@ class _TextInputBase(Widget):
         if platform_event.alt or platform_event.meta:
             return
         ctrl = platform_event.ctrl
-        if ctrl and key in (_VK_C, _VK_X, _VK_V):
-            self._clipboard_action(key, event)
-        elif ctrl and key == _VK_A:
-            self.select_all()
-        elif key in (_VK_LEFT, _VK_RIGHT):
+        if ctrl and key in (_VK_A, _VK_C, _VK_X, _VK_V):
+            self._apply_text_shortcut(key, event)
+            return
+        if key in (_VK_LEFT, _VK_RIGHT):
             self._move_horizontal(-1 if key == _VK_LEFT else 1,
                                   extend=platform_event.shift, by_word=ctrl)
         elif key == _VK_HOME:
@@ -758,6 +758,13 @@ class _TextInputBase(Widget):
         if not text:
             return
         self._replace_selection(text, input_event=event)
+        event.prevent_default()
+
+    def _apply_text_shortcut(self, key: int, event: Event) -> None:
+        if key == _VK_A:
+            self.select_all()
+        else:
+            self._clipboard_action(key, event)
         event.prevent_default()
 
     def _clipboard_action(self, key: int, event: Event) -> None:

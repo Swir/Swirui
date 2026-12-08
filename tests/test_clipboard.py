@@ -1,14 +1,18 @@
+from types import SimpleNamespace
+
 import pytest
 
 from swirui import (
     ClipboardError,
     CodeEditor,
     ColorPicker,
+    Component,
     Input,
     MemoryClipboard,
     PasswordInput,
     TextArea,
     Window,
+    mount,
 )
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
@@ -22,6 +26,41 @@ def key(window: Window, value: str, *, ctrl: bool = True) -> None:
             PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=ord(value), ctrl=ctrl
         )
     )
+
+
+def test_command_clipboard_transfers_selection_and_preserves_password_text():
+    clipboard = MemoryClipboard("prior")
+    field = TextArea("A jade finish", bounds=BOUNDS)
+    password = PasswordInput("private", bounds=BOUNDS)
+    window = Window(clipboard=clipboard)
+    runtime = mount(window, Component().add(field, password))
+
+    def command(letter):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x0C,
+            meta=True, key_equivalent=letter,
+        ))
+
+    try:
+        window._platform_backend = SimpleNamespace(name="cocoa")
+        window.focus_component(field)
+        field.select(2, 6)
+        command("c")
+        assert clipboard.read_text() == "jade" and field.value == "A jade finish"
+        command("x")
+        assert field.value == "A  finish" and clipboard.read_text() == "jade"
+        command("v")
+        assert field.value == "A jade finish"
+        window.focus_component(password)
+        password.select_all()
+        command("c")
+        command("x")
+        assert clipboard.read_text() == "jade" and password.selected_text == "private"
+        command("v")
+        assert password.value == "jade"
+    finally:
+        window._platform_backend = None
+        runtime.unmount()
 
 
 @pytest.mark.parametrize("show_alpha,expected", [(True, "#6C43C880"), (False, "#6C43C8")])

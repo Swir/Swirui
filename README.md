@@ -88,6 +88,8 @@ Enter submits an `Input` or `PasswordInput`. In a `TextArea`, Enter starts
 a new line at the caret or replaces the selection with a line break. Run
 `python examples/text_inputs_demo.py` to try both.
 On macOS, Command+A selects all text in the focused field or command query.
+Use Command+C to copy, Command+X to cut and Command+V to paste. In Studio,
+choose **Copy theme JSON** and paste both theme variants into your editor.
 Custom Command shortcuts can read `event.data["event"].key_equivalent` in
 a key-down handler. Option-generated characters still enter the field as text.
 On Windows, Shift+click extends the selection from its original anchor.
@@ -647,8 +649,9 @@ a 1024-byte font-family name and a physical font size of at most 16384 pixels.
 
 ### Text clipboard (this checkout)
 
-On Windows, `Input`, `PasswordInput`, `TextArea`, `Autocomplete` and `CodeEditor`
-handle Ctrl+C, Ctrl+X and Ctrl+V through the owning window. Copy and cut are
+In `Input`, `PasswordInput`, `TextArea`, `Autocomplete` and `CodeEditor`,
+use Ctrl+C, Ctrl+X and Ctrl+V on Windows or Command+C, Command+X and Command+V
+on macOS. These shortcuts use the owning window's clipboard. Copy and cut are
 disabled for password fields. Read-only controls permit copy, and a failed cut
 leaves the text and selection intact. Paste respects maximum length, preserves
 multiline indentation and participates in the code editor's undo history.
@@ -659,11 +662,11 @@ clipboard raises `ClipboardError`; control shortcuts report a `clipboard_error`
 event with `operation` and `error` instead of interrupting the UI loop.
 
 For headless tests, supply `Window(clipboard=MemoryClipboard())` with
-`MemoryClipboard` imported from `swirui`. This explicitly uses isolated memory,
-not the system clipboard. Native Linux/macOS providers, non-text formats and
-terminal selection exchange remain unimplemented. The opt-in Windows clipboard
-test uses `SWIRUI_TEST_CLIPBOARD=1` and replaces clipboard contents with known
-test text; it does not inspect previous clipboard contents.
+`MemoryClipboard` imported from `swirui`. Each instance stores text in memory.
+On Linux, pass a clipboard provider to the window. The macOS integration test
+exchanges text with AppKit on a private named pasteboard. The opt-in Windows
+clipboard test uses `SWIRUI_TEST_CLIPBOARD=1` and replaces the clipboard contents
+with known test text.
 
 ### Python development environment
 

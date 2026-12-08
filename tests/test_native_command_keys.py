@@ -3,8 +3,10 @@
 import ctypes
 import os
 import sys
+from functools import partial
 from pathlib import Path
 from runpy import run_path
+from uuid import uuid4
 
 import pytest
 
@@ -171,3 +173,74 @@ def test_cocoa_shortcuts_keep_the_handoff_form_text_intact(monkeypatch):
     monkeypatch.setattr(App, "run", exercise)
     run_path(str(Path(__file__).resolve().parents[1] / "examples/text_inputs_demo.py"),
              run_name="__main__")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Uses a private macOS pasteboard")
+def test_copy_studio_theme_to_another_window_and_exchange_text_with_appkit(monkeypatch):
+    from swirui import ClipboardError, TextArea, ThemePackage, Window, mount
+    from swirui.platforms import macos
+    from swirui.rendering import Rect
+    from swirui.studio_suite import StudioSuite
+
+    name = f"org.swirui.test.{uuid4().hex}"
+    monkeypatch.setattr(macos, "MacOSTextClipboard", partial(macos.MacOSTextClipboard, name=name))
+    app = App("Studio clipboard test")
+    studio_window = app.add_window(Window())
+    editor_window = app.add_window(Window())
+    studio = StudioSuite()
+    editor = TextArea("Replace this", bounds=Rect(0, 0, 350, 200))
+    mount(studio_window, studio)
+    mount(editor_window, editor)
+    with app:
+        backend = app.platform_backend
+        board = backend._send(backend._class("NSPasteboard"), "pasteboardWithName:",
+                              ctypes.c_void_p, (ctypes.c_void_p,), backend._ns_string(name))
+        assert board
+        text_type = backend._ns_string("public.utf8-plain-text")
+
+        def shortcut(code, letter):
+            _post_cocoa_key(backend, editor_window.native_handle.value, code, letter,
+                            flags=macos._NSEventModifierFlagCommand)
+            app.process_events()
+
+        try:
+            app.process_events()
+            backend._send(board, "clearContents", ctypes.c_long)
+            assert editor_window.get_clipboard_text() is None
+            preview = studio.preview
+            preview.project.value = "Żuraw 🌗"
+            studio.settings.set_accent("#7FE0BF")
+            preview.copy_theme.emit("click")
+            assert preview.result.text == "Copied dark and light theme JSON."
+            editor_window.focus_component(editor)
+            editor.select_all()
+            shortcut(0x09, "v")
+            package = ThemePackage.loads(editor.value)
+            assert package.name == "Żuraw 🌗" and set(package.themes) == {"dark", "light"}
+            assert package.dumps() == preview.theme_package().dumps()
+
+            external = "Szkło 🌗\r\n\tKość"
+            backend._send(board, "clearContents", ctypes.c_long)
+            assert backend._send(board, "setString:forType:", ctypes.c_bool,
+                                 (ctypes.c_void_p, ctypes.c_void_p),
+                                 backend._ns_string(external), text_type)
+            assert editor_window.get_clipboard_text() == "Szkło 🌗\n\tKość"
+            editor.select_all()
+            shortcut(0x09, "v")
+            assert editor.value == "Szkło 🌗\n\tKość"
+            editor.select(0, 7)
+            shortcut(0x07, "x")
+            assert editor.value == "\n\tKość"
+            string = backend._send(board, "stringForType:", ctypes.c_void_p,
+                                   (ctypes.c_void_p,), text_type)
+            assert backend._send(string, "UTF8String", ctypes.c_char_p) == "Szkło 🌗".encode()
+            editor.select_all()
+            shortcut(0x08, "c")
+            assert studio_window.get_clipboard_text() == editor.value
+            with pytest.raises(ClipboardError):
+                editor_window.set_clipboard_text("bad\0text")
+            assert studio_window.get_clipboard_text() == editor.value
+            editor_window.set_clipboard_text("")
+            assert studio_window.get_clipboard_text() == ""
+        finally:
+            backend._send(board, "releaseGlobally", None)
