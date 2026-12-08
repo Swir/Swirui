@@ -198,6 +198,10 @@ chart.append("load", ChartPoint(1, "Next", 41))
 # Add ribbon and chart to your application's root panel.
 ```
 
+Run `python examples/interactive_charts_demo.py` to try the interactive line
+chart. Resize the window to change the plot area while keeping the selected
+point and zoomed view.
+
 The compact console leaves more room for your canvas. A centered material
 preview keeps useful proportions at desktop and compact window sizes.
 
