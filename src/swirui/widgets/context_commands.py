@@ -367,7 +367,8 @@ class CommandPalette(Input):
         self._dismiss_on_invoke = bool(dismiss_on_invoke)
         query = self._normalize_value(_normalize_query(query))
         self._empty_message = empty_message
-        self._filtered = _filter_items(self._items, query)
+        self._search_texts: tuple[str, ...] | None = None
+        self._filtered = self._filter_items(query)
         self._active_index = _first_enabled(self._filtered)
         super().__init__(
             query,
@@ -448,6 +449,7 @@ class CommandPalette(Input):
             return self
         active_key = None if self.active_item is None else self.active_item.key
         self._items = normalized
+        self._search_texts = None
         self._apply_filter(active_key=active_key, reason="items")
         return self
 
@@ -657,8 +659,26 @@ class CommandPalette(Input):
             self.emit("dismissed")
         return self
 
+    def _filter_items(self, query: str) -> tuple[CommandItem, ...]:
+        tokens = query.casefold().split()
+        if not tokens:
+            return self._items
+        if self._search_texts is None:
+            self._search_texts = tuple(
+                (f"{item.label} {item.shortcut}" if item.shortcut else item.label).casefold()
+                for item in self._items
+            )
+        matches = []
+        for item, text in zip(self._items, self._search_texts, strict=True):
+            for token in tokens:
+                if token not in text:
+                    break
+            else:
+                matches.append(item)
+        return tuple(matches)
+
     def _apply_filter(self, *, active_key: Hashable | None, reason: str) -> None:
-        self._filtered = _filter_items(self._items, self.value)
+        self._filtered = self._filter_items(self.value)
         self._active_index = _index_for_key(self._filtered, active_key)
         if self._active_index is None or self._filtered[self._active_index].disabled:
             self._active_index = _first_enabled(self._filtered)
@@ -815,25 +835,6 @@ def _add_active_accent(
             hit_testable=False,
         )
     )
-
-
-def _filter_items(
-    items: Sequence[CommandItem],
-    query: str,
-) -> tuple[CommandItem, ...]:
-    if not query:
-        return tuple(items)
-    tokens = tuple(token for token in query.casefold().split() if token)
-    if not tokens:
-        return tuple(items)
-    matches = []
-    for item in items:
-        haystack = item.label.casefold()
-        if item.shortcut is not None:
-            haystack = f"{haystack} {item.shortcut.casefold()}"
-        if all(token in haystack for token in tokens):
-            matches.append(item)
-    return tuple(matches)
 
 
 def _normalize_query(query: str) -> str:

@@ -112,6 +112,30 @@ def test_command_palette_filters_and_preserves_stable_identity() -> None:
     assert palette.active_item.label == "Toggle editor grid"
 
 
+@pytest.mark.parametrize("clear_first", [False, True])
+def test_replacing_commands_refreshes_search_labels_and_shortcuts(clear_first: bool) -> None:
+    palette = CommandPalette(
+        [CommandItem("map", "Straße", "Ctrl+M"), CommandItem("file", "Open file")],
+        query="STRASSE ctrl+m",
+        bounds=Rect(0, 0, 360, 180),
+    )
+    assert [item.key for item in palette.filtered_items] == ["map"]
+    if clear_first:
+        palette.clear_query()
+
+    replacements = (
+        CommandItem("file", "Straße plan", "Ctrl+M", disabled=True),
+        CommandItem("map", "New map", "Alt+M"),
+    )
+    palette.set_items(replacements)
+    palette.set_query("ctrl+m STRASSE")
+    assert palette.filtered_items == (replacements[0],) and palette.active_item is None
+    palette.set_query("alt+m new")
+    assert palette.filtered_items == (replacements[1],) and palette.active_item == replacements[1]
+    palette.clear_query()
+    assert palette.filtered_items == replacements
+
+
 def test_command_palette_scene_and_accessibility_follow_query() -> None:
     palette = CommandPalette(
         (

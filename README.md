@@ -510,7 +510,9 @@ runtime colors, fonts and radii, with focus outlines. Keyboard navigation reveal
 overflow commands within bounded scene viewports; palette `max_visible_rows`
 limits the result viewport, not searchable/navigable results. Only visible rows
 (including partially clipped boundary rows) are compiled. Query text retains spaces
-during typing, while matching uses case-insensitive words. Command navigation
+during typing. Each search word can match the command label or its shortcut,
+in any order and regardless of case. Call `palette.set_items(commands)` to
+refresh the results for the current query when your command library changes. Command navigation
 respects child focus and prevented defaults. Popups reserve a separate shortcut
 column, and short command strips place shortcuts beside labels.
 Context menus and palettes support fractional wheel/trackpad motion, scrollbar
