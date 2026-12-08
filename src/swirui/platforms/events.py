@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+# Native backends express one traditional wheel notch in logical DIPs.
+WHEEL_STEP_DIP = 48.0
+
 
 class ColorScheme(StrEnum):
     """The operating system's preferred application color scheme."""

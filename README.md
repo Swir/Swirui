@@ -184,6 +184,9 @@ Open **Overview → Material library** and select Glass, Acrylic or Solid to try
 that finish on the current project. Studio keeps your edits, accent and depth.
 The folded ribbon takes its color from the active theme. The filled activity
 chart uses bounded sample histories and supports selection and zoom.
+In this checkout, the interactive cartesian charts zoom around the pointer.
+One upward wheel notch zooms in by 25%. Smaller trackpad movements apply a fraction
+of that step. Try it in `python examples/interactive_charts_demo.py`.
 
 Both visuals are available in your own Python applications:
 
