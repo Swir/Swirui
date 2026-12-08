@@ -595,6 +595,9 @@ Short color pickers can also show the four channels in two columns, keeping
 opacity within reach. [Try the compact ink inspector](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-opacity-in-a-short-inspector).
 On Windows, focus a picker and press Ctrl+V to apply an exact HEX value,
 or Ctrl+C to copy the current color with its opacity. [Try a brand color](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
+In this checkout, macOS uses Command+V and Command+C. X11 uses Ctrl+V and Ctrl+C
+with the clipboard provider supplied to the window. Use Up and Down to select a
+channel, then Left and Right to adjust it before copying the color.
 Checkerboards show transparency,
 and dragging a channel continues outside the control until release or loss of capture.
 

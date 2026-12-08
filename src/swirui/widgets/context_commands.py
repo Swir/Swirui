@@ -26,6 +26,7 @@ from .input import (
     _VK_UP,
     Input,
     _editing_key_code,
+    _keyboard_backend,
 )
 
 _BACKGROUND = Color.from_hex("#06101A")
@@ -326,7 +327,7 @@ class ContextMenu(Widget):
             return
         if platform_event.alt or platform_event.ctrl or platform_event.meta:
             return
-        key_code = _editing_key_code(self, platform_event)
+        key_code = _editing_key_code(_keyboard_backend(self, event), platform_event)
         if key_code == _VK_ESCAPE:
             self.close()
             event.prevent_default()
@@ -753,7 +754,7 @@ class CommandPalette(Input):
         if native.meta:
             super()._on_key_down(event)
             return
-        code = _editing_key_code(self, native)
+        code = _editing_key_code(_keyboard_backend(self, event), native)
         if code is None or native.alt:
             return
         # Preserve result Home/End; Ctrl or Shift targets the query boundary.

@@ -69,17 +69,23 @@ _DEFAULT_SELECTION = Color.from_hex("#125D83")
 _DEFAULT_CARET = Color.from_hex("#62E5FF")
 
 
-def _keyboard_backend(widget: Widget) -> str:
-    window = widget.mounted_window
+def _keyboard_backend(widget: Widget, routed: Event) -> str:
+    window: Window | None = routed.data.get("window") or widget.mounted_window
     backend = window._platform_backend if window else None
     return backend.name if backend else "win32"
 
 
-def _editing_key_code(widget: Widget, event: PlatformEvent) -> int | None:
-    keys = _NATIVE_EDITING_KEYS.get(_keyboard_backend(widget))
+def _editing_key_code(backend: str, event: PlatformEvent) -> int | None:
+    keys = _NATIVE_EDITING_KEYS.get(backend)
     if keys is None or event.key_code is None:
         return event.key_code
     return keys.get(event.key_code)
+
+
+def _command_edit_shortcut(backend: str, event: PlatformEvent) -> int | None:
+    if backend != "cocoa" or not event.meta or event.shift or event.alt or event.ctrl:
+        return None
+    return _COMMAND_EDIT_SHORTCUTS.get((event.key_equivalent or "").lower())
 
 
 def _starts_word_run(text: str, index: int) -> bool:
@@ -694,18 +700,13 @@ class _TextInputBase(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform_event is None:
             return
+        backend = _keyboard_backend(self, event)
         if platform_event.meta:
-            shortcut = _COMMAND_EDIT_SHORTCUTS.get((platform_event.key_equivalent or "").lower())
-            if (
-                event.source is self
-                and not event.default_prevented
-                and shortcut is not None
-                and not (platform_event.shift or platform_event.alt or platform_event.ctrl)
-                and _keyboard_backend(self) == "cocoa"
-            ):
+            shortcut = _command_edit_shortcut(backend, platform_event)
+            if event.source is self and not event.default_prevented and shortcut is not None:
                 self._apply_text_shortcut(shortcut, event)
             return
-        key = _editing_key_code(self, platform_event)
+        key = _editing_key_code(backend, platform_event)
         if key is not None:
             self._handle_editing_key(event, platform_event, key)
 
@@ -739,7 +740,7 @@ class _TextInputBase(Widget):
             self._move_vertical(1, extend=platform_event.shift)
         elif key == _VK_RETURN and not self._multiline:
             self.emit("submitted", value=self._value, input_event=event)
-        elif key == _VK_RETURN and _keyboard_backend(self) in ("cocoa", "x11"):
+        elif key == _VK_RETURN and _keyboard_backend(self, event) in ("cocoa", "x11"):
             # These backends emit only key-down for Return. Win32 also sends WM_CHAR.
             if not self._read_only:
                 self._replace_selection("\n", input_event=event)

@@ -63,6 +63,50 @@ def test_command_clipboard_transfers_selection_and_preserves_password_text():
         runtime.unmount()
 
 
+@pytest.mark.parametrize("backend,letter,up,right", [
+    ("cocoa", 0x26, 0x7E, 0x7C),  # J has the same position as Win32 Up.
+    ("x11", ord("'"), 0xFF52, 0xFF53),  # Apostrophe collides with Win32 Right.
+])
+def test_picker_pastes_adjusts_opacity_and_copies_on_native_layouts(backend, letter, up, right):
+    picker = ColorPicker(bounds=BOUNDS)
+    clipboard = MemoryClipboard("#6C43C880")
+    window = Window(clipboard=clipboard).set_root(picker)
+    window.focus_component(picker)
+
+    def press(code, equivalent=None, **modifiers):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=code,
+            key_equivalent=equivalent, **modifiers,
+        ))
+
+    try:
+        window._platform_backend = SimpleNamespace(name=backend)
+        initial = (picker.hex_value, picker.active_channel)
+        press(letter)
+        assert (picker.hex_value, picker.active_channel) == initial
+        if backend == "cocoa":
+            press(0x0C, "v", meta=True, shift=True)
+            press(0x0C, "v", meta=True, alt=True)
+            press(0x0C, "v", meta=True, ctrl=True)
+            assert picker.hex_value == initial[0]
+            press(0x0C, "v", meta=True)
+        else:
+            press(ord("v"), ctrl=True)
+        assert picker.hex_value == "#6C43C880"
+        press(up)
+        assert picker.active_channel == "alpha"
+        press(right)
+        assert picker.hex_value == "#6C43C883"
+        if backend == "cocoa":
+            press(0x0C, "c", meta=True)
+        else:
+            press(ord("c"), ctrl=True)
+        assert clipboard.read_text() == picker.hex_value
+        assert window.focused_component is picker
+    finally:
+        window._platform_backend = None
+
+
 @pytest.mark.parametrize("show_alpha,expected", [(True, "#6C43C880"), (False, "#6C43C8")])
 def test_picker_pastes_and_copies_its_visible_hex(show_alpha, expected):
     clipboard = MemoryClipboard("  6c43c880\n")

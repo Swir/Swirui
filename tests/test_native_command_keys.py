@@ -34,7 +34,7 @@ def _post_cocoa_key(backend, window, code, text, *, flags=0, equivalent=None, ke
                   (ctypes.c_void_p, ctypes.c_bool), event, False)
 
 
-def _post_x11_key(backend, window, keysym):
+def _post_x11_key(backend, window, keysym, *, state=0):
     from swirui.platforms.linux import _KeyPress, _KeyPressMask, _XEvent
 
     x11 = backend._x11
@@ -50,6 +50,7 @@ def _post_x11_key(backend, window, keysym):
     key.xkey.window = window
     key.xkey.root = backend._root
     key.xkey.same_screen = 1
+    key.xkey.state = state
     key.xkey.keycode = x11.XKeysymToKeycode(backend._display, keysym)
     assert key.xkey.keycode
     assert x11.XSendEvent(backend._display, window, 0, _KeyPressMask, ctypes.byref(key))
@@ -63,13 +64,50 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _press(app, window, cocoa_code, keysym, text):
+def _press(app, window, cocoa_code, keysym, text, *, clipboard_shortcut=False):
     handle = window.native_handle.value
     if sys.platform == "darwin":
-        _post_cocoa_key(app.platform_backend, handle, cocoa_code, text)
+        from swirui.platforms.macos import _NSEventModifierFlagCommand
+
+        flags = _NSEventModifierFlagCommand if clipboard_shortcut else 0
+        _post_cocoa_key(app.platform_backend, handle, cocoa_code, text, flags=flags)
     else:
-        _post_x11_key(app.platform_backend, handle, keysym)
+        from swirui.platforms.linux import _ControlMask
+
+        state = _ControlMask if clipboard_shortcut else 0
+        _post_x11_key(app.platform_backend, handle, keysym, state=state)
     app.process_events()
+
+
+def test_ink_inspector_paste_adjust_opacity_and_copy(monkeypatch):
+    import swirui
+    from swirui import rendering
+
+    clipboard = swirui.MemoryClipboard("#6C43C880")
+    monkeypatch.setattr(swirui, "Window", partial(swirui.Window, clipboard=clipboard))
+    # Exercise the demo's real input loop on Cocoa and X11. Its GPU renderer targets Win32.
+    monkeypatch.setattr(rendering, "WgpuRenderer", rendering.NullRenderer)
+
+    def exercise(app):
+        with app:
+            app.process_events()
+            window = app.windows[0]
+            picker = window.root.find("demo-color-picker")
+            window.focus_component(picker)
+            old_color = picker.hex_value
+            _press(app, window, 0x26, ord("'"), "j")
+            assert picker.hex_value == old_color and picker.active_channel == "hue"
+            _press(app, window, 0x09, ord("v"), "v", clipboard_shortcut=True)
+            assert picker.hex_value == "#6C43C880"
+            _press(app, window, 0x7E, 0xFF52, "\uf700")
+            _press(app, window, 0x7C, 0xFF53, "\uf703")
+            assert picker.active_channel == "alpha" and picker.hex_value == "#6C43C883"
+            _press(app, window, 0x08, ord("c"), "c", clipboard_shortcut=True)
+            assert clipboard.read_text() == "#6C43C883" and window.focused_component is picker
+
+    monkeypatch.setattr(App, "run", exercise)
+    run_path(str(Path(__file__).resolve().parents[1] / "examples/color_picker_demo.py"),
+             run_name="__main__")
 
 
 def test_native_demo_types_a_workspace_query_before_invoking(monkeypatch):

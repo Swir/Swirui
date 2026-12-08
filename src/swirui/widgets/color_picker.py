@@ -15,6 +15,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .input import _command_edit_shortcut, _editing_key_code, _keyboard_backend
 
 ColorChannel = Literal["hue", "saturation", "value", "alpha"]
 
@@ -99,7 +100,8 @@ class ColorPicker(Widget):
     to linear RGB for native rendering while preserving alpha.
     Gray retains the chosen hue. Black also retains the chosen saturation.
     Short panels arrange channels in two columns when each track has room.
-    On Windows, Ctrl+C copies the displayed HEX and Ctrl+V applies a plain RGB or RGBA hex code.
+    Copy and paste the displayed RGB or RGBA hex code using Ctrl+C and Ctrl+V
+    on Windows and X11, or Command+C and Command+V on macOS.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
     native GPU submission without a separate widget renderer.
@@ -654,10 +656,14 @@ class ColorPicker(Widget):
         if event.source is not self or event.default_prevented:
             return
         platform = _platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform is None or platform.alt or platform.meta:
+        if not self.enabled or platform is None or platform.alt:
             return
-        key_code = platform.key_code
-        if platform.ctrl:
+        backend = _keyboard_backend(self, event)
+        if platform.meta:
+            key_code = _command_edit_shortcut(backend, platform)
+        else:
+            key_code = _editing_key_code(backend, platform)
+        if platform.meta or platform.ctrl:
             if not platform.shift and key_code in (_VK_C, _VK_V):
                 event.prevent_default()
                 self._clipboard_action(event, paste=key_code == _VK_V)
