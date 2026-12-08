@@ -252,6 +252,62 @@ def test_switch_keyboard_activation_updates_knob_and_semantics() -> None:
     assert semantics.focused is True
 
 
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+@pytest.mark.parametrize(("backend", "keys", "ordinary_keys"), [
+    ("win32", (0x20, 0x0D), (0x55, 0x57)),
+    ("x11", (0x20, 0xFF0D, 0xFF8D, 0xFF80), (ord("u"), ord("w"))),
+    ("cocoa", (0x31, 0x24, 0x4C), (0x20, 0x0D)),
+])
+def test_focused_toggle_uses_its_backend_activation_keys(control, backend, keys, ordinary_keys):
+    window = Window()
+    option = control("Renderer telemetry", bounds=Rect(10, 10, 220, 40))
+    mount(window, option)
+    window._platform_backend = SimpleNamespace(name=backend)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", changes.append)
+
+    for code in ordinary_keys:
+        _key(window, PlatformEventKind.KEY_DOWN, code)
+        assert not option.pressed
+        _key(window, PlatformEventKind.KEY_UP, code)
+        assert not option.checked and not changes
+
+    for code in keys:
+        option.checked = False
+        changes.clear()
+        _key(window, PlatformEventKind.KEY_DOWN, code)
+        _key(window, PlatformEventKind.KEY_DOWN, code)
+        assert option.pressed and not option.checked
+        _key(window, PlatformEventKind.KEY_UP, code)
+        assert not option.pressed and option.checked and option.accessible_checked
+        assert len(changes) == 1 and window.focused_component is option
+
+
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+@pytest.mark.parametrize("cancel_on", ["key_down", "key_up"])
+def test_parent_can_handle_activation_without_changing_the_setting(control, cancel_on):
+    window, form = Window(), Component("settings")
+    option = control("Light appearance", bounds=Rect(10, 10, 220, 40))
+    form.add(option)
+    mount(window, form)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", changes.append)
+    unsubscribe = form.on(cancel_on, lambda event: event.prevent_default(), capture=True)
+
+    _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    assert option.pressed is (cancel_on == "key_up")
+    _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert not option.pressed and not option.checked and not changes
+    assert option.accessible_checked is False and window.focused_component is option
+
+    unsubscribe()
+    _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert option.checked and option.accessible_checked and len(changes) == 1
+
+
 def test_radio_group_keeps_one_checked_and_emits_both_state_changes() -> None:
     root = Component("quality")
     balanced = RadioButton(
