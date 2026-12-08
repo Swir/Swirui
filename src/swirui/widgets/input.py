@@ -660,7 +660,9 @@ class _TextInputBase(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform_event is None or platform_event.key_code is None:
             return
-        key = platform_event.key_code
+        self._handle_editing_key(event, platform_event, platform_event.key_code)
+
+    def _handle_editing_key(self, event: Event, platform_event: PlatformEvent, key: int) -> None:
         if platform_event.alt or platform_event.meta:
             return
         ctrl = platform_event.ctrl

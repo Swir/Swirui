@@ -14,18 +14,41 @@ from swirui.theme import Theme
 from .base import Widget
 from .command_surfaces import CommandItem
 from .command_viewport import CommandViewport
-from .input import Input
+from .input import (
+    _VK_BACK,
+    _VK_DELETE,
+    _VK_DOWN,
+    _VK_END,
+    _VK_HOME,
+    _VK_LEFT,
+    _VK_PAGE_DOWN,
+    _VK_PAGE_UP,
+    _VK_RETURN,
+    _VK_RIGHT,
+    _VK_UP,
+    Input,
+)
 
-_VK_BACK = 0x08
 _VK_ESCAPE = 0x1B
-_VK_END = 0x23
-_VK_HOME = 0x24
-_VK_UP = 0x26
-_VK_DOWN = 0x28
-_VK_RETURN = 0x0D
 _VK_SPACE = 0x20
-_VK_DELETE = 0x2E
-_PAGE_KEYS = {"win32": (0x21, 0x22), "x11": (0xFF55, 0xFF56), "cocoa": (0x74, 0x79)}
+
+# Cocoa sends hardware key codes and X11 sends keysyms. An unrecognized code
+# must not reach the Win32 editing path (the Cocoa W key is Win32 Return).
+_COMMAND_KEYS = {
+    "cocoa": {
+        0x24: _VK_RETURN, 0x4C: _VK_RETURN, 0x35: _VK_ESCAPE, 0x31: _VK_SPACE,
+        0x7B: _VK_LEFT, 0x7C: _VK_RIGHT, 0x7D: _VK_DOWN, 0x7E: _VK_UP,
+        0x73: _VK_HOME, 0x77: _VK_END, 0x74: _VK_PAGE_UP, 0x79: _VK_PAGE_DOWN,
+        0x33: _VK_BACK, 0x75: _VK_DELETE,
+    },
+    "x11": {
+        0xFF0D: _VK_RETURN, 0xFF8D: _VK_RETURN, 0xFF1B: _VK_ESCAPE, 0x20: _VK_SPACE,
+        0xFF51: _VK_LEFT, 0xFF53: _VK_RIGHT, 0xFF54: _VK_DOWN, 0xFF52: _VK_UP,
+        0xFF50: _VK_HOME, 0xFF57: _VK_END, 0xFF55: _VK_PAGE_UP, 0xFF56: _VK_PAGE_DOWN,
+        0xFF08: _VK_BACK, 0xFFFF: _VK_DELETE,
+        ord("a"): ord("A"), ord("c"): ord("C"), ord("v"): ord("V"), ord("x"): ord("X"),
+    },
+}
 
 _BACKGROUND = Color.from_hex("#06101A")
 _ROW_BACKGROUND = Color.from_hex("#081723")
@@ -325,7 +348,7 @@ class ContextMenu(Widget):
             return
         if platform_event.alt or platform_event.ctrl or platform_event.meta:
             return
-        key_code = platform_event.key_code
+        key_code = _command_key_code(self, platform_event)
         if key_code == _VK_ESCAPE:
             self.close()
             event.prevent_default()
@@ -749,8 +772,8 @@ class CommandPalette(Input):
         native = _platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or not self.visible or native is None:
             return
-        code = native.key_code
-        if native.alt or native.meta:
+        code = _command_key_code(self, native)
+        if code is None or native.alt or native.meta:
             return
         # Preserve result Home/End; Ctrl or Shift targets the query boundary.
         if code in (_VK_HOME, _VK_END) and (native.ctrl or native.shift):
@@ -758,7 +781,7 @@ class CommandPalette(Input):
             event.prevent_default()
             return
         if native.ctrl:
-            super()._on_key_down(event)
+            self._handle_editing_key(event, native, code)
             return
         if code == _VK_ESCAPE:
             self.visible = False
@@ -777,7 +800,7 @@ class CommandPalette(Input):
             self.invalidate(reason="selection")
             event.prevent_default()
             return
-        super()._on_key_down(event)
+        self._handle_editing_key(event, native, code)
 
     def _on_text_input(self, event: Event) -> None:
         if event.source is not self or event.default_prevented or not self.visible:
@@ -921,6 +944,15 @@ def _next_enabled(
     return current
 
 
+def _command_key_code(surface: Widget, event: PlatformEvent) -> int | None:
+    window = surface.mounted_window
+    backend = window._platform_backend if window else None
+    keys = _COMMAND_KEYS.get(backend.name) if backend else None
+    if keys is None or event.key_code is None:
+        return event.key_code
+    return keys.get(event.key_code)
+
+
 def _navigation_target(
     surface: ContextMenu | CommandPalette,
     items: Sequence[CommandItem],
@@ -933,12 +965,9 @@ def _navigation_target(
         return _last_enabled(items)
     if key_code in {_VK_UP, _VK_DOWN}:
         return _next_enabled(items, current, -1 if key_code == _VK_UP else 1)
-    window = surface.mounted_window
-    backend = window._platform_backend if window else None
-    up, down = _PAGE_KEYS.get(backend.name if backend else "win32", _PAGE_KEYS["win32"])
-    if key_code not in (up, down) or current is None:
+    if key_code not in (_VK_PAGE_UP, _VK_PAGE_DOWN) or current is None:
         return None
-    step = 1 if key_code == down else -1
+    step = 1 if key_code == _VK_PAGE_DOWN else -1
     viewport = surface._viewport()
     page = max(1, int(viewport.bounds.height // viewport.row_height))
     start = min(len(items) - 1, max(0, current + step * page))
