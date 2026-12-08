@@ -539,6 +539,9 @@ Once keyboard focus enters a `Modal`/`Dialog`, Tab and Shift+Tab wrap through
 available content instead of reaching controls behind it. The application still
 chooses initial focus when opening and restores focus when dismissing; the gallery
 demonstrates both steps. Controls that consume Tab themselves retain that behavior.
+Custom keyboard handlers can use `event.data["event"].is_tab` on key events.
+This distinguishes Tab from the V key on macOS, where both can report the
+numeric key code `0x09`. Check `shift` for reverse traversal.
 Pointer coordinates inside modal content follow its dialog-local coordinate space,
 including nested dialogs and pointer capture; the original logical window event
 remains available as `event.data["window_event"]` on routed pointer events.

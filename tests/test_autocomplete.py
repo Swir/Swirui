@@ -82,6 +82,10 @@ def test_autocomplete_keyboard_selection_accepts_suggestion() -> None:
         "key_down",
         event=_event(PlatformEventKind.KEY_DOWN, key_code=0x28),
     )
+    control.emit("key_down", event=PlatformEvent(
+        PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x09, native_tab=False,
+    ))
+    assert control.value == "sw" and not accepted
     enter = control.emit(
         "key_down",
         event=_event(PlatformEventKind.KEY_DOWN, key_code=0x0D),
