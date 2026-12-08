@@ -781,13 +781,31 @@ def _add_command_text(
     font_family: str,
     enabled: bool,
 ) -> None:
-    shortcut_width = min(102.0, max(0.0, row.width - 28.0)) if item.shortcut else 0.0
-    label_width = max(0.0, row.width - 28.0 - shortcut_width - (12.0 if item.shortcut else 0.0))
+    left = row.x + min(14.0, row.width / 2)
+    content_width = max(0.0, row.width - 28.0)
+    label_height = min(20.0, row.height)
+    label_y = row.y + (row.height - label_height) / 2
+    label_bounds = Rect(left, label_y, content_width, label_height)
+    shortcut_bounds = None
+    if item.shortcut is not None:
+        column_width = 102.0
+        gap = 12.0
+        if content_width >= 2 * column_width + gap:
+            label_bounds = Rect(left, label_y, content_width - column_width - gap, label_height)
+            hint_height = min(18.0, row.height)
+            shortcut_bounds = Rect(
+                left + content_width - column_width, row.y + (row.height - hint_height) / 2,
+                column_width, hint_height,
+            )
+        elif row.height >= 34.0:
+            top = row.y + (row.height - 34.0) / 2
+            label_bounds = Rect(left, top, content_width, 18.0)
+            shortcut_bounds = Rect(left, top + 19.0, content_width, 15.0)
     node.add(
         SceneNode(
             key=f"{root_key}:{kind}:{index}:label",
             kind=SceneNodeKind.TEXT,
-            bounds=Rect(row.x + 14.0, row.y + 9.0, label_width, 20.0),
+            bounds=label_bounds,
             fill=muted if item.disabled or not enabled else foreground,
             text=item.label,
             font_size=14.0,
@@ -796,17 +814,12 @@ def _add_command_text(
             hit_testable=False,
         )
     )
-    if item.shortcut is not None:
+    if shortcut_bounds is not None:
         node.add(
             SceneNode(
                 key=f"{root_key}:{kind}:{index}:shortcut",
                 kind=SceneNodeKind.TEXT,
-                bounds=Rect(
-                    row.x + max(14.0, row.width - 116.0),
-                    row.y + 10.0,
-                    min(102.0, max(0.0, row.width - 28.0)),
-                    18.0,
-                ),
+                bounds=shortcut_bounds,
                 fill=muted,
                 text=item.shortcut,
                 font_size=11.0,

@@ -513,8 +513,9 @@ limits the result viewport, not searchable/navigable results. Only visible rows
 during typing. Each search word can match the command label or its shortcut,
 in any order and regardless of case. Call `palette.set_items(commands)` to
 refresh the results for the current query when your command library changes. Command navigation
-respects child focus and prevented defaults. Popups reserve a separate shortcut
-column, and short command strips place shortcuts beside labels.
+respects child focus and prevented defaults. Wide popups show shortcuts in a
+separate column. In narrow popups the shortcut sits below the command name if
+the row has room for two lines. Short command strips place shortcuts beside labels.
 Context menus and palettes support fractional wheel/trackpad motion, scrollbar
 track clicks and captured thumb dragging. You can release the thumb outside the
 popup to finish scrolling. `scroll_by(delta)` and `scroll_offset`
