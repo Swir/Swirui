@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from swirui import App, AppConfig, Window
+from swirui.core import Event
 from swirui.rendering import (
     Color,
     CornerRadius,
@@ -65,25 +66,27 @@ def main() -> None:
     window = Window(title="SwirUI — Native Effect Frame Cache", width=900, height=540)
     window.set_scene(build_scene())
     app.add_window(window)
-    app.start()
+    next_report = time.monotonic() + 1.0
 
-    started = time.monotonic()
-    next_report = started + 1.0
+    def on_frame(event: Event) -> None:
+        nonlocal next_report
+        if event.data.get("window") is not window or window.closed:
+            return
+        now = time.monotonic()
+        if now >= next_report:
+            print(
+                "native-effect-cache",
+                f"hits={renderer.native_effect_cache_hits}",
+                f"misses={renderer.native_effect_cache_misses}",
+                f"prepared_hits={renderer.backdrop_payload_cache_hits}",
+            )
+            next_report = now + 1.0
+        # Reuse the exact scene; let the native scheduler pace the next frame.
+        app.invalidate(window)
+
+    app.on("frame_rendered", on_frame)
     try:
-        while window.is_open:
-            app.poll_events()
-            app.invalidate(window)
-            app.render_pending()
-            now = time.monotonic()
-            if now >= next_report:
-                print(
-                    "native-effect-cache",
-                    f"hits={renderer.native_effect_cache_hits}",
-                    f"misses={renderer.native_effect_cache_misses}",
-                    f"prepared_hits={renderer.backdrop_payload_cache_hits}",
-                )
-                next_report = now + 1.0
-            time.sleep(1.0 / 120.0)
+        app.run()
     finally:
         app.stop()
 
