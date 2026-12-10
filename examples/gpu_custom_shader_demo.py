@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-import time
 
-from swirui import App, Window
+from swirui import App, AppConfig, Window
+from swirui.core import Event
 from swirui.rendering import (
     Color,
     CustomShaderEffect,
@@ -72,25 +72,33 @@ def main() -> None:
         label="animated-cyber-vignette",
     )
     renderer = WgpuRenderer(custom_shader=effect)
-    app = App("SwirUI GPU Custom Shader", renderer=renderer)
+    app = App(
+        "SwirUI GPU Custom Shader", config=AppConfig(target_fps=120), renderer=renderer
+    )
     window = Window(title="SwirUI — Custom WGSL", width=900, height=540)
     window.set_scene(scene())
     app.add_window(window)
-    app.start()
+    started: float | None = None
 
-    started = time.monotonic()
+    def on_frame(event: Event) -> None:
+        nonlocal started
+        if event.data.get("window") is not window or window.closed:
+            return
+        now = float(event.data["frame_time"])
+        if started is None:
+            started = now
+        elapsed = now - started
+        channel_swap = 0.25 + 0.25 * (1.0 + math.sin(elapsed * 0.8))
+        renderer.set_custom_shader(
+            effect.with_parameters(0.65, elapsed * 5.0, channel_swap, 0.0)
+        )
+        app.invalidate(window)
+
+    unsubscribe = app.on("frame_rendered", on_frame)
     try:
-        while window.is_open:
-            elapsed = time.monotonic() - started
-            channel_swap = 0.25 + 0.25 * (1.0 + math.sin(elapsed * 0.8))
-            renderer.set_custom_shader(
-                effect.with_parameters(0.65, elapsed * 5.0, channel_swap, 0.0)
-            )
-            app.invalidate(window)
-            app.poll_events()
-            app.render_pending()
-            time.sleep(1.0 / 120.0)
+        app.run()
     finally:
+        unsubscribe()
         app.stop()
 
 
