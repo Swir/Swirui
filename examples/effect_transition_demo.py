@@ -114,14 +114,13 @@ def update_blur(value: BackdropBlur) -> None:
 
 window.set_scene(build_scene())
 controller = AnimationController(app, window)
-controller.play(
-    AnimationParallel(
-        GlowTransition(source_glow, target_glow, 1.2, update_glow),
-        BackdropBlurTransition(source_blur, target_blur, 1.2, update_blur),
-    )
-)
-
 try:
+    controller.play(
+        AnimationParallel(
+            GlowTransition(source_glow, target_glow, 1.2, update_glow),
+            BackdropBlurTransition(source_blur, target_blur, 1.2, update_blur),
+        )
+    )
     app.run()
 finally:
     controller.dispose()
