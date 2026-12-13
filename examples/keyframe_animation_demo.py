@@ -56,5 +56,9 @@ pulse = KeyframeAnimation(
     2.4,
     set_scale,
 )
-AnimationController(app, window).play(AnimationParallel(motion, pulse))
-app.run()
+controller = AnimationController(app, window)
+try:
+    controller.play(AnimationParallel(motion, pulse))
+    app.run()
+finally:
+    controller.dispose()
