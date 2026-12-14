@@ -1,5 +1,6 @@
 """Nine live appearance presets with optional motion and persistent controls."""
 
+from contextlib import ExitStack
 from dataclasses import replace
 
 from swirui import (
@@ -56,30 +57,33 @@ def main() -> int:
               bounds=Rect(40, 712, 1000, 28), font_size=16),
     )
     mount(window, root)
-    animations = AnimationController(app, window)
-    controller = ThemeController(window, mode="dark", animations=animations)
+    with ExitStack() as cleanup:
+        cleanup.callback(lambda: app.stop(app.exit_code))
+        animations = AnimationController(app, window)
+        cleanup.callback(animations.dispose)
+        controller = ThemeController(window, mode="dark", animations=animations)
+        cleanup.callback(controller.close)
 
-    def choose(key: str) -> None:
-        nonlocal selected
-        selected = key
-        theme = replace(THEME_PRESETS[key], reduced_motion=reduced.checked)
-        with state_transaction():
-            controller.set_themes(light=theme, dark=theme)
-            status.text = key.replace("_", " ").title()
-            for name, button in choices.items():
-                button.variant = (ButtonVariant.PRIMARY if name == key
-                                  else ButtonVariant.SECONDARY)
+        def choose(key: str) -> None:
+            nonlocal selected
+            selected = key
+            theme = replace(THEME_PRESETS[key], reduced_motion=reduced.checked)
+            with state_transaction():
+                controller.set_themes(light=theme, dark=theme)
+                status.text = key.replace("_", " ").title()
+                for name, button in choices.items():
+                    button.variant = (ButtonVariant.PRIMARY if name == key
+                                      else ButtonVariant.SECONDARY)
 
-    def motion_changed(event: Event) -> None:
+        def motion_changed(event: Event) -> None:
+            choose(selected)
+
+        for key, button in choices.items():
+            button.on("click", lambda _, key=key: choose(key))
+        reduced.on("changed", motion_changed)
         choose(selected)
-
-    for key, button in choices.items():
-        button.on("click", lambda _, key=key: choose(key))
-    reduced.on("changed", motion_changed)
-    window.on("closed", lambda _: animations.dispose())
-    choose(selected)
-    window.focus_component(draft)
-    return app.run()
+        window.focus_component(draft)
+        return app.run()
 
 
 if __name__ == "__main__":
