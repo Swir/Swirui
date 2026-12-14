@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import replace
 
 from swirui import (
@@ -49,19 +50,17 @@ def change_accent(*_args: object) -> None:
 
 button.on("click", change_accent)
 
-controller = AnimationController(app, window)
-magnetic = MagneticInteraction(
-    controller,
-    button,
-    spec=MagneticInteractionSpec(
-        max_offset=14.0,
-        stiffness=240.0,
-        damping=22.0,
-    ),
-)
-
-try:
+with ExitStack() as cleanup:
+    controller = AnimationController(app, window)
+    cleanup.callback(controller.dispose)
+    magnetic = MagneticInteraction(
+        controller,
+        button,
+        spec=MagneticInteractionSpec(
+            max_offset=14.0,
+            stiffness=240.0,
+            damping=22.0,
+        ),
+    )
+    cleanup.callback(magnetic.dispose)
     app.run()
-finally:
-    magnetic.dispose()
-    controller.dispose()
