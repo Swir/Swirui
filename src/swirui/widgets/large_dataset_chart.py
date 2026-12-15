@@ -40,7 +40,7 @@ class LargeDatasetCartesianChart(CartesianChart):
         access_limit = _sample_budget(accessibility_point_limit, "accessibility_point_limit")
         assert access_limit is not None
         self._accessibility_point_limit = access_limit
-        self._y_domain_cache: tuple[float, float] | None = None
+        self._y_domain_cache: tuple[tuple[ChartSeries, ...], tuple[float, float]] | None = None
         self._render_index_cache: dict[tuple[int, float, float, int], tuple[int, ...]] = {}
         super().__init__(
             series,
@@ -66,11 +66,12 @@ class LargeDatasetCartesianChart(CartesianChart):
 
     @property
     def y_domain(self) -> tuple[float, float]:
+        current_series = self.series
         cached = self._y_domain_cache
-        if cached is not None:
-            return cached
+        if cached is not None and cached[0] is current_series:
+            return cached[1]
 
-        iterator = (point.value for series in self.series for point in series.points)
+        iterator = (point.value for series in current_series for point in series.points)
         first = next(iterator)
         low = high = first
         for value in iterator:
@@ -89,13 +90,14 @@ class LargeDatasetCartesianChart(CartesianChart):
         if math.isclose(low, high, abs_tol=EPSILON):
             padding = max(1.0, abs(low) * 0.1)
             low, high = low - padding, high + padding
-        self._y_domain_cache = (low, high)
-        return self._y_domain_cache
+        domain = (low, high)
+        self._y_domain_cache = (current_series, domain)
+        return domain
 
     def set_series(self, series: Sequence[ChartSeries]) -> None:
-        # The parent queries the replacement viewport while publishing change
-        # events, so invalidate cached domain/projection before delegating.
-        self._y_domain_cache = None
+        # The parent reads the old viewport before replacing the series, then
+        # publishes the new viewport. The domain cache tracks series identity.
+        # Clear cached projections before delegating to keep new data visible.
         self._render_index_cache.clear()
         super().set_series(series)
 
