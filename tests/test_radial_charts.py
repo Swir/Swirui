@@ -118,3 +118,34 @@ def test_radial_charts_validate_values_geometry_and_color_contracts() -> None:
             bounds=bounds,
             colors=(Color.from_hex("#38BDF8"),),
         )
+
+
+@pytest.mark.parametrize("chart_type", [PieChart, DonutChart])
+def test_radial_chart_accepts_small_positive_totals(chart_type: type[PieChart | DonutChart]) -> None:
+    chart = chart_type(
+        _series((1e-12, 2e-12, 3e-12, 4e-12)),
+        bounds=Rect(0, 0, 560, 300),
+        key="small",
+    )
+    nodes = {node.key: node for node in chart.build_scene_node().walk()}
+    assert nodes["small:legend:0:label"].text == "Docs 10.0%"
+    assert nodes["small:legend:3:label"].text == "Social 40.0%"
+    assert any(node.kind is SceneNodeKind.PATH for node in nodes.values())
+    assert chart.accessibility_snapshot().children[0].children[3].value_text == "4e-12 (40.0%)"
+
+
+@pytest.mark.parametrize("chart_type", [PieChart, DonutChart])
+def test_radial_chart_rejects_overflowing_total_atomically(
+    chart_type: type[PieChart | DonutChart],
+) -> None:
+    overflow = _series((1e308, 1e308, 0.0, 0.0))
+    bounds = Rect(0, 0, 560, 300)
+    with pytest.raises(ValueError, match="finite total"):
+        chart_type(overflow, bounds=bounds)
+
+    original = _series()
+    chart = chart_type(original, bounds=bounds)
+    with pytest.raises(ValueError, match="finite total"):
+        chart.set_series(overflow)
+    assert chart.series is original
+    assert chart.total == 100.0
