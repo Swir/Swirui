@@ -100,7 +100,7 @@ class StreamingChartSeries:
             return self._append_unlocked(point)
 
     def extend(self, points: Sequence[ChartPoint]) -> tuple[ChartPoint, ...]:
-        """Append a batch atomically and return all points evicted by the batch."""
+        """Append a batch atomically, leaving the buffer unchanged if validation fails."""
 
         normalized = tuple(points)
         if not normalized:
@@ -109,11 +109,28 @@ class StreamingChartSeries:
             raise TypeError("points must contain only ChartPoint values.")
 
         with self._lock:
+            if len(normalized) == 1:
+                evicted = self._append_unlocked(normalized[0])
+                return (evicted,) if evicted is not None else ()
+
+            # Stage the entire batch before publishing any points or counters.
+            # A key may be reused once its previous sample has been evicted.
+            staged = self._points.copy()
+            keys = {point.key for point in staged}
             dropped: list[ChartPoint] = []
             for point in normalized:
-                evicted = self._append_unlocked(point)
-                if evicted is not None:
+                if len(staged) == self._capacity:
+                    evicted = staged.popleft()
+                    keys.remove(evicted.key)
                     dropped.append(evicted)
+                if point.key in keys:
+                    raise ValueError(f"Duplicate streaming chart point key: {point.key!r}")
+                staged.append(point)
+                keys.add(point.key)
+
+            self._points = staged
+            self._revision += len(normalized)
+            self._dropped_count += len(dropped)
             return tuple(dropped)
 
     def snapshot(self) -> ChartSeries:
