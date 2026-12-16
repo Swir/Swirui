@@ -121,7 +121,9 @@ def test_radial_charts_validate_values_geometry_and_color_contracts() -> None:
 
 
 @pytest.mark.parametrize("chart_type", [PieChart, DonutChart])
-def test_radial_chart_accepts_small_positive_totals(chart_type: type[PieChart | DonutChart]) -> None:
+def test_radial_chart_accepts_small_positive_totals(
+    chart_type: type[PieChart | DonutChart],
+) -> None:
     chart = chart_type(
         _series((1e-12, 2e-12, 3e-12, 4e-12)),
         bounds=Rect(0, 0, 560, 300),
