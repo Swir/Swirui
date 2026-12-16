@@ -264,7 +264,10 @@ class _RadialChart(Widget):
             raise TypeError("Radial charts require one ChartSeries.")
         if any(point.value < 0.0 for point in series.points):
             raise ValueError("Pie and donut chart values must be non-negative.")
-        if sum(point.value for point in series.points) <= _EPSILON:
+        total = sum(point.value for point in series.points)
+        if not math.isfinite(total):
+            raise ValueError("Pie and donut charts require a finite total value.")
+        if total <= 0.0:
             raise ValueError("Pie and donut charts require a positive total value.")
         return series
 
