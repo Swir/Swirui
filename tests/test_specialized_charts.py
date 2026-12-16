@@ -157,3 +157,42 @@ def test_candlestick_scene_scales_linearly_for_dense_acceptance_fixture() -> Non
 
     # One wick + one body per candle, plus bounded axes/labels/background.
     assert 1000 < len(nodes) < 1100
+
+
+def test_candlestick_replacement_clears_removed_selection() -> None:
+    chart = CandlestickChart(_candles(4), bounds=Rect(0.0, 0.0, 500.0, 240.0))
+    selected = chart.select(0, 3)
+    changes = []
+    chart.on("selection_changed", lambda event: changes.append(event.data))
+
+    chart.set_points(_candles(1))
+
+    assert chart.selection is None
+    assert changes == [{"old_selection": selected, "selection": None, "input_event": None}]
+    chart.build_scene_node()
+    assert chart.select(0, 0).point_key == 0
+
+
+def test_candlestick_ohlc_replacement_resets_zoom_even_with_same_closes() -> None:
+    points = _candles(4)
+    chart = CandlestickChart(points, bounds=Rect(0.0, 0.0, 500.0, 240.0))
+    old_viewport = chart.zoom(2.0)
+    changes = []
+    chart.on("zoom_changed", lambda event: changes.append(event.data))
+
+    chart.set_points(points)
+    assert chart.viewport == old_viewport
+    assert not changes
+
+    updated = tuple(
+        CandlestickPoint(p.key, p.label, p.open, p.high + 100.0, p.low, p.close)
+        for p in points
+    )
+    chart.set_points(updated)
+
+    assert chart.viewport.y_max == 209.0
+    assert chart.viewport.x_max == 3.0
+    assert chart.zoom_level == 1.0
+    assert changes == [{
+        "old_viewport": old_viewport, "viewport": chart.viewport, "input_event": None,
+    }]

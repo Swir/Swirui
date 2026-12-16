@@ -198,6 +198,10 @@ chart.append("load", ChartPoint(1, "Next", 41))
 # Add ribbon and chart to your application's root panel.
 ```
 
+For `CandlestickChart`, `set_points(...)` replaces the OHLC dataset and resets
+selection and zoom when the data changes, just like replacing a cartesian series.
+Passing identical points keeps the current interaction state.
+
 The compact console leaves more room for your canvas. A centered material
 preview keeps useful proportions at desktop and compact window sizes.
 
