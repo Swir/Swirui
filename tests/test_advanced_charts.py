@@ -215,3 +215,49 @@ def test_advanced_charts_validate_identity_numeric_and_domain_contracts() -> Non
             ),
             bounds=Rect(0.0, 0.0, 320.0, 240.0),
         )
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize("side", ["min", "max"])
+@pytest.mark.parametrize("operation", ["construct", "replace"])
+def test_scatter_rejects_inverted_partial_domain_atomically(
+    axis: str, side: str, operation: str
+) -> None:
+    series = _scatter_series()
+    bound = 0.0 if side == "min" else 10.0
+    limits = {f"{axis}_{side}": bound}
+    chart = ScatterChart(series, bounds=Rect(0, 0, 400, 220), **limits)
+    invalid_value = -5.0 if side == "min" else 15.0
+    invalid = (
+        ScatterSeries("new", "New", (ScatterPoint("p", "P", invalid_value, invalid_value),)),
+    )
+    if operation == "construct":
+        with pytest.raises(ValueError, match="domain is invalid"):
+            ScatterChart(invalid, bounds=chart.bounds, **limits)
+        return
+    with pytest.raises(ValueError, match="domain is invalid"):
+        chart.set_series(invalid)
+    assert chart.series == series
+    chart.build_scene_node()
+    chart.set_series((series[1],))
+    assert chart.series == (series[1],)
+
+
+@pytest.mark.parametrize("side", ["min", "max"])
+@pytest.mark.parametrize("operation", ["construct", "replace"])
+def test_heatmap_rejects_inverted_partial_domain_atomically(side: str, operation: str) -> None:
+    cells = (HeatmapCell("a", "Mon", "CPU", 5.0),)
+    limits = {f"{side}_value": 0.0 if side == "min" else 10.0}
+    chart = HeatmapChart(cells, bounds=Rect(0, 0, 400, 220), **limits)
+    invalid = (HeatmapCell("b", "Tue", "CPU", -5.0 if side == "min" else 15.0),)
+    if operation == "construct":
+        with pytest.raises(ValueError, match="domain is invalid"):
+            HeatmapChart(invalid, bounds=chart.bounds, **limits)
+        return
+    with pytest.raises(ValueError, match="domain is invalid"):
+        chart.set_cells(invalid)
+    assert chart.cells == cells
+    chart.build_scene_node()
+    valid = (HeatmapCell("c", "Wed", "CPU", 6.0),)
+    chart.set_cells(valid)
+    assert chart.cells == valid

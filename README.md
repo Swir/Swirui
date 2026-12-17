@@ -865,6 +865,14 @@ examples/adaptive_quality_demo.py
 examples/high_refresh_demo.py
 ```
 
+### Advanced chart data updates
+
+With a single explicit domain endpoint, `ScatterChart` and `HeatmapChart`
+require the automatic endpoint to form a non-inverted range. Construction or
+`set_series(...)` / `set_cells(...)` raises `ValueError` for an inverted range;
+a rejected replacement leaves the previous data intact. Two explicit endpoints
+continue to allow values outside the configured range.
+
 ## Technology & Architecture
 
 ```text
