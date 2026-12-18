@@ -618,3 +618,32 @@ def test_current_choices_have_accessible_descriptions(editor):
     editor.show_effects(False)
     assert description(editor.kinds["glass"]) == "Wybrano"
     assert description(editor.swatches["#72E7CA"]) == "Wybrano"
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_initial_size_uses_the_actual_window_display(editor, monkeypatch, running):
+    app = editor.app
+    backend = app.platform_backend
+    primary = DisplayInfo("primary", 3840, 2160, primary=True, scale=1.0)
+    secondary = DisplayInfo("secondary", 1920, 1080, scale=2.0, work_height=1000)
+    monkeypatch.setattr(backend, "displays", lambda: (primary, secondary))
+    monkeypatch.setattr(backend, "window_display", lambda _: secondary)
+    monkeypatch.setattr(backend, "window_scale", lambda _: secondary.scale)
+    if running:
+        app.start()
+    opened = type(editor)(app, app.renderer, artwork=editor.artwork)
+    if not running:
+        app.start()
+    window = opened.window
+    assert window.display == secondary
+    assert window.scale == 2.0
+    assert (window.width, window.height) == (928, 444)
+    assert window.pixel_width <= secondary.effective_work_width
+    assert window.pixel_height <= secondary.effective_work_height
+    assert opened.reset.bounds.bottom <= window.height
+
+    # A subsequent user resize must not be overwritten when showing the window again.
+    window.resize(1000, 500)
+    window.hide()
+    window.show()
+    assert (window.width, window.height) == (1000, 500)

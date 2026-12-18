@@ -214,7 +214,9 @@ Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
 shadow elevation, glow and background blur. Set **Głębia** above zero in
 **Wygląd** to enable the perspective controls. Glass and acrylic support
 blur. **Przywróć** resets both panels and keeps the name you entered.
-The editor adapts its starting size to your display scale and work area.
+The editor adapts its starting size to your display scale and work area,
+including the actual monitor on which a new editor window opens. It respects
+the minimum size and does not repeat this adjustment when showing a hidden window.
 At the minimum window size of 650 × 380, the preview clips the decorative
 layers and glow at its edges so they stay clear of the settings.
 
