@@ -1,0 +1,80 @@
+"""Exercise the example on the null backend, including its JSON export."""
+
+import runpy
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from swirui import App, ThemePackage, Window
+from swirui.platforms import NullPlatformBackend
+
+EXAMPLE = Path(__file__).parents[1] / "examples" / "aurora_theme_editor.py"
+
+
+@pytest.fixture
+def editor(monkeypatch):
+    app = App(platform_backend=NullPlatformBackend())
+    # The backdrop alone needs the native image decoder.
+    artwork = Mock(width=900, height=800)
+    monkeypatch.setattr("swirui.media.decode_image", lambda *_a, **_kw: artwork)
+    cls = runpy.run_path(str(EXAMPLE))["Aurora"]
+    try:
+        yield cls(app, app.renderer)
+    finally:
+        app.stop()
+
+
+def test_export_uses_the_preview_for_both_appearances(editor, tmp_path, monkeypatch):
+    target = tmp_path / "theme.json"
+    monkeypatch.setattr(Window, "choose_save_file", Mock(return_value=target))
+    editor.hex_input.value = "8bcDef"
+    editor.name.value = "  Zorza  "
+    editor.kinds["acrylic"].emit("click")
+    editor.sliders[0][2].value = 9
+    editor.sliders[1][2].value = 5
+    editor.light.checked = True
+    editor.motion.checked = False
+    editor.save.emit("click")
+    saved = ThemePackage.load(target)
+    assert saved.name == "Zorza"
+    assert saved.default_theme == "light"
+    assert saved.default == editor.card.theme
+    assert set(saved.themes) == {"dark", "light"}
+    for theme in saved.themes.values():
+        assert theme.palette.accent == "#8BCDEF"
+        assert theme.control_radius == 9 and theme.reduced_motion
+        assert theme.surface_style.kind == "acrylic"
+        assert theme.surface_style.depth_layers == 5
+
+
+def test_invalid_input_never_exports_an_old_preview(editor, monkeypatch):
+    dialog = Mock(return_value=None)
+    monkeypatch.setattr(Window, "choose_save_file", dialog)
+    editor.hex_input.value = "#00nope"
+    editor.save.emit("click")
+    assert editor.window.focused_component is editor.hex_input
+    editor.swatches["#FFB089"].emit("click")
+    assert editor.hex_input.value == "#FFB089"
+    editor.name.value = "   "
+    editor.save.emit("click")
+    assert editor.window.focused_component is editor.name
+    dialog.assert_not_called()
+    editor.name.value = "Aurora"
+    editor.save.emit("click")
+    dialog.assert_called_once()
+    assert editor.status.text == ""
+
+
+def test_opaque_surface_preserves_tint_for_glass_and_reset_keeps_name(editor):
+    tint = editor.sliders[2][2]
+    tint.value = 56
+    editor.kinds["solid"].emit("click")
+    assert not tint.enabled and editor.card.theme.surface_style.tint_opacity == 1
+    editor.kinds["glass"].emit("click")
+    assert tint.enabled and editor.card.theme.surface_style.tint_opacity == 0.56
+    editor.name.value = "Mgła"
+    editor.light.checked = True
+    editor.reset.emit("click")
+    assert tint.value == 76 and not editor.light.checked
+    assert editor.name.value == "Mgła"

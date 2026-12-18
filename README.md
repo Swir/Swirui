@@ -198,6 +198,25 @@ ThemePackage("My signature", {"night": brand}, "night").save("signature.json")
 describes the generated roles and contrast boundaries. Studio keeps these settings
 for the current session; use `ThemePackage` in your own code to save/share a theme.
 
+### Aurora theme editor (development checkout)
+
+On Windows x64 with the native build installed, run
+`python examples/aurora_theme_editor.py` to try the
+[Polish-language editor](examples/aurora_theme_editor.py).
+Pick a swatch or enter a six-digit hex color. Switch between glass, acrylic
+and solid finishes, then adjust the corner radius, depth and tint.
+Move the pointer over the card to try parallax, or turn off **Animacje**
+to keep the layers still.
+
+![Aurora theme editor with a glass card over a mountain landscape](docs/screenshots/aurora-theme-editor.png)
+
+Select **Zapisz motyw…** to save a JSON file with both appearances.
+**Jasny wariant** chooses which one opens by default. Apply the saved
+theme to a root component in your own app with
+`root.theme = ThemePackage.load("aurora.json").default`.
+Use a `ThemeSurface` for the card material and projected depth layers.
+The mountain artwork belongs to the example and stays out of the theme file.
+
 ### Materials, depth and your own visual identity
 
 Open **Overview → Material library** and select Glass, Acrylic or Solid to try
