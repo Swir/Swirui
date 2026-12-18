@@ -29,11 +29,13 @@ def test_tint_change_never_exposes_a_stale_preview(editor):
     scenes = []
     editor.window.on(
         "scene_changed",
-        lambda _: scenes.append((
-            editor.tint.value,
-            editor.sliders[2][1].text,
-            editor.card.theme.surface_style.tint_opacity,
-        )),
+        lambda _: scenes.append(
+            (
+                editor.tint.value,
+                editor.sliders[2][1].text,
+                editor.card.theme.surface_style.tint_opacity,
+            )
+        ),
     )
     editor.tint.value = 81
     assert scenes == [(81, "81%", 0.81)]

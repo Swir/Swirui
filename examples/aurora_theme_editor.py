@@ -13,6 +13,7 @@ from swirui import (
     App,
     Button,
     ButtonVariant,
+    Component,
     Input,
     Label,
     Panel,
@@ -112,6 +113,18 @@ def label(text, size, *, muted=False, bold=False, white=False):
     )
 
 
+def fit_to_desktop(app, window):
+    """Dopasuj rozmiar roboczy przed utworzeniem okna systemowego."""
+    displays = app.platform_backend.displays()
+    if not displays:
+        return
+    display = next((item for item in displays if item.primary), displays[0])
+    window.resize(
+        min(window.width, int(display.effective_work_width / display.scale) - 32),
+        min(window.height, int(display.effective_work_height / display.scale) - 56),
+    )
+
+
 class Aurora:
     def __init__(self, app, renderer):
         self.window = app.add_window(
@@ -119,8 +132,8 @@ class Aurora:
                 title="Aurora · SwirUI",
                 width=1110,
                 height=706,
-                min_width=850,
-                min_height=610,
+                min_width=650,
+                min_height=380,
             )
         )
         art = night_sky()
@@ -152,7 +165,14 @@ class Aurora:
         self.status = label("", 14, white=True)
         self.card.add(self.heading, self.caption, self.name, self.motion, self.save)
         self.root.add(self.sky, self.brand, self.card, self.status)
-        self.title = label("Wygląd", 28, bold=True)
+        self.basics = Component("appearance")
+        self.effects = Component("effects")
+        self.appearance_button = Button("Wygląd", bounds=EMPTY, text_align="center")
+        self.effects_button = Button("Efekty 3D", bounds=EMPTY, text_align="center")
+        self.appearance_button.on("click", lambda _: self.show_effects(False))
+        self.effects_button.on("click", lambda _: self.show_effects(True))
+        self.root.add(self.appearance_button, self.effects_button, self.basics, self.effects)
+        self.show_effects(False)
         self.reset = Button(
             "Przywróć",
             variant=ButtonVariant.SECONDARY,
@@ -172,7 +192,7 @@ class Aurora:
         self.material_title = label("Materiał", 16, bold=True)
         self.swatches = {}
         self.kinds = {}
-        self.root.add(self.title, self.reset, self.accent_title, self.hex_input)
+        self.basics.add(self.accent_title, self.hex_input)
         for name, accent in ACCENTS.items():
             palette = PANEL.with_accent(accent)
             color = palette.surface_color("accent")
@@ -193,29 +213,28 @@ class Aurora:
             )
             button.on("click", lambda _, color=accent: self.change(accent=color))
             self.swatches[accent] = button
-            self.root.add(button)
-        self.root.add(self.material_title)
+            self.basics.add(button)
+        self.basics.add(self.material_title)
         for kind, text in MATERIALS.items():
             button = Button(text, bounds=EMPTY, text_align="center", font_size=15, padding=5)
             button.on("click", lambda _, value=kind: self.change(kind=value))
             self.kinds[kind] = button
-            self.root.add(button)
-        self.sliders = []
-        for title, initial, low, high in (
-            ("Zaokrąglenie", 18, 0, 24),
-            ("Głębia", 3, 0, 6),
-            ("Krycie", 76, 50, 100),
-        ):
-            title_label = label(title, 16, bold=True)
-            value_label = label("", 15, muted=True)
-            slider = Slider(
-                bounds=EMPTY, minimum=low, maximum=high, value=initial, accessible_name=title
-            )
-            self.sliders.append((title_label, value_label, slider, initial))
-            self.root.add(title_label, value_label, slider)
-            slider.on("changed", self.change)
+            self.basics.add(button)
+        self.sliders = [
+            self.setting(self.basics, "Zaokrąglenie", 18, 0, 24, " px"),
+            self.setting(self.basics, "Głębia", 3, 0, 6),
+            self.setting(self.basics, "Krycie", 76, 50, 100, "%"),
+        ]
+        self.effect_rows = {
+            "tilt_x": self.setting(self.effects, "Nachylenie X", 12, -35, 35, "°"),
+            "tilt_y": self.setting(self.effects, "Nachylenie Y", -14, -35, 35, "°"),
+            "depth_spacing": self.setting(self.effects, "Odstęp warstw", 9, 1, 14, " px"),
+            "elevation": self.setting(self.effects, "Wysokość cienia", 12, 0, 48, " px"),
+            "glow_radius": self.setting(self.effects, "Poświata", 18, 0, 64, " px"),
+            "blur_radius": self.setting(self.effects, "Rozmycie tła", 26, 1, 64, " px"),
+        }
         self.light = Switch("Jasny wariant", bounds=EMPTY)
-        self.root.add(self.light)
+        self.root.add(self.light, self.reset)
         self.light.on("changed", self.change)
         self.motion.on("changed", self.change)
         self.reset.on("click", self.restore)
@@ -223,33 +242,58 @@ class Aurora:
         self.name.on("submitted", self.export)
         self.name.on("changed", self.edit_name)
         self.hex_input.on("changed", self.edit_accent)
-        self.accent = ACCENTS["Mięta"]
+        self.accent = None
         self.material = "glass"
         self.tint = self.sliders[2][2]
         self.translucent_tint = self.tint.value
-        self.change()
+        self.change(accent=ACCENTS["Mięta"])
         self.layout()
         self.window.on("resized", self.layout)
+        if app.running:
+            fit_to_desktop(app, self.window)
+        else:
+            detach = app.on("started", lambda _: fit_to_desktop(app, self.window))
+            self.window.on("closed", lambda _: detach())
         mount(self.window, self.root)
+
+    def show_effects(self, show):
+        with state_transaction():
+            self.basics.visible = not show
+            self.effects.visible = show
+            for button, selected in (
+                (self.appearance_button, not show),
+                (self.effects_button, show),
+            ):
+                button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
+
+    def setting(self, parent, title, initial, low, high, unit=""):
+        title_label = label(title, 16, bold=True)
+        value_label = label(f"{initial}{unit}", 15, muted=True)
+        slider = Slider(
+            bounds=EMPTY, minimum=low, maximum=high, value=initial, accessible_name=title
+        )
+
+        def update(_event):
+            value_label.text = f"{slider.value:.0f}{unit}"
+            self.change()
+
+        parent.add(title_label, value_label, slider)
+        slider.on("changed", update)
+        return title_label, value_label, slider, initial
 
     def theme(self, light):
         radius, depth, tint = (s.value for _, _, s, _ in self.sliders)
+        effects = {key: row[2].value for key, row in self.effect_rows.items()}
         style = SurfaceStyle(
             kind=self.material,
             tint_opacity=tint / 100,
             depth_layers=int(depth),
-            depth_spacing=9,
-            tilt_x=12,
-            tilt_y=-14,
-            blur_radius=26,
-            elevation=12,
-            glow_radius=18,
-            glow_opacity=0.1,
+            glow_opacity=effects["glow_radius"] / 180,
             grain_samples=64,
+            **effects,
         )
-        base = FUTURE_LIGHT if light else FUTURE_DARK
         return replace(
-            base.with_accent(self.accent),
+            self.light_base if light else self.dark_base,
             surface_style=style,
             control_radius=radius,
             reduced_motion=not self.motion.checked,
@@ -266,15 +310,12 @@ class Aurora:
         color = "#" + self.hex_input.value.strip().lstrip("#").upper()
         self.status.text = ""
         if color != self.accent:
-            self.accent = color
-            self.change()
+            self.change(accent=color, sync_field=False)
 
     def valid_accent(self):
         return re.fullmatch(r"#?[0-9a-fA-F]{6}", self.hex_input.value.strip()) is not None
 
-    def change(self, _event=None, *, accent=None, kind=None):
-        if accent is not None:
-            self.accent = accent
+    def change(self, _event=None, *, accent=None, kind=None, sync_field=True):
         with state_transaction():
             if kind is not None and kind != self.material:
                 if kind == "solid":
@@ -284,25 +325,30 @@ class Aurora:
                     self.tint.value = self.translucent_tint
                 self.material = kind
                 self.tint.enabled = kind != "solid"
-            if accent is not None:
+                self.effect_rows["blur_radius"][2].enabled = kind != "solid"
+            if accent is not None and accent != self.accent:
+                self.accent = accent
+                self.dark_base = FUTURE_DARK.with_accent(accent)
+                self.light_base = FUTURE_LIGHT.with_accent(accent)
+                self.root.theme = replace(self.dark_base, control_radius=PANEL.control_radius)
+                for color, button in self.swatches.items():
+                    button.text = "✓" if color == self.accent else ""
+            if accent is not None and sync_field:
                 self.hex_input.value = accent
             if self.valid_accent():
                 self.status.text = ""
-            self.root.theme = PANEL.with_accent(self.accent)
+            for key in ("tilt_x", "tilt_y", "depth_spacing"):
+                self.effect_rows[key][2].enabled = self.sliders[1][2].value > 0
             self.card.theme = self.theme(self.light.checked)
-            for color, button in self.swatches.items():
-                button.text = "✓" if color == self.accent else ""
             for material, button in self.kinds.items():
                 button.variant = (
                     ButtonVariant.PRIMARY if material == self.material else ButtonVariant.SECONDARY
                 )
-            for (_, value, slider, _), unit in zip(self.sliders, (" px", "", "%"), strict=True):
-                value.text = f"{slider.value:.0f}{unit}"
 
     def restore(self, _event):
         with state_transaction():
             self.change(accent=ACCENTS["Mięta"], kind="glass")
-            for _, _, slider, initial in self.sliders:
+            for _, _, slider, initial in (*self.sliders, *self.effect_rows.values()):
                 slider.value = initial
             self.light.checked = False
             self.motion.checked = True
@@ -317,6 +363,7 @@ class Aurora:
 
     def export(self, _event):
         if not self.valid_accent():
+            self.show_effects(False)
             self.window.focus_component(self.hex_input)
             self.status.text = "Wpisz sześć cyfr HEX, np. #72E7CA."
             return
@@ -334,46 +381,69 @@ class Aurora:
             else:
                 self.status.text = ""
         except (NotImplementedError, OSError):
-            self.status.text = "Nie udało się zapisać pliku. Wybierz inną lokalizację."
+            self.status.text = "Błąd zapisu. Wybierz inny folder."
 
     def layout(self, _event=None):
         w, h = self.window.width, self.window.height
-        side = min(390, max(338, w * 0.342))
+        side = min(390, max(298, min(338, w * 0.43), w * 0.342))
         left = w - side
-        x, width = left + 32, side - 64
-        card_width = min(440, left - 100)
-        cx, cy = (left - card_width) / 2 - 6, (h - 322) / 2
-        inner = card_width - 64
-        gap = min(106, (h - 130) / 5.4)
+        pad = min(32, (side - 264) / 2)
+        x, width = left + pad, side - 2 * pad
+        # Skróć odstępy na ekranach o dużej skali, zachowując rozmiar uchwytów.
+        room = min(1, max(0, (h - 380) / 230))
+        inset = min(32, max(18, (left - 278) * 0.2))
+        card_width = min(440, left - 3 * inset)
+        card_height = 240 + 78 * room
+        cx, cy = (left - card_width) / 2 - 5, (h - card_height) / 2 - 3
+        inner = card_width - 2 * inset
         top = max(0, (h - 706) / 2)
+        start = top + 59 + 44 * room
+        bottom = min(h - 44 - 24 * room, top + 630)
+        row_height = 21 + 6 * room
+        track_height = 22 + 14 * room
         with state_transaction():
             self.root.bounds = Rect(0, 0, w, h)
             self.sky.bounds = Rect(0, 0, left, h)
-            self.brand.bounds = Rect(36, 27, left - 72, 34)
-            self.card.bounds = Rect(cx, cy, card_width, 318)
-            self.heading.bounds = Rect(cx + 32, cy + 27, inner, 48)
-            self.caption.bounds = Rect(cx + 32, cy + 92, inner, 25)
-            self.name.bounds = Rect(cx + 32, cy + 124, inner, 48)
-            self.motion.bounds = Rect(cx + 32, cy + 187, inner, 36)
-            self.save.bounds = Rect(cx + 32, cy + 240, inner, 48)
-            self.status.bounds = Rect(36, h - 56, left - 72, 30)
-            self.title.bounds = Rect(x, top + 32, width - 110, 42)
-            self.reset.bounds = Rect(x + width - 102, top + 34, 102, 36)
-            y = top + 103
-            self.accent_title.bounds = Rect(x, y, width - 100, 26)
-            self.hex_input.bounds = Rect(x + width - 98, y - 6, 98, 32)
+            self.brand.bounds = Rect(inset, 12 + 15 * room, left - 2 * inset, 34)
+            self.card.bounds = Rect(cx, cy, card_width, card_height)
+            self.heading.font_size = 25 + 7 * room
+            self.heading.bounds = Rect(cx + inset, cy + 15 + 12 * room, inner, 36 + 12 * room)
+            self.caption.bounds = Rect(cx + inset, cy + 57 + 35 * room, inner, 25)
+            self.name.bounds = Rect(cx + inset, cy + 86 + 38 * room, inner, 38 + 10 * room)
+            self.motion.bounds = Rect(cx + inset, cy + 134 + 53 * room, inner, 36)
+            self.save.bounds = Rect(cx + inset, cy + 181 + 59 * room, inner, 39 + 9 * room)
+            self.status.bounds = Rect(inset, h - 37 - 19 * room, left - 2 * inset, 30)
+            half = (width - 8) / 2
+            tab_y = top + 10 + 20 * room
+            self.appearance_button.bounds = Rect(x, tab_y, half, 34 + 10 * room)
+            self.effects_button.bounds = Rect(x + half + 8, tab_y, half, 34 + 10 * room)
+            y = start
+            gap = (bottom - start) / 5
+            self.accent_title.bounds = Rect(x, y, width - 100, row_height)
+            self.hex_input.bounds = Rect(x + width - 98, y - 5, 98, 26 + 6 * room)
+            diameter = 26 + 10 * room
             for i, button in enumerate(self.swatches.values()):
-                button.bounds = Rect(x + (width - 36) * i / 5, y + 36, 36, 36)
+                button.bounds = Rect(
+                    x + (width - diameter) * i / 5, y + diameter, diameter, diameter
+                )
             y += gap
-            self.material_title.bounds = Rect(x, y, width, 28)
+            self.material_title.bounds = Rect(x, y, width, row_height)
             for i, button in enumerate(self.kinds.values()):
-                button.bounds = Rect(x + (width + 8) * i / 3, y + 34, (width - 16) / 3, 40)
+                button.bounds = Rect(
+                    x + (width + 8) * i / 3, y + 23 + 11 * room, (width - 16) / 3, 28 + 12 * room
+                )
             for title, value, slider, _ in self.sliders:
                 y += gap
-                title.bounds = Rect(x, y, width - 75, 27)
-                value.bounds = Rect(x + width - 50, y, 56, 27)
-                slider.bounds = Rect(x, y + 30, width, 36)
-            self.light.bounds = Rect(x, y + gap - 3, width, 38)
+                title.bounds = Rect(x, y, width - 75, row_height)
+                value.bounds = Rect(x + width - 50, y, 56, row_height)
+                slider.bounds = Rect(x, y + row_height + 2, width, track_height)
+            for i, (title, value, slider, _) in enumerate(self.effect_rows.values()):
+                row_y = start + i * (bottom - start) / len(self.effect_rows)
+                title.bounds = Rect(x, row_y, width - 70, row_height)
+                value.bounds = Rect(x + width - 52, row_y, 58, row_height)
+                slider.bounds = Rect(x, row_y + row_height + 1, width, track_height)
+            self.light.bounds = Rect(x, bottom, width - 106, 34 + 4 * room)
+            self.reset.bounds = Rect(x + width - 100, bottom, 100, 34 + 4 * room)
 
 
 def main():
