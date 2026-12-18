@@ -349,6 +349,35 @@ def test_open_cancel_and_bad_package_keep_current_edits(editor, tmp_path, monkey
         assert editor.app.windows == [editor.window]
 
 
+@pytest.mark.parametrize("hex_value", ["#12AB34", "#FD"])
+def test_successful_open_replaces_stale_error_without_losing_hex_draft(
+    editor, tmp_path, monkeypatch, hex_value
+):
+    editor.app.start()
+    path = tmp_path / "Aurora.json"
+    source = editor.package()
+    source.save(path)
+    editor.name.value = "Niezapisana praca"
+    editor.hex_input.value = hex_value
+    editor.window.focus_component(editor.hex_input)
+    draft = editor.package()
+    dialog = Mock(return_value=tmp_path / "missing.json")
+    monkeypatch.setattr(Window, "choose_open_file", dialog)
+    assert editor.open_theme() is None
+    error = editor.status.text
+    assert "Nie można otworzyć" in error
+    dialog.return_value = None
+    assert editor.open_theme() is None and editor.status.text == error
+    dialog.return_value = path
+    opened = editor.open_theme()
+    assert opened is not None and opened.package() == source
+    assert editor.package() == draft and editor.hex_input.value == hex_value
+    assert editor.window.focused_component is editor.hex_input
+    expected = "" if editor.valid_accent() else "Wpisz sześć cyfr HEX, np. #72E7CA."
+    assert editor.status.text == expected
+    opened.window.close()
+
+
 @pytest.mark.parametrize("failure", ["window", "surface"])
 def test_failed_second_window_creation_keeps_first_editor_usable(
     editor, tmp_path, monkeypatch, failure

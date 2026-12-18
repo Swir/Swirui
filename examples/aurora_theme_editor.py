@@ -761,6 +761,11 @@ class Aurora:
             editor.window.close()
             self.status.text = "Nie można uruchomić efektów motywu. Spróbuj ponownie."
             return None
+        # The new window opened successfully. Restore feedback for the original
+        # draft rather than leaving a previous file or GPU error visible.
+        self.status.text = (
+            "" if self.valid_accent() else "Wpisz sześć cyfr HEX, np. #72E7CA."
+        )
         return editor
 
     def show_effects(self, show):
