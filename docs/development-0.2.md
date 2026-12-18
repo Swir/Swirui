@@ -686,6 +686,10 @@ across `main` in `main.py` and type `draft`. Left and Right now move the
 caret within `draft.py`. Click the divider, press Right three times to widen
 the project pane, then select `draft` at its new position.
 
+You can also drag the divider, move below the panes and release there. The
+final horizontal pointer position sets the pane width, within the configured
+limits. In a vertical split, the release height sets the pane height.
+
 ![The filename changes from main.py to draft.py, then the divider moves and the new filename stem is selected](screenshots/split-pane-editor.png)
 
 With the divider focused, Home sets the first pane to its minimum size

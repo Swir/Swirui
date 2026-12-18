@@ -141,6 +141,8 @@ def test_split_view_resizes_panes_in_real_win32_wgpu_session() -> None:
         app.process_events()
         assert window.focused_component is split
         assert split.dragging is True
+        user32.GetCapture.restype = ctypes.c_void_p
+        assert user32.GetCapture() == hwnd
 
         move_x = max(1, round(430.0 * window.scale))
         move_y = max(1, round(90.0 * window.scale))
@@ -158,10 +160,12 @@ def test_split_view_resizes_panes_in_real_win32_wgpu_session() -> None:
             ctypes.c_void_p(hwnd),
             0x0202,
             0,
-            _lparam(move_x, move_y),
+            _lparam(round(800 * window.scale), round(450 * window.scale)),
         )
         app.process_events()
         assert split.dragging is False
+        assert split.split_ratio == split.max_ratio
+        assert window.pointer_capture_component is None and user32.GetCapture() is None
 
         app.invalidate(window)
         assert app.render_pending(time.monotonic() + 1.0) == 1
