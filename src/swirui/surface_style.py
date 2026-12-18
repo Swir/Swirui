@@ -4,16 +4,29 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 from .rendering.depth import PerspectivePlane
 from .rendering.effects import DropShadow, Glow
-from .rendering.geometry import Color, CornerRadius, Point, Rect
+from .rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
 from .rendering.materials import Acrylic, FrostedGlass
 from .rendering.scene import SceneNode, SceneNodeKind
 
 if TYPE_CHECKING:
     from .theme import Theme
+
+
+@lru_cache(maxsize=8)
+def _depth_projection(
+    bounds: Rect, tilt_x: float, tilt_y: float, radius: float,
+) -> tuple[Rect, Path2D]:
+    """Reuse immutable geometry across changes to colors, materials and layer counts."""
+    plane = PerspectivePlane(
+        rotation_x_degrees=tilt_x, rotation_y_degrees=tilt_y,
+        perspective=max(900, math.hypot(bounds.width, bounds.height) * 2),
+    )
+    return plane.projected_path(bounds, corner_radius=radius)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,11 +81,9 @@ class SurfaceStyle:
         tint = theme.surface_color("surface")
         border = theme.surface_color("border")
         if self.depth_layers:
-            plane = PerspectivePlane(
-                rotation_x_degrees=self.tilt_x, rotation_y_degrees=self.tilt_y,
-                perspective=max(900, math.hypot(bounds.width, bounds.height) * 2),
+            projected, path = _depth_projection(
+                bounds, self.tilt_x, self.tilt_y, theme.control_radius
             )
-            projected, path = plane.projected_path(bounds, corner_radius=theme.control_radius)
             layer_color = Color(accent.r, accent.g, accent.b, accent.a * 0.13)
             for index in range(self.depth_layers):
                 distance = (self.depth_layers - index) * self.depth_spacing

@@ -36,6 +36,32 @@ def test_style_builds_bounded_noninteractive_layers(kind):
     style.to_scene_node("tiny", Rect(0, 0, .1, .1), FUTURE_DARK)
 
 
+def test_depth_projection_reuses_geometry_but_keeps_paint_and_layers_independent():
+    bounds = Rect(10, 30, 410, 250)
+    style = SurfaceStyle(kind="glass", depth_layers=1, tint_opacity=.5)
+    first = style.to_scene_node("first", bounds, FUTURE_DARK)
+    layer = next(n for n in first.walk() if n.kind is SceneNodeKind.PATH)
+    layer.opacity = .25
+
+    changed = replace(style, tint_opacity=.9, depth_layers=3, depth_spacing=14)
+    second = changed.to_scene_node("second", bounds, FUTURE_DARK.with_accent("#72E7CA"))
+    layers = [n for n in second.walk() if n.kind is SceneNodeKind.PATH]
+    assert len(layers) == 3
+    assert all(n.path is layer.path for n in layers)
+    assert all(n is not layer and n.opacity == 1 and n.fill != layer.fill for n in layers)
+    assert layers[0].bounds.y - layer.bounds.y == pytest.approx(3 * 14 - style.depth_spacing)
+
+    for new_style, new_bounds, new_theme in (
+        (style, replace(bounds, width=415), FUTURE_DARK),
+        (replace(style, tilt_x=0), bounds, FUTURE_DARK),
+        (replace(style, tilt_y=0), bounds, FUTURE_DARK),
+        (style, bounds, replace(FUTURE_DARK, control_radius=3)),
+    ):
+        scene = new_style.to_scene_node("changed", new_bounds, new_theme)
+        projected = next(n for n in scene.walk() if n.kind is SceneNodeKind.PATH)
+        assert projected.path != layer.path
+
+
 @pytest.mark.parametrize("name,value", [
     ("kind", "unknown"), ("blur_radius", float("inf")), ("glow_radius", -1),
     ("elevation", float("nan")), ("tint_opacity", 2), ("depth_layers", 9),
