@@ -47,7 +47,9 @@ class CommandViewport:
         if index is None or self.bounds.height <= 0:
             return
         top = index * self.row_height
-        if top < self.offset:
+        if self.row_height > self.bounds.height:
+            self.offset = top + (self.row_height - self.bounds.height) / 2
+        elif top < self.offset:
             self.offset = top
         elif top + self.row_height > self.offset + self.bounds.height:
             self.offset = top + self.row_height - self.bounds.height
