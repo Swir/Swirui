@@ -28,6 +28,11 @@ def test_modal_tab_wraps_skips_unavailable_descendants_and_respects_prevention()
     runtime = mount(window, Component().add(outside, dialog))
     try:
         window.focus_component(first)
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                          key_code=9, native_tab=False)
+        )
+        assert window.focused_component is first
         tab(window, reverse=True)
         assert window.focused_component is last
         tab(window)

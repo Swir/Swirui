@@ -251,6 +251,63 @@ def test_cocoa_name_and_notes_edit_only_on_the_matching_keys(handoff_form):
     assert notes.value == "Draft\nw"
 
 
+def test_cocoa_typing_v_keeps_the_active_form_field(monkeypatch):
+    from swirui import App
+    from swirui.platforms.macos import (
+        _NSEventModifierFlagShift,
+        _NSEventTypeKeyDown,
+        _NSEventTypeKeyUp,
+        _NSPoint,
+    )
+
+    def exercise(app):
+        with app:
+            app.process_events()
+            backend = app.platform_backend
+            window = app.windows[0]
+            fields = {node.accessible_name: node for node in window.root.walk()}
+            name, password = fields["Display name"], fields["Password"]
+            number = backend._send(window.native_handle.value, "windowNumber", ctypes.c_long)
+            seen = []
+            for event_name in ("key_down", "key_up"):
+                window.on(event_name, lambda event: seen.append(event.data["event"]))
+
+            def press(code, text, *, shift=False):
+                chars = backend._ns_string(text)
+                flags = _NSEventModifierFlagShift if shift else 0
+                for kind in (_NSEventTypeKeyDown, _NSEventTypeKeyUp):
+                    key = backend._send(
+                        backend._class("NSEvent"),
+                        "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:"
+                        "characters:charactersIgnoringModifiers:isARepeat:keyCode:",
+                        ctypes.c_void_p,
+                        (ctypes.c_ulong, _NSPoint, ctypes.c_ulong, ctypes.c_double, ctypes.c_long,
+                         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool,
+                         ctypes.c_ushort),
+                        kind, _NSPoint(), flags, 0, number, None, chars, chars, False, code,
+                    )
+                    assert key
+                    backend._send(backend._application, "postEvent:atStart:", None,
+                                  (ctypes.c_void_p, ctypes.c_bool), key, False)
+                app.process_events()
+
+            window.focus_component(name)
+            press(0x09, "v")
+            assert window.focused_component is name and name.value == "v" and password.value == ""
+            press(0x30, "\t")
+            assert window.focused_component is password
+            press(0x09, "V", shift=True)
+            assert window.focused_component is password and password.value == "V"
+            press(0x30, "\x19", shift=True)
+            assert window.focused_component is name
+            assert [event.is_tab for event in seen] == [False, False, True, True] * 2
+            assert all(event.key_code == 0x09 for event in seen)
+
+    monkeypatch.setattr(App, "run", exercise)
+    run_path(str(Path(__file__).resolve().parents[1] / "examples/text_inputs_demo.py"),
+             run_name="__main__")
+
+
 def test_cocoa_creates_shows_resizes_and_destroys_real_window() -> None:
     from swirui.platforms.macos import MacOSCocoaPlatformBackend
 

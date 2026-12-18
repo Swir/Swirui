@@ -69,6 +69,11 @@ def test_data_grid_keyboard_text_edit_commit_and_cancel() -> None:
     assert grid.editing_cell == (0, "name", "Alpha")
 
     window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x09, native_tab=False)
+    )
+    assert grid.editing_cell == (0, "name", "Alpha") and not committed
+
+    window._apply_platform_event(
         PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text=" X")
     )
     window._apply_platform_event(
