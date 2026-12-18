@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from swirui import SurfaceInteraction, ThemePackage, Window, build_accessibility_tree
-from swirui.platforms import NullPlatformBackend
+from swirui.platforms import DisplayInfo, NullPlatformBackend
 from swirui.rendering import NullRenderer, Point
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -35,14 +35,25 @@ def studio(monkeypatch):
         app.stop()
 
 
-@pytest.mark.parametrize("size", [(650, 380), (1110, 706)])
+@pytest.mark.parametrize("size", [(600, 280), (600, 706), (1110, 284), (650, 380), (1110, 706)])
 def test_cards_fit_the_preview_and_keep_separate_edit_targets(studio, size):
     studio.window.resize(*size)
+    assert (studio.window.width, studio.window.height) == size
     preview = studio.preview.bounds
     assert studio.title.bounds.right < studio.same.bounds.x
     assert studio.same.bounds.right < studio.light.bounds.x
     assert studio.light.bounds.bottom < studio.cards[0].surface.bounds.y
     assert preview.bottom <= studio.note.bounds.y < studio.note.bounds.bottom <= size[1]
+    for button in (studio.same, studio.light, studio.open_button):
+        box = button.bounds
+        center = Point(box.x + box.width / 2, box.y + box.height / 2)
+        assert studio.window.scene.hit_test(center).key == button.key
+    if size[1] < 380:
+        assert studio.top_shade.visible and studio.bottom_shade.visible
+        assert studio.top_shade.bounds.bottom <= studio.cards[0].surface.bounds.y
+        assert studio.bottom_shade.bounds.y >= studio.cards[0].surface.bounds.bottom
+    if size[1] == 706:
+        assert not studio.top_shade.visible and not studio.bottom_shade.visible
     assert len(studio.cards) == 3
     previous = preview.x
     for card in studio.cards:
@@ -60,6 +71,32 @@ def test_cards_fit_the_preview_and_keep_separate_edit_targets(studio, size):
         button = card.edit.bounds
         center = Point(button.x + button.width / 2, button.y + button.height / 2)
         assert studio.window.scene.hit_test(center).key == card.edit.key
+
+
+def test_light_studio_and_editor_fit_720p_at_double_scale(monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    editor = importlib.import_module("aurora_theme_editor")
+    decoder = Mock(return_value=Mock(width=900, height=800))
+    monkeypatch.setattr(editor, "decode_image", decoder)
+    monkeypatch.setattr("swirui.media.decode_image", decoder)
+    backend = NullPlatformBackend()
+    display = DisplayInfo("laptop", 1280, 720, primary=True, scale=2, work_height=680)
+    monkeypatch.setattr(backend, "displays", lambda: (display,))
+    monkeypatch.setattr(backend, "window_display", lambda _: display)
+    monkeypatch.setattr(backend, "window_scale", lambda _: display.scale)
+    cls = runpy.run_path(str(EXAMPLES / "aurora_light_studio.py"))["Studio"]
+    studio = cls(platform_backend=backend, renderer=NullRenderer())
+    try:
+        studio.start()
+        package = studio.cards[2].package()
+        draft = studio.open_editor(package)
+        for window, control in ((studio.window, studio.open_button), (draft.window, draft.reset)):
+            assert window.pixel_size == (1216, 568)
+            assert control.bounds.bottom * window.scale < display.effective_work_height
+            assert control.bounds.right * window.scale < display.effective_work_width
+        assert draft.package() == package
+    finally:
+        studio.stop()
 
 
 def test_shared_palette_and_appearance_keep_each_cards_own_glow(studio):
@@ -384,7 +421,9 @@ def test_import_and_gallery_keep_focus_on_available_controls(studio, monkeypatch
     assert studio.window.focused_component is studio.open_button
 
 
-def test_comparison_slider_accessibility_matches_displayed_percentage(studio, monkeypatch, tmp_path):
+def test_comparison_slider_accessibility_matches_displayed_percentage(
+    studio, monkeypatch, tmp_path
+):
     card = studio.cards[1]
 
     def check(expected):

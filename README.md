@@ -64,6 +64,9 @@ Use `auto_height=True` in a layout to let the row grow as a form narrows.
 
 In the development checkout, Space, Return and keypad Enter activate focused
 buttons, checkboxes, radio buttons, switches and disclosure headers on macOS and X11.
+If you press a button or switch and release outside it, the next click or
+Space press works immediately. A parent can cancel activation by calling
+`prevent_default()` during capture of `pointer_down` or `pointer_up`.
 
 Project names and card headings now adjust their type size to the width of
 each appearance pane. Use `Label(..., font_size=31, min_font_size=16)` for
@@ -237,7 +240,8 @@ Use **Tło** to try a material against the northern lights (**Zorza**),
 sunrise on a lake (**Świt**) or fine ribbons of light (**Pryzmat**).
 The ribbons make it easy to see how much detail comes through the glass.
 The editor loads each extra background on first use and shares the texture
-between windows. Every window keeps its own selection.
+between windows. Every window keeps its own selection. **Świt** adjusts
+the crop on wide and narrow screens to keep the sun in the frame.
 
 ![Aurora with a glass card at sunrise](docs/screenshots/aurora-theme-editor.png)
 
@@ -258,8 +262,13 @@ If the primary monitor has less room, the editor can still use its preferred
 1110 × 706 size on a larger display. On Windows the client area and GPU
 surface use the window's actual display scale. Hiding and showing a window
 preserves your manual resize.
-At the minimum window size of 650 × 380, the preview clips the decorative
-layers and glow at its edges so they stay clear of the settings.
+Aurora and Studio światła now fit in a **600 × 280** logical client area.
+For example, a 1280 × 680 work area at 200% scale leaves room for a
+608 × 284 window and its frame. In short windows, the color swatches and
+HEX field share one row, the sliders keep their full width and the studio
+fades the glow behind its controls.
+
+![Compact Studio światła on Windows](docs/screenshots/aurora-compact.png)
 
 ![Tilted lavender glass over the Pryzmat background](docs/screenshots/aurora-effects.png)
 
@@ -275,6 +284,9 @@ Changing its opacity leaves the translucent interior unchanged.
 An **≈** beside an imported value means the handle shows the nearest
 step. Aurora keeps the full precision of the original setting until you
 edit it, even if both appearances put the handle at the same position.
+Drag back to the starting tick before releasing to keep both original
+values and your redo history. Screen readers get the same units and
+approximation mark as the visible labels.
 A solid finish can store zero blur. Switching it to glass or acrylic
 uses 1 px when no positive blur was stored.
 

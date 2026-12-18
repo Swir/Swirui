@@ -97,6 +97,20 @@ def image(app, key, art):
     )
 
 
+def edge_shade(app, *, top):
+    """Fade the glow under the toolbar without darkening the cards themselves."""
+    edge, clear = (0, 1) if top else (1, 0)
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="2" height="128">
+    <defs><linearGradient id="fade" x1="0" x2="0" y1="{edge}" y2="{clear}">
+    <stop stop-color="#0C1328" stop-opacity=".92"/>
+    <stop offset=".64" stop-color="#0C1328" stop-opacity=".85"/>
+    <stop offset="1" stop-color="#0C1328" stop-opacity="0"/>
+    </linearGradient></defs><rect width="2" height="128" fill="url(#fade)"/></svg>"""
+    shade = image(app, f"studio-edge-{edge}", decode_image(svg.encode(), width=2, height=128))
+    shade.fit = ImageFit.FILL
+    return shade
+
+
 @lru_cache(maxsize=6)
 def gallery_theme(number, light):
     """Prepare the six immutable palettes once, outside the slider's hot path."""
@@ -231,6 +245,18 @@ class Karta:
         # A tall, narrow window still needs a full line for the edit action.
         pad = min(14 + 12 * room, (width - 150) / 2)
         self.surface.bounds = Rect(x, y, width, h)
+        if h < 276:
+            self.art.bounds = Rect(x + 7, y + 27, width - 14, h - 147)
+            x += pad
+            width -= 2 * pad
+            self.index.bounds = Rect(x, y + 6, width, 20)
+            self.name_label.font_size = 21
+            self.name_label.bounds = Rect(x, y + h - 120, width, 28)
+            self.caption.bounds = Rect(x, y + h - 91, width - 48, 20)
+            self.level.bounds = Rect(x + width - 44, y + h - 91, 50, 20)
+            self.slider.bounds = Rect(x, y + h - 70, width, 22)
+            self.edit.bounds = Rect(x, y + h - 42, width, 32)
+            return
         self.art.bounds = Rect(x + 7, y + 33 + 10 * room, width - 14, h - 208 - 78 * room)
         x += pad
         width -= 2 * pad
@@ -254,8 +280,8 @@ class Studio(ui.App):
                 title="SwirUI · Studio światła",
                 width=1110,
                 height=706,
-                min_width=650,
-                min_height=380,
+                min_width=600,
+                min_height=280,
             )
         )
         self.artwork = None
@@ -263,6 +289,7 @@ class Studio(ui.App):
         self.root = ui.Panel(bounds=BOX, theme=PANEL)
         self.back = image(self, "noc", tlo())
         self.back.fit = ImageFit.COVER
+        self.back.z_index = -2
         self.title = ui.Label(
             "SwirUI    /    Studio światła",
             bounds=BOX,
@@ -296,9 +323,13 @@ class Studio(ui.App):
         )
         self.original.visible = self.gallery_button.visible = False
         self.light = ui.Switch("Jasny wariant", bounds=BOX, font_size=15)
-        self.preview = ui.Panel(bounds=BOX, background=Color(0, 0, 0, 0), clip_to_bounds=True)
+        # Keep the toolbar above the glow without changing keyboard traversal order.
+        self.preview = ui.Panel(bounds=BOX, background=Color(0, 0, 0, 0), z_index=-1)
         self.cards = [Karta(self, i, name) for i, name in enumerate(LIGHTS)]
         self.preview.add(*(c.surface for c in self.cards))
+        self.top_shade = edge_shade(self, top=True)
+        self.bottom_shade = edge_shade(self, top=False)
+        self.preview.add(self.top_shade, self.bottom_shade)
         self.root.add(
             self.back,
             self.title,
@@ -419,28 +450,37 @@ class Studio(ui.App):
 
     def layout(self, _=None):
         w, h = self.window.width, self.window.height
-        room = min(1, (h - 380) / 300)
+        room = min(1, max(0, (h - 380) / 300))
+        short = h < 380
         width = min(340, w * 0.275)
         pad = min(64, w * 0.044)
         # Leave space for the 64 px halo above and below full-size cards.
-        height = 276 + 166 * room
-        y = (h - height) / 2 + 3 * (1 - room)
+        height = min(h - 86, 276 + 166 * room)
+        y = (h - height) / 2 + (0 if short else 3 * (1 - room))
         spacing = min(440, (w - 2 * pad - width) / 2)
         with ui.state_transaction():
             self.root.bounds = self.back.bounds = Rect(0, 0, w, h)
-            top = 43 + 18 * room
-            footer = h - 41 - 20 * room
+            top = 37 if short else 43 + 18 * room
+            footer = h - 37 if short else h - 41 - 20 * room
             self.preview.bounds = Rect(0, top, w, footer - top)
+            self.top_shade.bounds = Rect(0, 0, w, y)
+            self.bottom_shade.bounds = Rect(0, y + height, w, h - y - height)
+            for shade in (self.top_shade, self.bottom_shade):
+                shade.opacity = min(1, max(0, (120 - shade.bounds.height) / 42))
+                shade.visible = shade.opacity > 0
+            self.title.text = "Studio światła" if w < 650 else "SwirUI    /    Studio światła"
             self.title.font_size = 19 + 4 * room
-            self.title.bounds = Rect(pad, 6 + 18 * room, w - 2 * pad - 348, 36)
-            self.same.bounds = self.original.bounds = Rect(w - pad - 334, 6 + 18 * room, 164, 36)
-            self.light.bounds = Rect(w - pad - 154, 6 + 18 * room, 156, 36)
+            header = 3 if short else 6 + 18 * room
+            line = 32 if short else 36
+            self.title.bounds = Rect(pad, header, w - 2 * pad - 348, line)
+            self.same.bounds = self.original.bounds = Rect(w - pad - 334, header, 164, line)
+            self.light.bounds = Rect(w - pad - 154, header, 156, line)
             showing_tip = self.note.text == self.tip
             self.note.bounds = Rect(pad, footer + 6, w - 2 * pad - 270, 25)
             if showing_tip:
                 self.note.text = self.tip
-            self.open_button.bounds = Rect(w - pad - 146, footer, 146, 36)
-            self.gallery_button.bounds = Rect(w - pad - 250, footer, 94, 36)
+            self.open_button.bounds = Rect(w - pad - 146, footer, 146, line)
+            self.gallery_button.bounds = Rect(w - pad - 250, footer, 94, line)
             for i, card in enumerate(self.cards):
                 card.layout((w - width) / 2 + (i - 1) * spacing, y, width, height, room)
 

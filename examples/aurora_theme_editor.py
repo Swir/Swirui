@@ -32,7 +32,7 @@ from swirui import (
     state_transaction,
 )
 from swirui.media import decode_image
-from swirui.rendering import Color, Rect, WgpuRenderer
+from swirui.rendering import Color, Point, Rect, WgpuRenderer
 from swirui.widgets import Image, ImageFit
 
 ACCENTS = {
@@ -333,8 +333,8 @@ class Aurora:
             title=f"Aurora · {self.initial_name}" if package else "Aurora · SwirUI",
             width=1110,
             height=706,
-            min_width=650,
-            min_height=380,
+            min_width=600,
+            min_height=280,
         )
         if artwork is None:
             artwork = night_sky()
@@ -352,6 +352,7 @@ class Aurora:
         self.brand = label("SwirUI    /    Aurora", 21, bold=True, white=True)
         self.card = ThemeSurface(bounds=EMPTY)
         self.heading = label("", 28, bold=True)
+        self.heading.min_font_size = 16
         self.separate = Switch(
             "Edytuj osobno",
             bounds=EMPTY,
@@ -371,6 +372,7 @@ class Aurora:
             "Zapisz motyw…", bounds=EMPTY, text_align="center", font_family="Segoe UI Semibold"
         )
         self.status = label("", 14, white=True)
+        self.status.min_font_size = 12
         self.card.add(self.heading, self.separate, self.caption, self.name, self.motion, self.save)
         # Przy dużym nachyleniu warstwy i poświata mogą wychodzić poza kartę.
         self.preview = Panel(bounds=EMPTY, clip_to_bounds=True)
@@ -386,6 +388,7 @@ class Aurora:
         self.past = deque(maxlen=64)
         self.future = deque(maxlen=64)
         self.drag_start = None
+        self.drag_origin = None
         self.undo_button = Button(
             "Cofnij",
             bounds=EMPTY,
@@ -539,7 +542,7 @@ class Aurora:
         self.fields.update(self.light_rows)
         for key, (_, _, slider, _) in self.fields.items():
             slider.on("changed", lambda _, k=key, s=slider: self.edit(k, s.value))
-            slider.on("pointer_capture_gained", self.begin_drag)
+            slider.on("pointer_capture_gained", lambda e, k=key: self.begin_drag(k, e.source.value))
             slider.on("pointer_capture_lost", self.end_drag)
         self.light = Switch("Jasny wariant", bounds=EMPTY)
         self.root.add(self.light, self.reset)
@@ -611,6 +614,23 @@ class Aurora:
         button.text = "Tło" if compact else f"Tło · {self.backdrop}"
         button.accessible_description = f"Bieżące tło: {self.backdrop}"
 
+    def position_background(self):
+        x = y = 0.5
+        if self.backdrop == "Świt":
+            # COVER crops one axis. Keep the original framing until the sun in
+            # the 900 × 800 drawing approaches the toolbar or the right edge.
+            width, height = self.sky.bounds.width, self.sky.bounds.height
+            scale = max(width / 900, height / 800)
+            crop_x, crop_y = 900 * scale - width, 800 * scale - height
+            if crop_x > 0:
+                sun_right = (615 + 35) * scale
+                x = min(1, max(0.5, (sun_right - 0.85 * width) / crop_x))
+            if crop_y > 0:
+                sun_top = (155 - 35) * scale
+                clearance = self.open_button.bounds.bottom + 8
+                y = max(0, min(0.5, (sun_top - clearance) / crop_y))
+        self.sky.image_position = Point(x, y)
+
     def change_background(self, _):
         names = ("Zorza", "Świt", "Pryzmat")
         target = names[(names.index(self.backdrop) + 1) % len(names)]
@@ -630,6 +650,7 @@ class Aurora:
             self.sky.resource_id = key
             self.sky.set_pixel_size(*size)
             self.sky.accessible_name = target
+            self.position_background()
             self.update_background_label(self.background_button.bounds.width < 100)
             if self.status.text.startswith("Nie można wczytać tła"):
                 self.status.text = (
@@ -661,11 +682,13 @@ class Aurora:
             if before is not None:
                 self.remember(before)
 
-    def begin_drag(self, _):
+    def begin_drag(self, key, tick):
         self.drag_start = self.snapshot()
+        self.drag_origin = (key, tick)
 
     def end_drag(self, _):
         before, self.drag_start = self.drag_start, None
+        self.drag_origin = None
         if before is not None:
             self.remember(before)
 
@@ -939,7 +962,14 @@ class Aurora:
         if self._loading:
             return
         with self.editing():
-            self.update_designs({key: value})
+            if self.drag_start is not None and self.drag_origin == (key, value):
+                # The starting tick may represent a fractional setting, and
+                # the other appearance may have started at a different value.
+                for design, original in zip(self.designs, self.drag_start.designs, strict=True):
+                    design[key] = original[key]
+                self.sync_sliders((key,))
+            else:
+                self.update_designs({key: value})
             self.refresh()
 
     def enable_slider(self, slider, enabled):
@@ -1060,64 +1090,89 @@ class Aurora:
         x, width = left + pad, side - 2 * pad
         # Skróć odstępy na ekranach o dużej skali, zachowując rozmiar uchwytów.
         room = min(1, max(0, (h - 380) / 230))
-        inset = min(32, max(18, (left - 278) * 0.2))
+        narrow, short = w < 650, h < 380
+        inset = 12 if narrow else min(32, max(18, (left - 278) * 0.2))
         card_width = min(440, left - 3 * inset)
-        card_height = 240 + 78 * room
-        cx, cy = (left - card_width) / 2 - 5, (h - card_height) / 2 - 3
+        card_height = min(h - 88, 240 + 78 * room)
+        cx = (left - card_width) / 2 - 5
+        cy = (h - card_height) / 2 - (0 if short else 3)
         inner = card_width - 2 * inset
         top = max(0, (h - 706) / 2)
-        start = top + 59 + 44 * room
-        bottom = min(h - 44 - 24 * room, top + 630)
-        row_height = 21 + 6 * room
-        track_height = 22 + 14 * room
+        start = 38 if short else top + 59 + 44 * room
+        bottom = h - 34 if short else min(h - 44 - 24 * room, top + 630)
+        row_height = 16 if short else 21 + 6 * room
+        track_height = min(22, (bottom - start) / 6 - 16.5) if short else 22 + 14 * room
         with state_transaction():
             self.root.bounds = Rect(0, 0, w, h)
             self.preview.bounds = self.sky.bounds = Rect(0, 0, left, h)
-            header_y = 12 + 15 * room
+            header_y = 6 if short else 12 + 15 * room
+            button_height = 30 if short else 34
             compact = left - 2 * inset < 560
             self.brand.text = "Aurora" if compact else "SwirUI    /    Aurora"
-            self.brand.font_size = 19 if compact else 21
             self.update_background_label(compact)
             right = left - inset
-            for button, space in (
-                (self.open_button, 74 if compact else 100),
-                (self.background_button, 41 if compact else 112),
-                (self.redo_button, 55 if compact else 68),
-                (self.undo_button, 55 if compact else 68),
-            ):
+            toolbar = self.open_button, self.background_button, self.redo_button, self.undo_button
+            if narrow:
+                widths, spacing, size = (66, 36, 49, 49), 4, 17
+            elif compact:
+                widths, spacing, size = (74, 41, 55, 55), 5, 19
+            else:
+                widths, spacing, size = (100, 112, 68, 68), 8, 21
+            self.brand.font_size = size
+            for button, space in zip(toolbar, widths, strict=True):
                 right -= space
-                button.bounds = Rect(right, header_y, space, 34)
-                right -= 5 if compact else 8
-            self.brand.bounds = Rect(inset, header_y, right - inset, 34)
+                button.bounds = Rect(right, header_y, space, button_height)
+                right -= spacing
+            self.brand.bounds = Rect(inset, header_y, right - inset, button_height)
+            self.position_background()
             self.card.bounds = Rect(cx, cy, card_width, card_height)
             self.heading.font_size = 24 + 4 * room
-            header_y = cy + 15 + 12 * room
+            # The short card keeps every action visible without shrinking text inputs.
+            tight = max(0, (240 - card_height) / 48)
+            header_y = cy + 15 + 12 * room - 9 * tight
             self.heading.bounds = Rect(cx + inset, header_y, inner - 164, 36 + 12 * room)
             self.update_heading()
             self.separate.bounds = Rect(cx + inset + inner - 155, header_y + 6 * room, 155, 36)
-            self.caption.bounds = Rect(cx + inset, cy + 57 + 35 * room, inner, 25)
-            self.name.bounds = Rect(cx + inset, cy + 86 + 38 * room, inner, 38 + 10 * room)
-            self.motion.bounds = Rect(cx + inset, cy + 134 + 53 * room, inner, 36)
-            self.save.bounds = Rect(cx + inset, cy + 181 + 59 * room, inner, 39 + 9 * room)
+            self.caption.bounds = Rect(cx + inset, cy + 57 + 35 * room - 14 * tight, inner, 25)
+            self.name.bounds = Rect(
+                cx + inset, cy + 86 + 38 * room - 18 * tight, inner, 38 + 10 * room
+            )
+            self.motion.bounds = Rect(cx + inset, cy + 134 + 53 * room - 27 * tight, inner, 36)
+            self.save.bounds = Rect(
+                cx + inset, cy + 181 + 59 * room - 37 * tight, inner, 39 + 9 * room
+            )
             self.status.bounds = Rect(inset, h - 37 - 19 * room, left - 2 * inset, 30)
             tab_width = (width - 12) / 3
-            tab_y = top + 10 + 20 * room
+            tab_y = 4 if short else top + 10 + 20 * room
             for i, (button, _) in enumerate(self.panels):
-                button.bounds = Rect(x + i * (tab_width + 6), tab_y, tab_width, 34 + 10 * room)
+                button.bounds = Rect(
+                    x + i * (tab_width + 6), tab_y, tab_width, button_height + 10 * room
+                )
             y = start
             gap = (bottom - start) / 5
+            # At high DPI, put swatches and HEX on a single line. Keep the sliders
+            # full-width so all percentage steps can still be reached with a pointer.
+            for caption in (self.accent_title, self.material_title, self.preset_title):
+                caption.visible = not short
+            small_font = 13 if h < 300 else 14
+            for title, value, _, _ in self.fields.values():
+                title.font_size = small_font if short else 16
+                value.font_size = small_font if short else 15
             self.accent_title.bounds = Rect(x, y, width - 100, row_height)
-            self.hex_input.bounds = Rect(x + width - 98, y - 5, 98, 26 + 6 * room)
-            diameter = 26 + 10 * room
+            self.hex_input.bounds = Rect(
+                x + width - 98, y + (4 if short else -5), 98, 26 + 6 * room
+            )
+            diameter = 23 if short else 26 + 10 * room
+            span = width - 106 if short else width
+            swatch_y = y + 6 if short else y + diameter
             for i, button in enumerate(self.swatches.values()):
-                button.bounds = Rect(
-                    x + (width - diameter) * i / 5, y + diameter, diameter, diameter
-                )
+                button.bounds = Rect(x + (span - diameter) * i / 5, swatch_y, diameter, diameter)
             y += gap
             self.material_title.bounds = Rect(x, y, width, row_height)
+            offset = 3 if short else 23 + 11 * room
             for i, button in enumerate(self.kinds.values()):
                 button.bounds = Rect(
-                    x + (width + 8) * i / 3, y + 23 + 11 * room, (width - 16) / 3, 28 + 12 * room
+                    x + (width + 8) * i / 3, y + offset, (width - 16) / 3, 28 + 12 * room
                 )
             for title, value, slider, _ in self.sliders:
                 y += gap
@@ -1129,17 +1184,19 @@ class Aurora:
                     row_y = start + i * (bottom - start) / count
                     title.bounds = Rect(x, row_y, width - 76, row_height)
                     value.bounds = Rect(x + width - 66, row_y, 66, row_height)
-                    slider.bounds = Rect(x, row_y + row_height + 1, width, track_height)
+                    slider.bounds = Rect(
+                        x, row_y + row_height + (0 if short else 1), width, track_height
+                    )
             self.preset_title.bounds = Rect(x, bottom - gap, width, row_height)
             for i, button in enumerate(self.presets.values()):
                 button.bounds = Rect(
                     x + i * (tab_width + 6),
-                    bottom - gap + 23 + 11 * room,
+                    bottom - gap + offset,
                     tab_width,
                     28 + 12 * room,
                 )
-            self.light.bounds = Rect(x, bottom, width - 106, 34 + 4 * room)
-            self.reset.bounds = Rect(x + width - 100, bottom, 100, 34 + 4 * room)
+            self.light.bounds = Rect(x, bottom, width - 106, button_height + 4 * room)
+            self.reset.bounds = Rect(x + width - 100, bottom, 100, button_height + 4 * room)
 
 
 def main(argv=None):

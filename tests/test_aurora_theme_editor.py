@@ -10,7 +10,7 @@ import pytest
 
 from swirui import App, Theme, ThemePackage, Window, build_accessibility_tree
 from swirui.platforms import DisplayInfo, NullPlatformBackend
-from swirui.rendering import WgpuRenderer
+from swirui.rendering import Point, WgpuRenderer
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "aurora_theme_editor.py"
 
@@ -649,6 +649,50 @@ def test_initial_client_size_respects_the_primary_work_area(monkeypatch, scale):
             assert editor.card.bounds.right < editor.appearance_button.bounds.x
     finally:
         app.stop()
+
+
+def test_compact_layout_keeps_controls_reachable_and_restores_labels(editor):
+    window = editor.window
+    original = editor.package()
+    for width, height in ((600, 280), (608, 284), (650, 342), (1110, 379), (600, 706), (1110, 706)):
+        window.resize(width, height)
+        assert (window.width, window.height) == (width, height)
+        assert editor.brand.bounds.right < editor.undo_button.bounds.x
+        assert editor.open_button.bounds.bottom < editor.card.bounds.y
+        assert editor.heading.bounds.right < editor.separate.bounds.x
+        assert editor.separate.bounds.bottom < editor.caption.bounds.y
+        assert editor.caption.bounds.bottom <= editor.name.bounds.y
+        assert editor.name.bounds.bottom < editor.motion.bounds.y
+        assert editor.motion.bounds.bottom < editor.save.bounds.y
+        assert editor.save.bounds.bottom < editor.card.bounds.bottom < editor.status.bounds.y
+        assert (
+            editor.hex_input.bounds.x
+            > max(button.bounds.right for button in editor.swatches.values())
+            or editor.hex_input.bounds.bottom <= next(iter(editor.swatches.values())).bounds.y
+        )
+        for tab, panel in editor.panels:
+            tab.emit("click")
+            assert panel.visible
+            bottom = tab.bounds.bottom
+            for title, value, slider, _ in editor.fields.values():
+                if slider.parent is not panel:
+                    continue
+                assert bottom < title.bounds.y
+                assert title.bounds.right < value.bounds.x
+                assert title.bounds.bottom <= slider.bounds.y
+                assert slider.bounds.height >= slider.thumb_size
+                bottom = slider.bounds.bottom
+            assert bottom < editor.light.bounds.y
+            for widget in (*panel.children, editor.save, editor.reset, editor.light):
+                if not widget.visible or not widget.focusable or not widget.enabled:
+                    continue
+                b = widget.bounds
+                assert 0 <= b.x < b.right <= width and 0 <= b.y < b.bottom <= height
+                hit = window.scene.hit_test(Point(b.x + b.width / 2, b.y + b.height / 2))
+                assert hit.key == widget.key
+    assert editor.accent_title.visible and editor.material_title.visible
+    assert editor.preset_title.visible
+    assert editor.package() == original
 
 
 def test_switching_panels_moves_focus_out_of_the_hidden_panel(editor):
