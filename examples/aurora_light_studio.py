@@ -436,6 +436,11 @@ class Studio(ui.App):
         if self.updating_controls:
             return
         with ui.state_transaction():
+            # A toolbar mode change can happen during a drag. Its old anchor
+            # belongs to the previous design, not the newly displayed one.
+            captured = self.window.pointer_capture_component
+            if captured is not None and any(captured is card.slider for card in self.cards):
+                self.window.release_pointer_capture(captured)
             for card in self.cards:
                 card.refresh()
             self.note.text = self.tip

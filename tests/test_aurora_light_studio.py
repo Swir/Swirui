@@ -9,7 +9,13 @@ from unittest.mock import Mock
 import pytest
 
 from swirui import SurfaceInteraction, ThemePackage, Window, build_accessibility_tree
-from swirui.platforms import DisplayInfo, NullPlatformBackend
+from swirui.platforms import (
+    DisplayInfo,
+    NullPlatformBackend,
+    PlatformEvent,
+    PlatformEventKind,
+    PointerButton,
+)
 from swirui.rendering import NullRenderer, Point
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -529,3 +535,46 @@ def test_import_and_gallery_refresh_each_card_once(studio, monkeypatch, tmp_path
     studio.show_gallery(None)
     assert [refresh.call_count for refresh in refreshes] == [1, 1, 1]
     assert [card.package() for card in studio.cards] == gallery
+
+
+@pytest.mark.parametrize("mode", ["variant", "import", "gallery"])
+def test_mode_change_ends_glow_drag_before_editing_another_design(
+    studio, monkeypatch, tmp_path, mode
+):
+    if mode != "import":
+        _open_sample(studio, monkeypatch, tmp_path)
+    card = studio.cards[1]
+    window = studio.window
+    slider = card.slider
+    left, right, y = slider._track_geometry()
+
+    def pointer(kind, value):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=left + (right - left) * value / 100,
+            y=y, button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, 32)
+    assert window.pointer_capture_component is slider
+    pointer(PlatformEventKind.POINTER_MOVE, 47)
+    assert slider.value == 47
+    if mode == "variant":
+        studio.light.checked = not studio.light.checked
+    elif mode == "import":
+        _open_sample(studio, monkeypatch, tmp_path)
+    else:
+        studio.show_gallery(None)
+    expected = card.package()
+    assert window.pointer_capture_component is None
+    assert window.focused_component is slider
+    pointer(PlatformEventKind.POINTER_MOVE, 65)
+    pointer(PlatformEventKind.POINTER_UP, 75)
+    assert card.package() == expected
+    assert card.surface.theme == expected.default
+    assert slider.value == 32
+
+    pointer(PlatformEventKind.POINTER_DOWN, 32)
+    pointer(PlatformEventKind.POINTER_UP, 52)
+    assert slider.value == 52
+    assert card.surface.theme.surface_style.glow_opacity == 0.52
+    assert window.pointer_capture_component is None
