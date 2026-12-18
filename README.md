@@ -221,6 +221,10 @@ Run `python examples/interactive_charts_demo.py` to try the interactive line
 chart. Resize the window to change the plot area while keeping the selected
 point and zoomed view.
 
+For `CandlestickChart`, `set_points(...)` replaces the OHLC dataset and resets
+selection and zoom when the data changes, just like replacing a cartesian series.
+Passing identical points keeps the current interaction state.
+
 The compact console leaves more room for your canvas. A centered material
 preview keeps useful proportions at desktop and compact window sizes.
 
