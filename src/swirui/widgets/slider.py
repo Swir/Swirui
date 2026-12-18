@@ -13,6 +13,7 @@ from swirui.core import (
     Component,
     Event,
     build_accessibility_tree,
+    state_transaction,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
@@ -200,13 +201,11 @@ class _SliderBase(Widget):
             raw = self._value_from_x(native.x)
             start = self._select_drag_thumb(raw)
             thumb = self._thumb_bounds(start)
-            if native.y is not None and thumb.contains(Point(native.x, native.y)):
-                self._drag_anchor = (native.x, start)
-                self._update_drag(start, event)
-            else:
-                self._drag_anchor = None
-                self._update_drag(raw, event)
-            self.invalidate(reason="pointer_down")
+            grabbed = native.y is not None and thumb.contains(Point(native.x, native.y))
+            self._drag_anchor = (native.x, start) if grabbed else None
+            with state_transaction():
+                self._update_drag(start if grabbed else raw, event)
+                self.invalidate(reason="pointer_down")
 
     def _on_pointer_move(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
@@ -218,9 +217,10 @@ class _SliderBase(Widget):
         if not self._dragging or native is None or native.button is not PointerButton.LEFT:
             return
         self._dragging = False
-        if self.enabled and native.x is not None:
-            self._update_drag(self._drag_value(native.x), event)
-        self.invalidate(reason="pointer_up")
+        with state_transaction():
+            if self.enabled and native.x is not None:
+                self._update_drag(self._drag_value(native.x), event)
+            self.invalidate(reason="pointer_up")
 
     @abstractmethod
     def _select_drag_thumb(self, value: float) -> float:
@@ -438,8 +438,10 @@ class Slider(_SliderBase):
         old_value = self._value
         self._value = normalized
         self._sync_accessibility()
-        self.invalidate(reason="value")
-        self.emit("changed", old_value=old_value, value=normalized, input_event=input_event)
+        # Publish the new thumb and any controls updated by listeners in the same scene.
+        with state_transaction():
+            self.invalidate(reason="value")
+            self.emit("changed", old_value=old_value, value=normalized, input_event=input_event)
 
     def _sync_accessibility(self) -> None:
         self.accessible_value = self._value
@@ -642,16 +644,17 @@ class RangeSlider(_SliderBase):
                 self.invalidate(reason="active_thumb")
             return
         self._sync_accessibility()
-        self.invalidate(reason="value")
-        self.emit(
-            "changed",
-            old_lower=old_lower,
-            old_upper=old_upper,
-            lower_value=self._lower_value,
-            upper_value=self._upper_value,
-            active_thumb=thumb,
-            input_event=input_event,
-        )
+        with state_transaction():
+            self.invalidate(reason="value")
+            self.emit(
+                "changed",
+                old_lower=old_lower,
+                old_upper=old_upper,
+                lower_value=self._lower_value,
+                upper_value=self._upper_value,
+                active_thumb=thumb,
+                input_event=input_event,
+            )
 
     def _sync_accessibility(self) -> None:
         self.accessible_value = None

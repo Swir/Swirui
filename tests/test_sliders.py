@@ -5,12 +5,14 @@ from swirui import (
     FUTURE_LIGHT,
     Button,
     Component,
+    Label,
     Modal,
     RangeSlider,
     Slider,
     Window,
     build_accessibility_tree,
     mount,
+    state_transaction,
 )
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import (
@@ -48,6 +50,54 @@ def _key(window: Window, key_code: int, *, shift: bool = False) -> None:
             shift=shift,
         )
     )
+
+
+@pytest.mark.parametrize("interval", [False, True])
+def test_slider_and_dependent_label_commit_one_scene_per_change(interval):
+    window = Window(width=420, height=180)
+    bounds = Rect(20, 20, 300, 44)
+    slider = RangeSlider(bounds=bounds) if interval else Slider(bounds=bounds, value=25)
+    label = Label("25", bounds=Rect(20, 80, 300, 40))
+    root = Component("root")
+    root.add(slider, label)
+    mount(window, root)
+    window.focus_component(slider)
+    _pointer(window, PlatformEventKind.POINTER_MOVE, x=90, y=42)
+
+    def value():
+        return slider.lower_value if interval else slider.value
+
+    changes = []
+    scenes = []
+
+    def update(_event):
+        changes.append(value())
+        label.text = str(int(value()))
+
+    slider.on("changed", update)
+    window.on("scene_changed", lambda _: scenes.append((value(), label.text)))
+
+    if interval:
+        slider.lower_value = 26
+    else:
+        slider.value = 26
+    assert scenes == [(26, "26")]
+    _key(window, 0x27)
+    assert scenes[-1] == (27, "27")
+    for kind, x in (
+        (PlatformEventKind.POINTER_DOWN, 60),
+        (PlatformEventKind.POINTER_MOVE, 85),
+        (PlatformEventKind.POINTER_UP, 100),
+    ):
+        _pointer(window, kind, x=x, y=42)
+    assert len(changes) == 5
+    assert scenes == [(v, str(int(v))) for v in changes]
+    with state_transaction():
+        _key(window, 0x27)
+        _key(window, 0x27)
+        assert len(changes) == 7
+        assert len(scenes) == 5
+    assert scenes[5:] == [(value(), str(int(value())))]
 
 
 def test_slider_compiles_visuals_and_numeric_accessibility() -> None:

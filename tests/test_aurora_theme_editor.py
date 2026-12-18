@@ -25,6 +25,20 @@ def editor(monkeypatch):
         app.stop()
 
 
+def test_tint_change_never_exposes_a_stale_preview(editor):
+    scenes = []
+    editor.window.on(
+        "scene_changed",
+        lambda _: scenes.append((
+            editor.tint.value,
+            editor.sliders[2][1].text,
+            editor.card.theme.surface_style.tint_opacity,
+        )),
+    )
+    editor.tint.value = 81
+    assert scenes == [(81, "81%", 0.81)]
+
+
 def test_export_uses_the_preview_for_both_appearances(editor, tmp_path, monkeypatch):
     target = tmp_path / "theme.json"
     monkeypatch.setattr(Window, "choose_save_file", Mock(return_value=target))
