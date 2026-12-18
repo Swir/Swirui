@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 
 from swirui.core import AccessibilityNode, AccessibilityRole
@@ -132,6 +132,7 @@ class ScatterChart(Widget):
         self._y_max = _finite_optional(y_max, "y_max")
         _validate_domain_pair(self._x_min, self._x_max, "x")
         _validate_domain_pair(self._y_min, self._y_max, "y")
+        self._validate_series_domains(self._series)
 
     @property
     def series(self) -> tuple[ScatterSeries, ...]:
@@ -157,9 +158,24 @@ class ScatterChart(Widget):
             max(0.0, self.bounds.bottom - top - 34.0),
         )
 
+    def _validate_series_domains(self, series: Sequence[ScatterSeries]) -> None:
+        _validate_partial_domain(
+            (point.x for item in series for point in item.points),
+            self._x_min,
+            self._x_max,
+            "chart",
+        )
+        _validate_partial_domain(
+            (point.y for item in series for point in item.points),
+            self._y_min,
+            self._y_max,
+            "chart",
+        )
+
     def set_series(self, series: Sequence[ScatterSeries]) -> None:
         normalized = _validate_scatter_series(series)
         if normalized != self._series:
+            self._validate_series_domains(normalized)
             self._series = normalized
             self.invalidate(reason="scatter_series")
 
@@ -284,6 +300,7 @@ class HeatmapChart(Widget):
         self._min_value = _finite_optional(min_value, "min_value")
         self._max_value = _finite_optional(max_value, "max_value")
         _validate_domain_pair(self._min_value, self._max_value, "heatmap")
+        self._validate_cell_domain(self._cells)
 
     @property
     def cells(self) -> tuple[HeatmapCell, ...]:
@@ -306,9 +323,15 @@ class HeatmapChart(Widget):
             raise ValueError("Configured heatmap value domain is invalid.")
         return low, high
 
+    def _validate_cell_domain(self, cells: Sequence[HeatmapCell]) -> None:
+        _validate_partial_domain(
+            (cell.value for cell in cells), self._min_value, self._max_value, "heatmap value"
+        )
+
     def set_cells(self, cells: Sequence[HeatmapCell]) -> None:
         normalized = _validate_heatmap_cells(cells)
         if normalized != self._cells:
+            self._validate_cell_domain(normalized)
             self._cells = normalized
             self.invalidate(reason="heatmap_cells")
 
@@ -662,6 +685,16 @@ def _domain(
         padding = max(1.0, abs(low) * 0.1)
         low, high = low - padding, high + padding
     return low, high
+
+
+def _validate_partial_domain(
+    values: Iterable[float], low: float | None, high: float | None, axis: str
+) -> None:
+    # With one automatic endpoint, reject an inverted domain before publishing data.
+    if low is not None and high is None and all(value < low for value in values):
+        raise ValueError(f"Configured {axis} domain is invalid.")
+    if high is not None and low is None and all(value > high for value in values):
+        raise ValueError(f"Configured {axis} domain is invalid.")
 
 
 def _finite_optional(value: float | None, name: str) -> float | None:
