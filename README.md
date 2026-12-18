@@ -210,12 +210,22 @@ to keep the layers still.
 
 ![Aurora theme editor with a glass card over a mountain landscape](docs/screenshots/aurora-theme-editor.png)
 
+Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
+shadow elevation, glow and background blur. Set **Głębia** above zero in
+**Wygląd** to enable the perspective controls. Glass and acrylic support
+blur. **Przywróć** resets both panels and keeps the name you entered.
+The editor adapts its starting size to your display scale and work area.
+
+![Aurora preview with lavender lighting and tilted layers](docs/screenshots/aurora-effects.png)
+
 Select **Zapisz motyw…** to save a JSON file with both appearances.
 **Jasny wariant** chooses which one opens by default. Apply the saved
 theme to a root component in your own app with
 `root.theme = ThemePackage.load("aurora.json").default`.
 Use a `ThemeSurface` for the card material and projected depth layers.
 The mountain artwork belongs to the example and stays out of the theme file.
+The [slider benchmark](benchmarks/aurora_sliders.py) counts scene updates
+and measures CPU time during a sweep across 100 tint values.
 
 ### Materials, depth and your own visual identity
 
