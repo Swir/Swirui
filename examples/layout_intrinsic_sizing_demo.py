@@ -1,7 +1,7 @@
 """Show content-driven retained sizing and constrained text reflow."""
 
 from swirui import Button, Column, CrossAxisAlignment, Insets, Label, Row, Window, mount
-from swirui.rendering import Rect
+from swirui.rendering import Rect, Size
 
 
 def build_demo() -> tuple[Window, Column]:
@@ -65,4 +65,4 @@ if __name__ == "__main__":
     window, root = build_demo()
     runtime = mount(window, root)
     print(f"Scene generation: {runtime.generation}")
-    print(f"Measured root: {root.measure(window.logical_size)}")
+    print(f"Measured root: {root.measure(Size(window.width, window.height))}")
