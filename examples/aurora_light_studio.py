@@ -225,7 +225,8 @@ class Karta:
                 self.art.resource_id = "Łuna" if self.app.same.checked else self.name
 
     def layout(self, x, y, width, h, room):
-        pad = 14 + 12 * room
+        # A tall, narrow window still needs a full line for the edit action.
+        pad = min(14 + 12 * room, (width - 150) / 2)
         self.surface.bounds = Rect(x, y, width, h)
         self.art.bounds = Rect(x + 7, y + 33 + 10 * room, width - 14, h - 208 - 78 * room)
         x += pad
@@ -321,11 +322,15 @@ class Studio(ui.App):
         if self.source is None:
             return "Porównaj światło lub wczytaj własny motyw."
         name = " ".join(self.source.name.split())
-        if len(name) > 25:
-            name = name[:24] + "…"
+        compact = self.note.bounds.width < 465
+        limit = 12 if compact else 21
+        if len(name) > limit:
+            name = name[: limit - 1] + "…"
         if self.original.checked:
             return f"{name}    /    Oryginał"
         variant = "jasny" if self.light.checked else "ciemny"
+        if compact:
+            return f"{name}  /  Wariant {variant}"
         return f"{name}    /    Edytujesz tylko wariant {variant}"
 
     def open_theme(self, _):
@@ -421,7 +426,10 @@ class Studio(ui.App):
             self.title.bounds = Rect(pad, 6 + 18 * room, w - 2 * pad - 348, 36)
             self.same.bounds = self.original.bounds = Rect(w - pad - 334, 6 + 18 * room, 164, 36)
             self.light.bounds = Rect(w - pad - 154, 6 + 18 * room, 156, 36)
+            showing_tip = self.note.text == self.tip
             self.note.bounds = Rect(pad, footer + 6, w - 2 * pad - 270, 25)
+            if showing_tip:
+                self.note.text = self.tip
             self.open_button.bounds = Rect(w - pad - 146, footer, 146, 36)
             self.gallery_button.bounds = Rect(w - pad - 250, footer, 94, 36)
             for i, card in enumerate(self.cards):

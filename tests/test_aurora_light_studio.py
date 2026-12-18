@@ -108,6 +108,28 @@ def _open_sample(studio, monkeypatch, tmp_path, default="light"):
     return source
 
 
+def test_narrow_studio_fits_the_edit_buttons_and_long_theme_name(studio, tmp_path, monkeypatch):
+    source = replace(studio.cards[1].package(), name="Dłuższa nazwa projektu nad morzem")
+    path = tmp_path / "long.json"
+    source.save(path)
+    monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+    studio.open_button.emit("click")
+    full = studio.note.text
+    for height in (706, 380):
+        studio.window.resize(650, height)
+        for card in studio.cards:
+            assert card.edit.bounds.width >= 150
+            assert card.edit.bounds.right <= card.surface.bounds.right
+        assert studio.note.text == studio.tip and "…" in studio.tip
+        assert len(studio.tip) <= 33 and studio.tip.endswith("ciemny")
+        assert studio.note.bounds.right < studio.gallery_button.bounds.x
+    studio.window.resize(1110, 706)
+    assert studio.note.text == full
+    studio.note.text = "Błąd odczytu"
+    studio.window.resize(650, 706)
+    assert studio.note.text == "Błąd odczytu" and studio.source == source
+
+
 def test_imported_presets_only_replace_active_lighting_and_open_in_aurora(
     studio, monkeypatch, tmp_path
 ):
