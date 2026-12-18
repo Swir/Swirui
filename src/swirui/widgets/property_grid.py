@@ -560,7 +560,7 @@ class PropertyGrid(Widget):
             return
         if platform_event.alt or platform_event.ctrl or platform_event.meta:
             return
-        key_code = platform_event.key_code
+        key_code = platform_event.editing_key_code
         if self._editing_index is not None:
             if key_code == _VK_ESCAPE:
                 self.cancel_edit()

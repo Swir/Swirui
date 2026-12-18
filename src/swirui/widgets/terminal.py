@@ -521,12 +521,12 @@ class Terminal(Widget):
         if event.source is not self or event.default_prevented:
             return
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if not self.enabled or platform_event is None:
             return
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         if key == _VK_RETURN:
             self.submit(input_event=event)
         elif key == _VK_BACK:

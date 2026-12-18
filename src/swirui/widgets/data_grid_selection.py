@@ -274,7 +274,7 @@ class DataGrid(_DataGrid):
             and not platform_event.alt
             and not platform_event.meta
             and platform_event.ctrl
-            and platform_event.key_code == _VK_A
+            and platform_event.editing_key_code == _VK_A
         ):
             self.select_all(ensure_visible=False)
             event.prevent_default()
@@ -286,7 +286,7 @@ class DataGrid(_DataGrid):
             and not platform_event.alt
             and not platform_event.meta
             and platform_event.ctrl
-            and platform_event.key_code == _VK_SPACE
+            and platform_event.editing_key_code == _VK_SPACE
             and self._selected_index is not None
         ):
             self.select_row(self._selected_index, toggle=True, ensure_visible=True)
@@ -300,7 +300,7 @@ class DataGrid(_DataGrid):
             and not platform_event.ctrl
             and not platform_event.alt
             and not platform_event.meta
-            and platform_event.key_code in _ROW_NAVIGATION_KEYS
+            and platform_event.editing_key_code in _ROW_NAVIGATION_KEYS
         )
         try:
             super()._on_key_down(event)

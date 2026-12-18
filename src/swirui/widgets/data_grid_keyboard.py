@@ -152,7 +152,7 @@ class DataGrid(_DataGrid):
             and not platform_event.ctrl
             and not platform_event.alt
             and not platform_event.meta
-            and platform_event.key_code in (_VK_LEFT, _VK_RIGHT)
+            and platform_event.editing_key_code in (_VK_LEFT, _VK_RIGHT)
         ):
             if not self.rows:
                 return
@@ -164,7 +164,7 @@ class DataGrid(_DataGrid):
                 target_index = 0
             else:
                 current_index = self._column_index(current_key)
-                direction = -1 if platform_event.key_code == _VK_LEFT else 1
+                direction = -1 if platform_event.editing_key_code == _VK_LEFT else 1
                 target_index = min(len(self.columns) - 1, max(0, current_index + direction))
             self._set_active_column(
                 self.columns[target_index].key,
@@ -177,7 +177,7 @@ class DataGrid(_DataGrid):
 
         if (
             platform_event is not None
-            and platform_event.key_code in _ROW_NAVIGATION_KEYS
+            and platform_event.editing_key_code in _ROW_NAVIGATION_KEYS
             and not platform_event.ctrl
             and not platform_event.alt
             and not platform_event.meta

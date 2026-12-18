@@ -639,7 +639,7 @@ class DataGrid(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key_code = platform_event.key_code
+        key_code = platform_event.editing_key_code
         current = self._selected_index
         if key_code == _VK_HOME:
             target = 0

@@ -391,10 +391,10 @@ class DataGrid(_DataGrid):
 
     def _on_key_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if not self.enabled or platform_event is None:
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         if self.is_editing:
             if platform_event.ctrl or platform_event.alt or platform_event.meta:
                 return
