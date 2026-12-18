@@ -297,3 +297,50 @@ def test_badge_and_tooltip_validation_reject_invalid_geometry() -> None:
         Badge("bad", bounds=Rect(0.0, 0.0, 80.0, 24.0), font_size=0.0)
     with pytest.raises(ValueError, match="padding"):
         Tooltip("bad", bounds=Rect(0.0, 0.0, 100.0, 30.0), padding=float("nan"))
+
+
+@pytest.mark.parametrize("attribute", ["visible", "enabled"])
+def test_tooltip_tracks_new_ancestors_when_target_container_moves(attribute):
+    button = Button("Inspect", bounds=Rect(0, 0, 100, 32))
+    container = Component().add(button)
+    old_parent = Component().add(container)
+    new_parent = Component()
+    tooltip = Tooltip("Help", target=button, bounds=Rect(0, 40, 120, 32))
+    button.emit("focus_gained")
+    assert tooltip.is_open
+
+    new_parent.add(container)
+    assert tooltip.is_open
+    setattr(old_parent, attribute, False)
+    assert tooltip.is_open
+    setattr(new_parent, attribute, False)
+    assert not tooltip.is_open
+    setattr(new_parent, attribute, True)
+    assert not tooltip.is_open
+    button.emit("focus_gained")
+    assert tooltip.is_open
+
+    tooltip.detach()
+    tooltip.show()
+    setattr(new_parent, attribute, False)
+    assert tooltip.is_open
+
+
+@pytest.mark.parametrize("attribute", ["visible", "enabled"])
+def test_tooltip_does_not_restore_stale_focus_after_move_to_unavailable_parent(attribute):
+    button = Button("Inspect", bounds=Rect(0, 0, 100, 32))
+    container = Component().add(button)
+    parent = Component()
+    setattr(parent, attribute, False)
+    tooltip = Tooltip("Help", target=button, bounds=Rect(0, 40, 120, 32))
+    button.emit("focus_gained")
+    assert tooltip.is_open
+
+    parent.add(container)
+    assert not tooltip.is_open
+    setattr(parent, attribute, True)
+    assert not tooltip.is_open
+    button.emit("pointer_leave")
+    assert not tooltip.is_open
+    button.emit("focus_gained")
+    assert tooltip.is_open
