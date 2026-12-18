@@ -143,3 +143,34 @@ def test_editor_failure_releases_second_window_and_allows_retry(studio, monkeypa
     assert studio.note.text == studio.tip
     editor.window.close()
     assert studio.windows == [studio.window] and not studio._listeners.get("frame_rendered")
+
+
+def test_editor_artwork_registration_failure_retries_before_opening_window(studio, monkeypatch):
+    card = studio.cards[0]
+    source = card.package()
+    artwork = Mock(width=2400, height=1600)
+    artwork.register_frame.side_effect = [RuntimeError("upload"), "aurora"]
+    decode = Mock(return_value=artwork)
+    monkeypatch.setitem(studio.open_editor.__func__.__globals__, "night_sky", decode)
+    studio.window.focus_component(card.edit)
+
+    assert studio.open_editor(source) is None
+    assert studio.artwork is None
+    assert studio.windows == [studio.window]
+    assert studio.window.focused_component is card.edit
+    assert card.package() == source
+    assert studio.note.text != studio.tip
+
+    editor = studio.open_editor(source)
+    assert editor is not None and editor.package() == source
+    assert editor.artwork is studio.artwork is artwork
+    assert decode.call_count == artwork.register_frame.call_count == 2
+    artwork.register_frame.assert_called_with(studio.renderer, "aurora")
+    assert studio.note.text == studio.tip
+    editor.window.close()
+
+    editor = studio.open_editor(source)
+    assert editor is not None and editor.artwork is artwork
+    assert decode.call_count == artwork.register_frame.call_count == 2
+    editor.window.close()
+    assert studio.windows == [studio.window]

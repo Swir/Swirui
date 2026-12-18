@@ -232,8 +232,9 @@ class Studio(ui.App):
         editor = None
         try:
             if self.artwork is None:
-                self.artwork = night_sky()
-                self.artwork.register_frame(self.renderer, "aurora")
+                artwork = night_sky()
+                artwork.register_frame(self.renderer, "aurora")
+                self.artwork = artwork
             editor = Aurora(self, self.renderer, package, artwork=self.artwork)
             editor.animate()
             editor.lighting_button.emit("click")
