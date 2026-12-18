@@ -263,7 +263,11 @@ class Aurora:
         mount(self.window, self.root)
 
     def show_effects(self, show):
+        hidden = self.basics if show else self.effects
+        active_button = self.effects_button if show else self.appearance_button
         with state_transaction():
+            if any(item is self.window.focused_component for item in hidden.walk()):
+                self.window.focus_component(active_button)
             self.basics.visible = not show
             self.effects.visible = show
             for button, selected in (
@@ -271,6 +275,7 @@ class Aurora:
                 (self.effects_button, show),
             ):
                 button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
+                button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
     def setting(self, parent, title, initial, low, high, unit=""):
         title_label = label(title, 16, bold=True)
@@ -346,7 +351,9 @@ class Aurora:
                 self.accent = accent
                 self.root.theme = self._accent_base(PANEL)
                 for color, button in self.swatches.items():
-                    button.text = "✓" if color == self.accent else ""
+                    selected = color == self.accent
+                    button.text = "✓" if selected else ""
+                    button.accessible_description = "Wybrano" if selected else "Nie wybrano"
                 if sync_field:
                     self.hex_input.value = accent
             if self.valid_accent():
@@ -355,9 +362,9 @@ class Aurora:
                 self.effect_rows[key][2].enabled = self.sliders[1][2].value > 0
             self.card.theme = self.theme(self.light.checked)
             for material, button in self.kinds.items():
-                button.variant = (
-                    ButtonVariant.PRIMARY if material == self.material else ButtonVariant.SECONDARY
-                )
+                selected = material == self.material
+                button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
+                button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
     def restore(self, _event):
         with state_transaction():

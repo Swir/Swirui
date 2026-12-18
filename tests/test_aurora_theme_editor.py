@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from swirui import App, Theme, ThemePackage, Window
+from swirui import App, Theme, ThemePackage, Window, build_accessibility_tree
 from swirui.platforms import DisplayInfo, NullPlatformBackend
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "aurora_theme_editor.py"
@@ -230,3 +230,40 @@ def test_initial_client_size_respects_the_primary_work_area(monkeypatch, scale):
             assert editor.card.bounds.right < editor.appearance_button.bounds.x
     finally:
         app.stop()
+
+
+def test_switching_panels_moves_focus_out_of_the_hidden_panel(editor):
+    editor.window.focus_component(editor.hex_input)
+    editor.show_effects(True)
+    assert editor.window.focused_component is editor.effects_button
+    assert editor.window.focus_next() is editor.effect_rows["tilt_x"][2]
+    editor.show_effects(False)
+    assert editor.window.focused_component is editor.appearance_button
+    editor.window.focus_component(editor.name)
+    editor.show_effects(True)
+    assert editor.window.focused_component is editor.name
+
+
+def test_current_choices_have_accessible_descriptions(editor):
+    def description(button):
+        return build_accessibility_tree(editor.root).find(button.key).description
+
+    assert description(editor.appearance_button) == "Wybrano"
+    assert description(editor.effects_button) == "Nie wybrano"
+    assert description(editor.swatches["#72E7CA"]) == "Wybrano"
+    assert description(editor.kinds["glass"]) == "Wybrano"
+    editor.swatches["#B3A0FF"].emit("click")
+    editor.kinds["acrylic"].emit("click")
+    assert description(editor.swatches["#72E7CA"]) == "Nie wybrano"
+    assert description(editor.swatches["#B3A0FF"]) == "Wybrano"
+    assert description(editor.kinds["glass"]) == "Nie wybrano"
+    assert description(editor.kinds["acrylic"]) == "Wybrano"
+    editor.hex_input.value = "#123456"
+    assert all(description(button) == "Nie wybrano" for button in editor.swatches.values())
+    editor.show_effects(True)
+    assert description(editor.effects_button) == "Wybrano"
+    assert description(editor.appearance_button) == "Nie wybrano"
+    editor.reset.emit("click")
+    editor.show_effects(False)
+    assert description(editor.kinds["glass"]) == "Wybrano"
+    assert description(editor.swatches["#72E7CA"]) == "Wybrano"
