@@ -494,3 +494,38 @@ def test_comparison_slider_accessibility_matches_displayed_percentage(
     check("≈22%")
     studio.original.checked = False
     check("22%")
+
+
+def test_import_and_gallery_refresh_each_card_once(studio, monkeypatch, tmp_path):
+    studio.light.checked = True
+    gallery = [card.package() for card in studio.cards]
+    refreshes = []
+    for card in studio.cards:
+        refresh = Mock(wraps=card.refresh)
+        monkeypatch.setattr(card, "refresh", refresh)
+        refreshes.append(refresh)
+
+    source = _open_sample(studio, monkeypatch, tmp_path, default="dark")
+    assert [refresh.call_count for refresh in refreshes] == [1, 1, 1]
+    studio.original.checked = True
+    for refresh in refreshes:
+        refresh.reset_mock()
+
+    # Replacing an original comparison changes both toolbar switches.
+    replacement = replace(source, default_theme="light")
+    path = tmp_path / "replacement.json"
+    replacement.save(path)
+    monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+    studio.open_button.emit("click")
+    assert studio.source == replacement and studio.light.checked and not studio.original.checked
+    assert [refresh.call_count for refresh in refreshes] == [1, 1, 1]
+    assert [card.surface.theme for card in studio.cards] == [
+        card.package().default for card in studio.cards
+    ]
+
+    studio.light.checked = False
+    for refresh in refreshes:
+        refresh.reset_mock()
+    studio.show_gallery(None)
+    assert [refresh.call_count for refresh in refreshes] == [1, 1, 1]
+    assert [card.package() for card in studio.cards] == gallery

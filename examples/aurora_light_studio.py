@@ -1,7 +1,7 @@
 """Studio światła. Porównaj trzy ustawienia i otwórz własny wariant w Aurorze."""
 
 from colorsys import hsv_to_rgb, rgb_to_hsv
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from functools import lru_cache
 from math import cos, sin, tau
@@ -300,6 +300,7 @@ class Studio(ui.App):
         self.source = None
         self.art_slot = 0
         self.gallery_light = False
+        self.updating_controls = False
         self.note = ui.Label(
             self.tip,
             bounds=BOX,
@@ -395,7 +396,7 @@ class Studio(ui.App):
             self.note.text = "Błąd ilustracji. Spróbuj ponownie."
             return
 
-        with ui.state_transaction():
+        with self.update_controls():
             if self.source is None:
                 self.gallery_light = self.light.checked
             self.source = package
@@ -408,21 +409,32 @@ class Studio(ui.App):
             self.same.visible = False
             self.original.checked = False
             self.light.checked = package.default_theme == "light"
-            self.refresh()
 
     def show_gallery(self, _):
         if self.source is None:
             return
-        with ui.state_transaction():
+        with self.update_controls():
             self.source = None
             if self.window.focused_component in (self.original, self.gallery_button):
                 self.window.focus_component(self.open_button)
             self.original.visible = self.gallery_button.visible = False
             self.same.visible = True
             self.light.checked = self.gallery_light
+
+    @contextmanager
+    def update_controls(self):
+        # Switch listeners run synchronously. Publish only the completed mode.
+        with ui.state_transaction():
+            self.updating_controls = True
+            try:
+                yield
+            finally:
+                self.updating_controls = False
             self.refresh()
 
     def refresh(self, _=None):
+        if self.updating_controls:
+            return
         with ui.state_transaction():
             for card in self.cards:
                 card.refresh()
