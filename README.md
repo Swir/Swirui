@@ -263,6 +263,10 @@ Replacing an open section's editor with `expander.set_content(new_editor)`
 also returns focus to the header if the old editor had focus. Press Tab to
 continue in the new editor.
 
+In a development checkout, run `python examples/expander_accordion_demo.py` to
+try a responsive accordion. Each description wraps to the window width and
+the following headers move down to make room for it.
+
 Fields in a `SplitView` follow the pointer as you resize the panes. Select
 part of a filename and use the arrow keys to edit it. Focus the divider to
 resize with the keyboard.
