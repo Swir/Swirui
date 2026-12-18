@@ -10,6 +10,7 @@ from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import (
     Color,
     CornerRadius,
+    NullRenderer,
     Rect,
     Scene,
     SceneNode,
@@ -25,6 +26,39 @@ class _SuggestedRect(ctypes.Structure):
         ("right", ctypes.c_long),
         ("bottom", ctypes.c_long),
     ]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 minimize/restore requires Windows")
+def test_minimize_and_restore_keep_layout_and_suspend_frames() -> None:
+    app = App(platform_backend=_isolated_backend("minimize"), renderer=NullRenderer())
+    window = app.add_window(Window(width=640, height=420))
+    try:
+        app.start()
+        app.process_events()
+        handle = window.native_handle
+        assert handle is not None
+        user32 = ctypes.WinDLL("user32")
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.IsIconic.argtypes = [ctypes.c_void_p]
+        resized = []
+        window.on("resized", resized.append)
+        user32.ShowWindow(handle.value, 6)  # SW_MINIMIZE
+        app.process_events()
+        assert user32.IsIconic(handle.value)
+        assert (window.width, window.height) == (640, 420)
+        app.invalidate(window)
+        due = app._frame_schedulers[window].stats.last_frame_time + 1
+        assert app.seconds_until_next_frame(due) is None
+        assert app.render_pending(due) == 0
+        user32.ShowWindow(handle.value, 9)  # SW_RESTORE
+        rendered = app.renderer.frames_rendered
+        app.process_events()
+        app.render_pending(due + 1)
+        assert not user32.IsIconic(handle.value)
+        assert (window.width, window.height) == (640, 420) and not resized
+        assert app.renderer.frames_rendered == rendered + 1
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 requires Windows")

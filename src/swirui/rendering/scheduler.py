@@ -56,6 +56,16 @@ class FrameScheduler:
     def invalidate(self) -> None:
         self._dirty = True
 
+    def resume(self) -> None:
+        """Request a fresh frame and measure cadence from that frame onward."""
+
+        self.stats.last_frame_time = None
+        self.stats.last_frame_delta = None
+        self.stats.instantaneous_fps = None
+        self.stats.smoothed_fps = None
+        self.stats.pacing_error = None
+        self.invalidate()
+
     def is_due(self, now: float) -> bool:
         if now < 0:
             raise ValueError("Frame time cannot be negative.")

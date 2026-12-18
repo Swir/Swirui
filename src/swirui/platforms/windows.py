@@ -16,6 +16,8 @@ from typing import Any
 
 from ._windows_legacy import (
     _CW_USEDEFAULT,
+    _SIZE_MAXIMIZED,
+    _SIZE_RESTORED,
     _SWP_NOACTIVATE,
     _SWP_NOMOVE,
     _SWP_NOZORDER,
@@ -455,6 +457,7 @@ class Win32PlatformBackend(_LegacyWin32PlatformBackend):
         elif (
             handle is not None
             and message == _WM_SIZE
+            and wparam in (_SIZE_RESTORED, _SIZE_MAXIMIZED)
             and handle in self._logical_client_sizes
             and handle not in self._dpi_resizing
         ):

@@ -87,6 +87,7 @@ class PlatformEvent:
     native_tab: bool | None = None
     # Optional virtual-key equivalent for editors. Zero denotes an unmapped key.
     editing_code: int | None = None
+    minimized: bool = False
 
     @property
     def editing_key_code(self) -> int | None:
