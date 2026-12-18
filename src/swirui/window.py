@@ -419,13 +419,20 @@ class Window(EventEmitter):
 
     def hide(self) -> None:
         if self.visible:
-            self._tooltip_escape_held = False
-            self.release_pointer_capture()
+            self._cancel_pending_input()
             if self._platform_backend is not None and self.native_handle is not None:
                 self._platform_backend.hide_window(self.native_handle)
             self.visible = False
             self._clear_hover()
             self.emit("hidden")
+
+    def _cancel_pending_input(self) -> None:
+        self._tooltip_escape_held = False
+        self.release_pointer_capture()
+        # An activation key may be released in another window. Keep logical
+        # focus intact so editors retain their selection and unfinished drafts.
+        if self.focused_component is not None:
+            self.focused_component.emit("_cancel_key_press", window=self)
 
     def close(self) -> None:
         if self.closed:
@@ -497,8 +504,7 @@ class Window(EventEmitter):
         if event.kind is PlatformEventKind.FOCUS:
             focused = bool(event.focused)
             if not focused:
-                self._tooltip_escape_held = False
-                self.release_pointer_capture()
+                self._cancel_pending_input()
             if focused != self.focused:
                 self.focused = focused
                 self.emit("focus_changed", focused=focused)

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from swirui.core import Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 
 from .base import Widget
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _WIN32_ACTIVATION_KEYS = (0x0D, 0x20)  # Enter, Space
 _ACTIVATION_KEYS = {
@@ -20,6 +25,15 @@ class _PressableWidget(Widget):
     _pressed: bool
     # Distinguish a matching key release from another key or a mouse gesture.
     _pressed_key: int | None = None
+
+    def on_mount(self, window: Window) -> None:
+        super().on_mount(window)
+        self.on("_cancel_key_press", self._cancel_key_press)
+
+    def _cancel_key_press(self, _event: Event) -> None:
+        if self._pressed_key is not None:
+            # Release visual feedback without invoking the activation callback.
+            self._set_interaction_state(pressed=False, reason="key_up")
 
     def _on_invalidated(self, event: Event) -> None:
         if event.data.get("reason") == "enabled" and not self.enabled:
