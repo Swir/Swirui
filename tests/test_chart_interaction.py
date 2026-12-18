@@ -123,6 +123,37 @@ def test_zoom_is_anchored_bounded_and_resettable() -> None:
         chart.zoom(2.0, anchor_x=1.5)
 
 
+def test_precision_wheel_preserves_zoom_distance_and_pointer_anchor() -> None:
+    chart = LineChart(_series(), bounds=Rect(20, 30, 560, 280))
+    plot = chart.plot_bounds
+    full = chart.viewport
+
+    def scroll(delta: float) -> None:
+        chart.emit("pointer_scroll", event=_native(
+            PlatformEventKind.POINTER_SCROLL, x=plot.x + .75 * plot.width,
+            y=plot.y + .25 * plot.height, delta_y=delta,
+        ))
+
+    scroll(-48)
+    assert chart.zoom_level == pytest.approx(1.25)
+    target = chart.viewport
+    chart.reset_zoom()
+    for index in range(1, 5):
+        scroll(-12)
+        assert chart.zoom_level == pytest.approx(1.25 ** (index / 4))
+    assert (chart.viewport.x_min, chart.viewport.y_min) == pytest.approx(
+        (target.x_min, target.y_min)
+    )
+    scroll(48)
+    assert chart.viewport == full
+    scroll(-96)
+    assert chart.zoom_level == pytest.approx(1.25 ** 2)
+    scroll(-1e300)
+    assert chart.zoom_level == pytest.approx(50)
+    scroll(1e300)
+    assert chart.viewport == full
+
+
 def test_pointer_scroll_zoom_and_pointer_selection_use_retained_input_events() -> None:
     chart = LineChart(
         _series(),

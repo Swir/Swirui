@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Hashable, Sequence
 from typing import cast
 
 from swirui.core import AccessibilityNode, AccessibilityRole, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+from swirui.platforms.events import WHEEL_STEP_DIP
 from swirui.rendering import Color, CornerRadius, Point, Rect, SceneNode, SceneNodeKind
 from swirui.theme import ColorRole
 
@@ -36,6 +38,8 @@ _VK_NUMPAD_SUBTRACT = 0x6D
 _VK_OEM_PLUS = 0xBB
 _VK_OEM_MINUS = 0xBD
 _ZOOM_STEP = 1.25
+# Enough notches to zoom from any Python sequence down to one category.
+_MAX_WHEEL_STEPS = math.ceil(math.log(sys.maxsize, _ZOOM_STEP))
 _MIN_Y_ZOOM_FRACTION = 0.02
 _MIN_HIT_DISTANCE = 28.0
 
@@ -639,7 +643,9 @@ class CartesianChart(Widget):
 
     def _on_pointer_scroll(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_SCROLL)
-        if not self.enabled or not self.interactive or native is None or native.delta_y == 0.0:
+        if not self.enabled or not self.interactive or native is None:
+            return
+        if not math.isfinite(native.delta_y) or native.delta_y == 0.0:
             return
         plot = self.plot_bounds
         anchor_x = 0.5
@@ -648,7 +654,8 @@ class CartesianChart(Widget):
             anchor_x = min(1.0, max(0.0, (native.x - plot.x) / plot.width))
         if native.y is not None and plot.height > EPSILON:
             anchor_y = min(1.0, max(0.0, (plot.bottom - native.y) / plot.height))
-        factor = _ZOOM_STEP if native.delta_y < 0.0 else 1.0 / _ZOOM_STEP
+        steps = max(-_MAX_WHEEL_STEPS, min(_MAX_WHEEL_STEPS, -native.delta_y / WHEEL_STEP_DIP))
+        factor = _ZOOM_STEP ** steps
         self.zoom(factor, anchor_x=anchor_x, anchor_y=anchor_y, input_event=event)
         event.prevent_default()
 
