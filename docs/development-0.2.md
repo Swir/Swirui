@@ -1070,6 +1070,14 @@ the row before releasing to keep your draft.
 
 ![Pressing the second suggestion in Compose with the dark and light themes](screenshots/compose-autocomplete-click.png)
 
+### Undo an indentation change in the code editor
+
+In the same gallery, select just `violet` in the **Code** pane. Press Tab
+to indent its line, then Ctrl+Z. Only `violet` is selected again, so typing
+`indigo` replaces just that color. Ctrl+Z also restores the caret or selection
+after Shift+Tab. If your `CodeEditor` sets `max_length`, a selected block
+must have room for every new indent before Tab changes the source.
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.
