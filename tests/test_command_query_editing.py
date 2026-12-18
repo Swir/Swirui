@@ -77,6 +77,24 @@ def test_plain_home_end_keep_result_navigation_without_changing_caret(editor):
     assert palette.active_item.key == "asset" and palette.caret_index == caret
 
 
+def test_pasting_same_query_clears_visible_selection_without_refiltering(editor):
+    palette, window, clipboard = editor
+    clipboard.write_text("Open file")
+    palette.set_query("Open file")
+    caret_key = f"{palette.key}:caret"
+    expected_caret = next(n.bounds for n in window.scene.walk() if n.key == caret_key)
+    palette.select(len(palette.query), 0)
+    assert next(n.bounds for n in window.scene.walk() if n.key == caret_key) != expected_caret
+    queries = []
+    palette.on("query_changed", queries.append)
+
+    key(window, 0x56, ctrl=True)
+
+    assert palette.selected_text == "" and palette.active_item.key == "file"
+    assert queries == []
+    assert next(n.bounds for n in window.scene.walk() if n.key == caret_key) == expected_caret
+
+
 def test_failed_cut_keeps_selected_query_and_reports_error(editor):
     palette, window, _ = editor
 
