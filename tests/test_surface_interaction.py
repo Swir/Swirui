@@ -10,6 +10,7 @@ from swirui import (
     Button,
     Modal,
     Panel,
+    ScrollView,
     SurfaceInteraction,
     SurfaceStyle,
     Switch,
@@ -612,6 +613,55 @@ def test_reflection_follows_stationary_pointer_when_dialog_moves(material):
         dialog.dialog_bounds = Rect(150, 90, 260, 180)
         driver.tick(1)
         assert surface._interaction_tilt == (0, 0) and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+@pytest.mark.parametrize("material", ["glass", "acrylic"])
+def test_scrolling_surface_under_stationary_pointer_updates_reflection(material):
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window(width=500, height=300))
+    view = ScrollView(bounds=Rect(30, 40, 240, 200), content_height=500,
+                      theme=FUTURE_DARK)
+    surface = ThemeSurface(bounds=Rect(20, 100, 160, 100),
+                           style=SurfaceStyle(kind=material, reflection=.7, tilt_x=0, tilt_y=0))
+    button = Button("Action", bounds=Rect(40, 110, 120, 80))
+    surface.add(button)
+    view.add(surface)
+    mount(window, view)
+    driver = AnimationController(app, window)
+    effect = SurfaceInteraction(driver, surface, tilt_degrees=20)
+    try:
+        app.start()
+        pointer(window, x=130, y=100)
+        driver.tick(1)
+        assert effect.progress == 0
+        view.scroll_to(y=110)
+        driver.tick(1)
+        assert effect.progress == 1
+        assert surface._interaction_tilt == pytest.approx((-8, 0))
+        view.scroll_to(y=130)
+        driver.tick(1)
+        assert surface._interaction_tilt == pytest.approx((-16, 0))
+        reflections = [node.reflection for node in surface.build_scene_node().walk()
+                       if getattr(node, "reflection", None)]
+        assert reflections and all(
+            value == pytest.approx((.7, -16 / 35, 0)) for value in reflections
+        )
+        view.scroll_to(y=250)
+        driver.tick(1)
+        assert effect.progress == 0 and surface._interaction_tilt == (0, 0)
+        view.scroll_to(y=110)
+        driver.tick(1)
+        assert effect.progress == 1 and driver.active_count == 0
+        assert surface._interaction_tilt == pytest.approx((-8, 0))
+        assert window.focused_component is None and not button.pressed
+        pointer(window, PlatformEventKind.POINTER_EXIT)
+        view.scroll_to(y=130)
+        driver.tick(1)
+        assert effect.progress == 0 and surface._interaction_tilt == (0, 0)
     finally:
         effect.dispose()
         driver.dispose()

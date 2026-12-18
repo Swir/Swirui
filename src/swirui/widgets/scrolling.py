@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind
@@ -245,6 +246,14 @@ class ScrollView(Widget):
         for child in children:
             self._translate_subtree(child, dx=dx, dy=dy)
         return children
+
+    def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
+        # Invert the same translation applied during scene compilation.
+        return replace(
+            event,
+            x=None if event.x is None else event.x - self.bounds.x + self._scroll_x,
+            y=None if event.y is None else event.y - self.bounds.y + self._scroll_y,
+        )
 
     def _on_key_down(self, event: Event) -> None:
         if event.default_prevented or not self.enabled:

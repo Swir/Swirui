@@ -130,12 +130,15 @@ class SurfaceInteraction:
     def _scene_changed(self, event: Event) -> None:
         # Recheck the local pointer position, not just the card's bounds. Cache
         # unchanged samples so effect-only frames do not resolve new geometry.
-        if not self._hovered:
-            return
         hit = self.controller.window._pointer_hit
-        if hit is None or self.surface not in hit[1]:
-            self._exit(event)
-        elif self._parallax and self._track_tilt(*hit):
+        if hit is None or self.surface not in hit[1] or not self._available():
+            if self._hovered:
+                self._exit(event)
+            return
+        entered = not self._hovered
+        self._hovered = True
+        moved = self._parallax is not None and self._track_tilt(*hit)
+        if entered or moved:
             self._transition()
 
     def _pointer(self, event: Event) -> None:

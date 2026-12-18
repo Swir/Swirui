@@ -305,6 +305,27 @@ def test_scroll_view_routes_scrolled_pointer_targets_to_original_child_component
     assert runtime.mounted is True
 
 
+def test_nested_scroll_view_routes_local_pointer_coordinates():
+    window = Window(width=480, height=320)
+    outer = ScrollView(bounds=Rect(100, 50, 200, 120), content_width=320,
+                       content_height=320, scroll_x=30, scroll_y=140)
+    inner = ScrollView(bounds=Rect(40, 160, 140, 80), content_width=240,
+                       content_height=200, scroll_x=20, scroll_y=50)
+    item = Button("Action", bounds=Rect(35, 60, 80, 30))
+    inner.add(item)
+    outer.add(inner)
+    mount(window, outer)
+    positions = []
+    for control in (item, inner, outer):
+        control.on("pointer_move", lambda event: positions.append(
+            (event.data["event"].x, event.data["event"].y),
+        ))
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_MOVE, NativeWindowHandle(1), x=135, y=90,
+    ))
+    assert positions == [(45, 70), (65, 180), (135, 90)]
+
+
 def test_scroll_view_keyboard_navigation_rebuilds_scene_and_exposes_semantics() -> None:
     window = Window(width=420, height=280)
     root = Component("root")
