@@ -526,6 +526,7 @@ class Aurora:
                 self.lighting, "Grubość krawędzi", 1, 0, 16, " px", step=0.25
             ),
             "grain_samples": self.setting(self.lighting, "Ziarno akrylu", 64, 0, 96),
+            "reflection": self.setting(self.lighting, "Refleks", 0, 0, 100, "%"),
         }
         self.preset_title = label("Styl światła", 16, bold=True)
         self.lighting.add(self.preset_title)
@@ -763,9 +764,7 @@ class Aurora:
             return None
         # The new window opened successfully. Restore feedback for the original
         # draft rather than leaving a previous file or GPU error visible.
-        self.status.text = (
-            "" if self.valid_accent() else "Wpisz sześć cyfr HEX, np. #72E7CA."
-        )
+        self.status.text = "" if self.valid_accent() else "Wpisz sześć cyfr HEX, np. #72E7CA."
         return editor
 
     def show_effects(self, show):
@@ -819,6 +818,7 @@ class Aurora:
             border_opacity=style.border_opacity * 100,
             border_width=style.border_width,
             grain_samples=style.grain_samples,
+            reflection=style.reflection * 100,
         )
         return dict(values, kind=style.kind, motion=not theme.reduced_motion)
 
@@ -846,6 +846,7 @@ class Aurora:
             border_opacity=opacity("border_opacity"),
             border_width=values["border_width"],
             grain_samples=int(values["grain_samples"]),
+            reflection=opacity("reflection"),
             **effects,
         )
         if self.source is None or self.colors[light] != self.initial_colors[light]:
@@ -918,11 +919,9 @@ class Aurora:
             values = self.designs[self.light.checked]
             self.motion.checked = values["motion"]
             self.sync_sliders(self.fields)
-            if draft is not None:
+            if draft is not None or reset or not self.linked:
                 # A partial HEX entry is a text draft, not an applied color.
                 self.set_accent(self.colors[self.light.checked], sync_field=self.valid_accent())
-            elif reset or not self.linked:
-                self.set_accent(self.colors[self.light.checked], sync_field=True)
             self.update_heading()
             self.refresh()
 
@@ -1017,18 +1016,25 @@ class Aurora:
             self.enable_slider(self.light_rows["glow_opacity"][2], design["glow_radius"] > 0)
             self.enable_slider(self.light_rows["border_opacity"][2], design["border_width"] > 0)
             self.enable_slider(self.light_rows["grain_samples"][2], self.material == "acrylic")
+            self.enable_slider(self.light_rows["reflection"][2], self.material != "solid")
             self.light_rows["glow_opacity"][0].text = (
                 "Siła poświaty" if design["glow_radius"] else "Poświata · promień 0"
             )
             self.light_rows["grain_samples"][0].text = (
                 "Ziarno akrylu" if self.material == "acrylic" else "Ziarno · tylko akryl"
             )
+            self.light_rows["reflection"][0].text = (
+                "Refleks" if self.material != "solid" else "Refleks · szkło i akryl"
+            )
             for name, button in self.presets.items():
                 selected = self.light_matches(LIGHTS[name])
                 button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
-            for key in ("tilt_x", "tilt_y", "depth_spacing"):
-                self.enable_slider(self.effect_rows[key][2], self.sliders[1][2].value > 0)
+            has_depth = design["depth_layers"] > 0
+            reflected = self.material != "solid" and design["reflection"] > 0
+            for key in ("tilt_x", "tilt_y"):
+                self.enable_slider(self.effect_rows[key][2], has_depth or reflected)
+            self.enable_slider(self.effect_rows["depth_spacing"][2], has_depth)
             self.card.theme = self.theme(self.light.checked)
             for material, button in self.kinds.items():
                 selected = material == self.material
@@ -1184,21 +1190,25 @@ class Aurora:
                 title.bounds = Rect(x, y, width - 75, row_height)
                 value.bounds = Rect(x + width - 50, y, 56, row_height)
                 slider.bounds = Rect(x, y + row_height + 2, width, track_height)
-            for rows, count in ((self.effect_rows, 6), (self.light_rows, 5)):
+            # Reserve a full row for presets even when their caption is taller
+            # than the gap between slider tracks.
+            preset_height = 28 + 12 * room
+            preset_y = bottom - max((bottom - start) / 6, offset + preset_height + 3)
+            for rows, end in ((self.effect_rows, bottom), (self.light_rows, preset_y)):
                 for i, (title, value, slider, _) in enumerate(rows.values()):
-                    row_y = start + i * (bottom - start) / count
+                    row_y = start + i * (end - start) / len(rows)
                     title.bounds = Rect(x, row_y, width - 76, row_height)
                     value.bounds = Rect(x + width - 66, row_y, 66, row_height)
                     slider.bounds = Rect(
                         x, row_y + row_height + (0 if short else 1), width, track_height
                     )
-            self.preset_title.bounds = Rect(x, bottom - gap, width, row_height)
+            self.preset_title.bounds = Rect(x, preset_y, width, row_height)
             for i, button in enumerate(self.presets.values()):
                 button.bounds = Rect(
                     x + i * (tab_width + 6),
-                    bottom - gap + offset,
+                    preset_y + offset,
                     tab_width,
-                    28 + 12 * room,
+                    preset_height,
                 )
             self.light.bounds = Rect(x, bottom, width - 106, button_height + 4 * room)
             self.reset.bounds = Rect(x + width - 100, bottom, 100, button_height + 4 * room)

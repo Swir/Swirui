@@ -45,7 +45,7 @@ before rendering. Zero-size surfaces produce an empty group; tiny positive
 surfaces clamp border width. Decoration does not capture input.
 
 In the 0.2 development version, switching between two themes with an explicit
-style of the same kind animates blur, tint, border, elevation, glow, depth
+style of the same kind animates blur, tint, border, elevation, glow, reflection, depth
 spacing and tilt alongside the palette. The number of layers and grain samples
 changes on the final frame. Switching material kinds, adding a style or
 removing one also applies the new style on the final frame. A reduced-motion
@@ -53,6 +53,21 @@ theme applies all settings immediately. You can try both glass variants in
 `python examples/appearance_gallery.py`.
 
 Check text contrast on translucent glass against the backdrop your app will use.
+
+## Directional reflections
+
+With the development Windows build, set `SurfaceStyle.reflection` between
+`0.0` and `1.0` for glass or acrylic. Zero keeps the original appearance.
+The native renderer shades the existing tint and rim in a single rectangle
+batch. It draws a soft highlight and a narrow secondary streak. On pale
+surfaces, the surrounding tint darkens slightly so the highlight stays
+visible. This is a stylized lighting effect. It samples no desktop content.
+
+`tilt_x` and `tilt_y` steer the reflection. To have it follow the pointer,
+set `tilt_degrees` on the interaction binding below. This also works with
+`depth_layers=0`. Reduced motion holds the reflection at the authored angles.
+A solid material remembers the setting but shows no reflection. A native
+module without `supports_material_reflections` still draws the base material.
 
 ## Animated material feedback
 
@@ -73,12 +88,12 @@ app = App(renderer=WgpuRenderer())
 window = app.add_window(Window(title="My material UI", width=560, height=360))
 surface = ThemeSurface(
     bounds=Rect(60, 50, 440, 240), theme=NEON_BLUE,
-    style=SurfaceStyle(kind="glass", depth_layers=2, elevation=10),
+    style=SurfaceStyle(kind="glass", depth_layers=2, elevation=10, reflection=0.75),
 )
 surface.add(Button("Create something", bounds=Rect(100, 140, 260, 48)))
 mount(window, surface)
 clock = AnimationController(app, window)
-feedback = SurfaceInteraction(clock, surface)  # Bind after mounting.
+feedback = SurfaceInteraction(clock, surface, tilt_degrees=12)  # Bind after mounting.
 try:
     app.run()
 finally:
@@ -101,12 +116,18 @@ The binding is runtime state and is not serialized into a theme package.
 
 ## Sharing and compatibility
 
-Packages with a material style use JSON `format_version: 2`, which includes
-`surface_style` for every variant (an object or null). Packages without a style
-still write the unchanged version-1 schema. Both versions load; old readers reject
-version 2 explicitly. Unknown/missing style fields and unsupported values are
-rejected. The package remains data-only: no code, shader imports or external
-assets are executed.
+The writer chooses the oldest format that preserves the entire package.
+
+| Contents | JSON format | Fields |
+| --- | --- | --- |
+| No material styles | 1 | Original theme fields |
+| At least one style, all reflections zero | 2 | Each variant includes `surface_style` as an object or null |
+| Any nonzero reflection, even on a solid style | 3 | Every non-null style also includes `reflection` |
+
+The current reader accepts all three formats and rejects unknown or missing
+fields and unsupported values. Older readers reject newer formats. To share
+with a format 2 reader, reset reflection to zero on every style before saving
+a copy. Packages store data only. Opening one runs no code or shader imports.
 
 Run `python examples/custom_theme_gallery.py` on Windows with the native package
 installed. Call `make_package()` for the dark Ocean Studio palette or pass

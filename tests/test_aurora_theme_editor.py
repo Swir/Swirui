@@ -683,7 +683,16 @@ def test_initial_client_size_respects_the_primary_work_area(monkeypatch, scale):
 def test_compact_layout_keeps_controls_reachable_and_restores_labels(editor):
     window = editor.window
     original = editor.package()
-    for width, height in ((600, 280), (608, 284), (650, 342), (1110, 379), (600, 706), (1110, 706)):
+    for width, height in (
+        (600, 280),
+        (608, 284),
+        (650, 342),
+        (1110, 379),
+        (600, 380),
+        (650, 610),
+        (600, 706),
+        (1110, 706),
+    ):
         window.resize(width, height)
         assert (window.width, window.height) == (width, height)
         assert editor.brand.bounds.right < editor.undo_button.bounds.x
@@ -712,6 +721,12 @@ def test_compact_layout_keeps_controls_reachable_and_restores_labels(editor):
                 assert slider.bounds.height >= slider.thumb_size
                 bottom = slider.bounds.bottom
             assert bottom < editor.light.bounds.y
+            if panel is editor.lighting:
+                if editor.preset_title.visible:
+                    assert bottom < editor.preset_title.bounds.y
+                    bottom = editor.preset_title.bounds.bottom
+                for button in editor.presets.values():
+                    assert bottom < button.bounds.y < button.bounds.bottom < editor.light.bounds.y
             for widget in (*panel.children, editor.save, editor.reset, editor.light):
                 if not widget.visible or not widget.focusable or not widget.enabled:
                     continue
@@ -835,11 +850,13 @@ def test_lighting_controls_preview_and_save_only_the_selected_design(editor):
         "border_opacity": (0, 100, 1, 70),
         "border_width": (0, 16, 0.25, 1),
         "grain_samples": (0, 96, 1, 64),
+        "reflection": (0, 100, 1, 0),
     }
     sliders["glow_opacity"].value = 37
     sliders["border_opacity"].value = 83
     sliders["border_width"].value = 2.75
     sliders["grain_samples"].value = 96
+    sliders["reflection"].value = 39
     editor.effects_button.emit("click")
     editor.effect_rows["glow_radius"][2].value = 41
     expected = replace(
@@ -850,6 +867,7 @@ def test_lighting_controls_preview_and_save_only_the_selected_design(editor):
         border_opacity=0.83,
         border_width=2.75,
         grain_samples=96,
+        reflection=0.39,
     )
     assert editor.card.theme.surface_style == expected
     saved = ThemePackage.loads(editor.package().dumps())
@@ -871,6 +889,7 @@ def test_lighting_preserves_imported_precision_until_each_control_is_edited(edit
         glow_opacity=0.255555555555,
         border_opacity=0.827,
         border_width=0.375,
+        reflection=0.827,
     )
     light = replace(light, surface_style=style)
     source = replace(source, themes={**source.themes, "light": light})
@@ -879,6 +898,8 @@ def test_lighting_preserves_imported_precision_until_each_control_is_edited(edit
     opened.light.toggle()
     assert opened.card.theme == light
     assert opened.light_rows["border_width"][1].text.startswith("≈")
+    _, label, slider, _ = opened.light_rows["reflection"]
+    assert label.text == slider.accessible_value_text == "≈83%"
     opened.light.toggle()
     assert opened.package() == source
     opened.light.toggle()
@@ -898,6 +919,7 @@ def test_lighting_presets_apply_together_and_respect_independent_variants(editor
     editor.separate.checked = True
     editor.change(kind="acrylic")
     editor.light_rows["grain_samples"][2].value = 43
+    editor.light_rows["reflection"][2].value = 72
     editor.effect_rows["glow_radius"][2].value = 0
     editor.hex_input.value = "#A4"
     editor.lighting_button.emit("click")
@@ -934,6 +956,7 @@ def test_lighting_presets_apply_together_and_respect_independent_variants(editor
         assert dark.glow_radius == light.glow_radius
         assert dark.border_width == light.border_width
         assert dark.grain_samples == 43 and light.grain_samples == 64
+        assert dark.reflection == 0.72 and light.reflection == 0
         assert dark.kind == "acrylic" and light.kind == "glass"
 
 
@@ -946,9 +969,9 @@ def test_lighting_tab_releases_hidden_and_disabled_focus(editor):
     assert tree.find(editor.lighting_button.key).description == "Wybrano"
     assert tree.find(editor.appearance_button.key).description == "Nie wybrano"
     assert tree.find(editor.effects_button.key).description == "Nie wybrano"
-    glow, border, width, grain = (row[2] for row in editor.light_rows.values())
+    glow, border, width, grain, reflection = (row[2] for row in editor.light_rows.values())
     assert editor.window.focus_next() is glow
-    assert not grain.enabled
+    assert not grain.enabled and reflection.enabled
     editor.effect_rows["glow_radius"][2].value = 0
     assert not glow.enabled and editor.window.focused_component is editor.lighting_button
     assert editor.window.focus_next() is border
@@ -956,10 +979,11 @@ def test_lighting_tab_releases_hidden_and_disabled_focus(editor):
     assert not border.enabled and editor.window.focused_component is editor.lighting_button
     assert editor.window.focus_next() is width
     editor.change(kind="acrylic")
-    assert grain.enabled
+    assert grain.enabled and reflection.enabled
     editor.window.focus_component(grain)
     editor.change(kind="solid")
     assert not grain.enabled and editor.window.focused_component is editor.lighting_button
+    assert not reflection.enabled
     editor.effect_rows["glow_radius"][2].value = 26
     width.value = 0.25
     assert glow.enabled and glow.value == 10

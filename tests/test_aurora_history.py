@@ -270,6 +270,89 @@ def test_reset_is_one_reversible_edit_and_keeps_the_current_name(editor):
     assert editor.name.value == "Nowa nazwa" and not editor.redo_button.enabled
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_import_reset_preserves_partial_hex_even_without_an_undo_step(editor, changed):
+    source = editor.package()
+    dark = replace(
+        source.default,
+        palette=replace(source.default.palette, accent="#abcDefFF", focus="#24FFFF"),
+    )
+    source = replace(source, themes={**source.themes, "dark": dark})
+    opened = _open_another(editor, source)
+    if changed:
+        opened.hex_input.value = "#40E2BB"
+    before = opened.package()
+    opened.hex_input.value = "#A4"
+    opened.hex_input.select(1, 3)
+    opened.reset.emit("click")
+    assert opened.package() == source and opened.undo_button.enabled == changed
+    if changed:
+        opened.undo_button.emit("click")
+        assert opened.package() == before and opened.hex_input.value == "#A4"
+        opened.redo_button.emit("click")
+    assert opened.hex_input.value == "#A4" and opened.hex_input.selected_text == "A4"
+    assert "HEX" in opened.status.text and not opened.light.enabled
+    opened.hex_input.value = "aBcDeF"
+    assert opened.light.enabled and opened.package() == source
+
+
+def test_reflection_survives_solid_finish_history_and_reopening(editor):
+    editor.lighting_button.emit("click")
+    _, label, slider, _ = editor.light_rows["reflection"]
+    assert slider.accessible_name == "Refleks" and slider.enabled
+    slider.value = 100
+    assert label.text == slider.accessible_value_text == "100%"
+    glass = editor.package()
+    assert all(theme.surface_style.reflection == 1 for theme in glass.themes.values())
+    editor.window.focus_component(slider)
+    editor.change(kind="solid")
+    solid = editor.package()
+    assert not slider.enabled and editor.window.focused_component is editor.lighting_button
+    assert solid.default.surface_style.reflection == 1
+    editor.undo_button.emit("click")
+    _assert_design(editor, glass)
+    assert slider.enabled and slider.value == 100
+    editor.undo_button.emit("click")
+    assert slider.value == 0 and not editor.undo_button.enabled
+    editor.redo_button.emit("click")
+    editor.redo_button.emit("click")
+    _assert_design(editor, solid)
+    opened = _open_another(editor, ThemePackage.loads(solid.dumps()))
+    slider = opened.light_rows["reflection"][2]
+    assert not slider.enabled and slider.value == 100
+    opened.change(kind="acrylic")
+    assert slider.enabled and opened.card.theme.surface_style.reflection == 1
+
+
+@pytest.mark.parametrize("material", ["glass", "acrylic"])
+def test_reflection_without_depth_enables_only_tilt_and_releases_focus_on_undo(editor, material):
+    editor.app.start()
+    editor.change(kind=material)
+    editor.sliders[1][2].value = 0
+    editor.lighting_button.emit("click")
+    reflection = editor.light_rows["reflection"][2]
+    axes = ("tilt_x", "tilt_y", "depth_spacing")
+    tilt_x, tilt_y, spacing = (editor.effect_rows[k][2] for k in axes)
+    editor.window.focus_component(reflection)
+    reflection.value = 35
+    assert editor.window.focused_component is reflection
+    assert tilt_x.enabled and tilt_y.enabled and not spacing.enabled
+    editor.effects_button.emit("click")
+    editor.window.focus_component(tilt_x)
+    assert _ctrl(editor, "Z")
+    assert not tilt_x.enabled and not tilt_y.enabled and not spacing.enabled
+    assert editor.window.focused_component is editor.effects_button
+    assert _ctrl(editor, "Y")
+    assert editor.window.focus_next() is editor.lighting_button
+    assert editor.window.focus_next() is tilt_x
+    assert editor.window.focus_next() is tilt_y
+    editor.change(kind="solid")
+    assert editor.window.focused_component is editor.effects_button
+    assert not tilt_x.enabled and not tilt_y.enabled and not spacing.enabled
+    editor.sliders[1][2].value = 2
+    assert tilt_x.enabled and tilt_y.enabled and spacing.enabled
+
+
 def test_history_never_overwrites_name_or_partial_hex_and_is_bounded(editor):
     editor.name.value = ""
     editor.hex_input.value = "#A4"

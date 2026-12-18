@@ -254,7 +254,7 @@ Outside the text fields, use **Ctrl+Z** to undo and **Ctrl+Y** or
 
 Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
 shadow elevation, glow radius and background blur. Set **Głębia** above zero in
-**Wygląd** to enable the perspective controls. Glass and acrylic support
+**Wygląd** to enable layer spacing. Glass and acrylic support
 blur. **Mat** always looks opaque and remembers the previous translucent
 tint for each appearance, even after saving and reopening the file.
 Aurora fits each new window to the work area of the monitor it opens on.
@@ -275,7 +275,7 @@ fades the glow behind its controls.
 In **Światło**, try **Satyna** for a fine edge, **Łuna** for a soft halo
 or **Neon** for a wide glow. Each preset sets the glow radius and strength
 plus the border width and opacity in one update. Your material, color,
-depth and acrylic grain stay intact. Selecting the active preset again
+depth, reflection and acrylic grain stay intact. Selecting the active preset again
 leaves both designs alone, even with separate editing switched off.
 Adjust the sliders to customize the lighting.
 Border width moves in quarter-pixel steps. With the current Windows
@@ -290,7 +290,27 @@ approximation mark as the visible labels.
 A solid finish can store zero blur. Switching it to glass or acrylic
 uses 1 px when no positive blur was stored.
 
-![Aurora lighting panel with the Neon preset on a dark glass card](docs/screenshots/aurora-lighting.png)
+**Refleks** moves a soft highlight across the glass or acrylic as you tilt
+the card. Try the [Laguna theme](examples/themes/laguna.swirui-theme.json)
+with the native build from this checkout.
+
+```console
+python examples/aurora_theme_editor.py examples/themes/laguna.swirui-theme.json
+```
+
+Choose **Światło** and press **Tło** twice for the view below. Adjust
+**Refleks**, then move across the preview or change **Nachylenie Y** in
+**Efekty 3D**. Tilt works even with zero depth layers. **Jasny wariant**
+switches from dark glass to pale acrylic. **Mat** keeps the reflection
+setting for when you switch back.
+
+![Laguna glass with a directional reflection in Aurora on Windows](docs/screenshots/aurora-lighting.png)
+
+In your own app, use `SurfaceStyle(kind="glass", reflection=0.75)` on a
+`ThemeSurface`. See [pointer tracking and compatibility](docs/custom-material-themes.md#directional-reflections)
+for a working example. Themes using reflection require a reader with JSON
+format 3 support. Set **Refleks** to zero in every variant to save for
+older format 2 readers.
 
 Use **Tab** and **Shift+Tab** to move between controls, **Space** to
 apply a preset and the arrow keys to fine-tune a slider. Set the glow
