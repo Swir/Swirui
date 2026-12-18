@@ -18,6 +18,7 @@ from .platforms import (
     PlatformBackend,
     PlatformEvent,
     PlatformEventKind,
+    PointerButton,
 )
 
 if TYPE_CHECKING:
@@ -78,6 +79,7 @@ class Window(EventEmitter):
         self._tooltip_escape_held = False
         self.focused_component: Component | None = None
         self.pointer_capture_component: Component | None = None
+        self._pointer_press: Component | None = None
         self.visible = False
         self.minimized = False
         self.closed = False
@@ -443,6 +445,11 @@ class Window(EventEmitter):
                 self._clear_hover()
             self.emit("hidden")
 
+    def _cancel_pointer_press(self) -> None:
+        control, self._pointer_press = self._pointer_press, None
+        if control is not None:
+            control.emit("_cancel_press", window=self, pointer_only=True)
+
     def _cancel_pending_input(self) -> None:
         self._tooltip_escape_held = False
         self.release_pointer_capture()
@@ -450,6 +457,7 @@ class Window(EventEmitter):
         # focus intact so editors retain their selection and unfinished drafts.
         if self.focused_component is not None:
             self.focused_component.emit("_cancel_press", window=self)
+        self._cancel_pointer_press()
         self.emit("_cancel_press")
 
     def close(self) -> None:
@@ -532,6 +540,7 @@ class Window(EventEmitter):
 
         if event.kind is PlatformEventKind.POINTER_EXIT:
             self._clear_hover(event)
+            self._cancel_pointer_press()
             self.emit(event.kind.value, event=event)
             return
 
@@ -671,7 +680,17 @@ class Window(EventEmitter):
         # A release can change a control and clear its window-level press feedback.
         # Publish both together, while keeping capture until dispatch has finished.
         releasing = event.kind is PlatformEventKind.POINTER_UP
+        left_release = releasing and event.button is PointerButton.LEFT
         with state_transaction() if releasing else nullcontext():
+            # A press can start without a prior move, so there may be no
+            # pointer_leave to cancel it. Do not redirect input like capture.
+            pressed = self._pointer_press
+            outside = pressed is not hit_component_target
+            if pressed is not None and (
+                (event.kind is PlatformEventKind.POINTER_MOVE and outside)
+                or (left_release and (outside or pressed is not component_target))
+            ):
+                self._cancel_pointer_press()
             routed_event = self._route_component_pointer_event(
                 event.kind.value,
                 event,
@@ -679,6 +698,10 @@ class Window(EventEmitter):
                 scene_path,
                 component_path,
             )
+            # A parent may have stopped the release before the control saw it.
+            if (left_release and routed_event is not None and routed_event.propagation_stopped
+                    and pressed is self._pointer_press):
+                self._cancel_pointer_press()
             self.emit(
                 event.kind.value,
                 event=event,
@@ -741,6 +764,16 @@ class Window(EventEmitter):
             event,
             component_path,
         )
+        if (
+            event.kind is PlatformEventKind.KEY_UP
+            and event.key_code is not None
+            and routed_event is not None
+            and routed_event.propagation_stopped
+            and component_target is not None
+        ):
+            # Capture may swallow the release. Disarm that key without clicking
+            # or interrupting a separate pointer gesture on the same control.
+            component_target.emit("_cancel_press", window=self, released_key=event.key_code)
         window_event = self.emit(
             event.kind.value,
             event=event,
@@ -949,6 +982,7 @@ class Window(EventEmitter):
             return
         self.release_pointer_capture()
         self.focus_component(None)
+        self._cancel_pointer_press()
         self.visible = False
         self.focused = False
         self.closed = True

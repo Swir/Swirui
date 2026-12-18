@@ -30,17 +30,38 @@ class _PressableWidget(Widget):
         super().on_mount(window)
         self.on("_cancel_press", self._cancel_press)
 
-    def _cancel_press(self, _event: Event) -> None:
-        if self._pressed:
-            # Release visual feedback without invoking the activation callback.
-            reason = "key_up" if self._pressed_key is not None else "press_cancelled"
-            self._set_interaction_state(pressed=False, hovered=False, reason=reason)
+    def on_unmount(self, window: Window) -> None:
+        if window._pointer_press is self:
+            window._cancel_pointer_press()
+        elif self._pressed_key is not None:
+            self.emit("_cancel_press", window=window)
+        super().on_unmount(window)
+
+    def _cancel_press(self, event: Event) -> None:
+        if not self._pressed:
+            return
+        if event.data.get("pointer_only") and self._pressed_key is not None:
+            return
+        if "released_key" in event.data and event.data["released_key"] != self._pressed_key:
+            return
+        # A stopped release may leave the pointer resting over this control.
+        preserve_hover = event.data.get("pointer_only") or "released_key" in event.data
+        reason = "key_up" if self._pressed_key is not None else "press_cancelled"
+        self._set_interaction_state(
+            pressed=False, hovered=None if preserve_hover else False, reason=reason
+        )
 
     def _on_invalidated(self, event: Event) -> None:
         if event.data.get("reason") == "enabled" and not self.enabled:
+            self._release_pointer_press()
             self._hovered = False
             self._pressed = False
             self._pressed_key = None
+
+    def _release_pointer_press(self) -> None:
+        window = self.mounted_window
+        if window is not None and window._pointer_press is self:
+            window._pointer_press = None
 
     def _set_interaction_state(
         self,
@@ -55,6 +76,8 @@ class _PressableWidget(Widget):
         if hovered is not None:
             self._hovered = hovered
         if pressed is not None:
+            if not pressed:
+                self._release_pointer_press()
             self._pressed = pressed
             self._pressed_key = key if pressed else None
         if focused is not None:
@@ -78,7 +101,11 @@ class _PressableWidget(Widget):
     def _on_pointer_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (native is not None and native.button is PointerButton.LEFT
-                and self.enabled and not self._pressed):
+                and self.enabled and not self._pressed and not event.default_prevented):
+            window = self.mounted_window
+            if window is not None:
+                window._cancel_pointer_press()
+                window._pointer_press = self
             self._set_interaction_state(pressed=True, reason="pointer_down")
 
     def _finish_pointer_press(self, event: Event) -> bool:
@@ -86,7 +113,7 @@ class _PressableWidget(Widget):
         if (native is None or native.button is not PointerButton.LEFT
                 or self._pressed_key is not None or not self._pressed):
             return False
-        activate = self.enabled
+        activate = self.enabled and not event.default_prevented
         self._set_interaction_state(pressed=False, reason="pointer_up")
         return activate
 
