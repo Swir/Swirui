@@ -36,6 +36,7 @@ class SurfaceInteraction:
             raise ValueError("tilt_degrees must be between 0 and 35.")
         self._parallax = Parallax(tilt_degrees, tilt_degrees) if tilt_degrees else None
         self._tilt_bounds: Rect | None = None
+        self._tilt_point: Point | None = None
         self._pointer_tilt = (0.0, 0.0)
         self._target_tilt = (0.0, 0.0)
         self.controller = controller
@@ -107,27 +108,34 @@ class SurfaceInteraction:
             return self.surface.bounds
         return None
 
-    def _track_tilt(self, native: PlatformEvent, path: tuple[Component, ...]) -> None:
-        self._tilt_bounds = bounds = self._active_tilt_bounds()
-        self._pointer_tilt = (0.0, 0.0)
+    def _track_tilt(self, native: PlatformEvent, path: tuple[Component, ...]) -> bool:
+        bounds = self._active_tilt_bounds()
+        point: Point | None = None
         if self._parallax and bounds is not None and bounds.width and bounds.height:
-            # Scroll views and dialogs route child input in their own coordinate space.
+            # Dialogs and translated panes can move without changing local bounds.
             ancestors = path[:path.index(self.surface) + 1]
             local = self.controller.window._pointer_events_for_path(native, ancestors)[-1]
             if local.x is not None and local.y is not None:
-                plane = self._parallax.resolve(Point(local.x, local.y), bounds)
-                self._pointer_tilt = (plane.rotation_x_degrees, plane.rotation_y_degrees)
+                point = Point(local.x, local.y)
+        if bounds == self._tilt_bounds and point == self._tilt_point:
+            return False
+        self._tilt_bounds, self._tilt_point = bounds, point
+        previous = self._pointer_tilt
+        self._pointer_tilt = (0.0, 0.0)
+        if self._parallax and bounds is not None and point is not None:
+            plane = self._parallax.resolve(point, bounds)
+            self._pointer_tilt = (plane.rotation_x_degrees, plane.rotation_y_degrees)
+        return self._pointer_tilt != previous
 
     def _scene_changed(self, event: Event) -> None:
-        # Use the window's existing hit test. Repainting the effect itself
-        # should neither restart its tween nor dispatch a synthetic move.
+        # Recheck the local pointer position, not just the card's bounds. Cache
+        # unchanged samples so effect-only frames do not resolve new geometry.
         if not self._hovered:
             return
         hit = self.controller.window._pointer_hit
         if hit is None or self.surface not in hit[1]:
             self._exit(event)
-        elif self._tilt_bounds != self._active_tilt_bounds():
-            self._track_tilt(*hit)
+        elif self._parallax and self._track_tilt(*hit):
             self._transition()
 
     def _pointer(self, event: Event) -> None:

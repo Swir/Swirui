@@ -579,3 +579,40 @@ def test_dialog_tilt_uses_local_coordinates_and_clamps_the_authored_angles():
         effect.dispose()
         driver.dispose()
         app.stop()
+
+
+@pytest.mark.parametrize("material", ["glass", "acrylic"])
+def test_reflection_follows_stationary_pointer_when_dialog_moves(material):
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window(width=580, height=400))
+    style = SurfaceStyle(kind=material, reflection=.7, tilt_x=0, tilt_y=0)
+    surface = ThemeSurface(bounds=Rect(20, 20, 200, 100), style=style)
+    button = Button("Keep working", bounds=Rect(40, 40, 160, 60))
+    surface.add(button)
+    dialog = Modal(bounds=Rect(0, 0, 580, 400), dialog_bounds=Rect(150, 90, 260, 180),
+                   content=surface, theme=FUTURE_DARK)
+    mount(window, dialog)
+    driver = AnimationController(app, window)
+    effect = SurfaceInteraction(driver, surface, tilt_degrees=20)
+    try:
+        app.start()
+        pointer(window, x=270, y=160)
+        driver.tick(1)
+        assert button.hovered and surface._interaction_tilt == (0, 0)
+        dialog.dialog_bounds = Rect(170, 100, 260, 180)
+        driver.tick(1)
+        assert button.hovered and surface.bounds == Rect(20, 20, 200, 100)
+        assert surface._interaction_tilt == pytest.approx((4, -4))
+        assert effect.progress == 1 and driver.active_count == 0
+        reflections = [node.reflection for node in surface.build_scene_node().walk()
+                       if getattr(node, "reflection", None)]
+        assert reflections and all(
+            value == pytest.approx((.7, 4 / 35, -4 / 35)) for value in reflections
+        )
+        dialog.dialog_bounds = Rect(150, 90, 260, 180)
+        driver.tick(1)
+        assert surface._interaction_tilt == (0, 0) and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
