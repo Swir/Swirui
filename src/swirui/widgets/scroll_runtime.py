@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from swirui.core import Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind
-from swirui.rendering import Rect, SceneNode
+from swirui.rendering import Affine2D, Rect, SceneNode
 
 from .runtime import WidgetRuntime as _WidgetRuntime
 from .scroll_events import scroll_residual
@@ -108,9 +108,18 @@ class WidgetRuntime(_WidgetRuntime):
             return
         box = path[0].bounds
         indicator = _indicator_bounds(path[0], target._keyboard_focus_indicator_key())
+        transform = Affine2D()
         for node in path:
             frame = node.bounds
             view = views.get(node.key)
+            # Only project to an axis-aligned box at a scroll or clip boundary.
+            # Projecting after every rotation inflates the box even when
+            # consecutive ancestor transforms cancel each other out.
+            if (view is not None or node.clip_to_bounds) and not transform.is_identity:
+                box = transform.transform_rect_bounds(box)
+                if indicator is not None:
+                    indicator = transform.transform_rect_bounds(indicator)
+                transform = Affine2D()
             if view is not None:
                 if min(frame.width, frame.height, view.bounds.width, view.bounds.height) <= 0:
                     return
@@ -125,9 +134,7 @@ class WidgetRuntime(_WidgetRuntime):
                 if indicator is not None:
                     indicator = indicator.intersection(frame)
             if not node.transform.is_identity:
-                box = node.transform.transform_rect_bounds(box)
-                if indicator is not None:
-                    indicator = node.transform.transform_rect_bounds(indicator)
+                transform = transform.then(node.transform)
 
     def _on_pointer_scroll(self, event: Event) -> None:
         platform_event = event.data.get("event")

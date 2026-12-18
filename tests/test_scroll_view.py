@@ -71,6 +71,33 @@ def test_tab_reveals_a_control_through_nested_scaled_viewports(scale, outer_offs
     assert (box.right, box.bottom) == (outer.bounds.right, outer.bounds.bottom)
 
 
+@pytest.mark.parametrize(
+    "initial_offset, target_position, expected_offset",
+    [((0, 0), (140, 100), (0, 0)), ((30, 20), (140, 100), (30, 20)),
+     ((0, 0), (180, 140), (35, 35))],
+)
+def test_tab_uses_composed_rotations_before_measuring_focus(
+    initial_offset, target_position, expected_offset,
+):
+    window = Window()
+    view = ScrollView(bounds=Rect(0, 0, 200, 150), content_width=400, content_height=300)
+    outer = Panel(bounds=Rect(0, 0, 200, 150))
+    inner = Panel(bounds=Rect(0, 0, 200, 150))
+    outer.visual_rotation = pi / 4
+    inner.visual_rotation = -pi / 4
+    target = Button("Action", bounds=Rect(*target_position, 55, 45))
+    inner.add(target)
+    outer.add(inner)
+    view.add(outer)
+    mount(window, view)
+    view.scroll_to(x=initial_offset[0], y=initial_offset[1])
+    window.focus_component(view)
+
+    assert window.focus_next() is target
+    assert (view.scroll_x, view.scroll_y) == pytest.approx(expected_offset)
+    assert window.focused_component is target
+
+
 @pytest.mark.parametrize("redirect", [False, True])
 def test_radio_arrow_uses_final_focus_and_geometry_after_selection(redirect):
     window = Window()
