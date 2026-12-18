@@ -87,6 +87,13 @@ def _rectangle_layer(
     )
 
 
+@dataclass(slots=True, kw_only=True)
+class _MaterialBorder(SceneNode):
+    """An inset stroke on a backdrop, separate from its translucent tint."""
+
+    inset: float
+
+
 def _add_base_material_layers(
     root: SceneNode,
     *,
@@ -101,11 +108,14 @@ def _add_base_material_layers(
     inner_radius = _inset_radius(corner_radius, border_width)
     if border_width > 0.0 and border_color.a > 0.0:
         root.add(
-            _rectangle_layer(
-                f"{key}:border",
-                bounds,
-                border_color,
-                corner_radius,
+            _MaterialBorder(
+                key=f"{key}:border",
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=bounds,
+                fill=border_color,
+                corner_radius=corner_radius,
+                inset=border_width,
+                hit_testable=False,
                 z_index=_MATERIAL_BORDER_Z,
             )
         )

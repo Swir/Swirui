@@ -7,6 +7,7 @@ from swirui.platforms import NullPlatformBackend
 from swirui.rendering import (
     BackdropBlur,
     Color,
+    FrostedGlass,
     Rect,
     Scene,
     SceneNode,
@@ -167,6 +168,23 @@ def test_backdrop_payload_splits_painter_order_and_scales_to_physical_pixels() -
     assert backdrops == [(160.0, 120.0, 640.0, 360.0, 32.0, 32.0, 32.0, 32.0, 32.0)]
     assert rectangles[1][0][12:] == (160.0, 120.0, 800.0, 480.0)
     assert texts[1][0][11] == (160.0, 120.0, 800.0, 480.0)
+
+
+def test_only_material_rims_use_the_optional_scaled_border_width() -> None:
+    class BorderNative(FakeBackdropNative):
+        supports_material_borders = True
+
+    bounds = Rect(8, 8, 100, 80)
+    glass = FrostedGlass(border_width=1.25).to_scene_node("glass", bounds)
+    window = Window(width=320, height=240)
+    window.scale = 1.5
+    window.set_scene(Scene(320, 240, glass))
+    legacy = WgpuRenderer(native_module=FakeBackdropNative())._backdrop_payload(window)
+    current = WgpuRenderer(native_module=BorderNative())._backdrop_payload(window)
+    assert legacy is not None and current is not None
+    plain, tint = legacy[0][1]
+    assert len(plain) == len(tint) == 16
+    assert current[0][1] == [(*plain, 1.875), tint]
 
 
 def test_backdrop_payload_cache_reuses_unchanged_scene_and_tracks_stats() -> None:

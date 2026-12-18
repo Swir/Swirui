@@ -24,6 +24,45 @@ def _isolated_backend() -> Win32PlatformBackend:
     return backend
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+@pytest.mark.parametrize("material", [FrostedGlass, Acrylic])
+def test_material_rim_does_not_recolor_translucent_interior(material, record_property):
+    renderer = WgpuRenderer()
+    app = App(platform_backend=_isolated_backend(), renderer=renderer)
+    window = app.add_window(Window(width=360, height=260))
+    bounds = Rect(60, 50, 240, 140)
+    canvas = Rect(0, 0, 360, 260)
+    try:
+        app.start()
+        app.process_events()
+        context = renderer._contexts[window.native_handle.value]
+        samples = []
+        for alpha in (0.0, 1.0, 0.0):
+            root = SceneNode("root", SceneNodeKind.GROUP, canvas, fill=Color(0, 0, 0))
+            root.add(material(
+                border_width=8.25, border_color=Color(1, 0, 0, alpha),
+                tint=Color(0, 0, 1, 0.35), corner_radius=CornerRadius(0, 24, 32, 4),
+            ).to_scene_node("surface", bounds))
+            window.set_scene(Scene(360, 260, root))
+            renderer.render(window, window.root)
+            width, _, pixels = context.read_scene_rgba()
+
+            def rgb(x, y, width=width, pixels=pixels):
+                offset = 4 * (round(y * window.scale) * width + round(x * window.scale))
+                return bytes(pixels[offset:offset + 3])
+
+            samples.append((rgb(64, 110), rgb(180, 120), rgb(61, 51), rgb(298, 51)))
+        off, on, restored = samples
+        record_property("adapter", renderer.adapter_name)
+        record_property("backend", renderer.graphics_backend)
+        assert off == restored
+        assert on[0][0] > off[0][0] + 160
+        assert on[1] == off[1] and on[1][2] > 30
+        assert on[2][0] > off[2][0] + 100 and on[3] == off[3]
+    finally:
+        app.stop()
+
+
 def _scene(accent_x: float, *, acrylic: bool = False) -> Scene:
     root = SceneNode("root", SceneNodeKind.GROUP, Rect(0.0, 0.0, 760.0, 460.0))
     root.add(

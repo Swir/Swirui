@@ -8,6 +8,7 @@ struct RectInstance {
     color: vec4<f32>,
     radii: vec4<f32>,
     clip: vec4<f32>,
+    outline: vec4<f32>, // x: inward width in physical pixels, yzw: padding
 };
 
 @group(0) @binding(0)
@@ -24,6 +25,7 @@ struct VertexOutput {
     @location(3) radii: vec4<f32>,
     @location(4) pixel: vec2<f32>,
     @location(5) clip: vec4<f32>,
+    @location(6) @interpolate(flat) outline_width: f32,
 };
 
 @vertex
@@ -56,6 +58,7 @@ fn vs_main(
     output.radii = item.radii;
     output.pixel = pixel;
     output.clip = item.clip;
+    output.outline_width = item.outline.x;
     return output;
 }
 
@@ -83,13 +86,29 @@ fn rounded_rect_distance(local: vec2<f32>, size: vec2<f32>, radii: vec4<f32>) ->
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let distance = rounded_rect_distance(input.local, input.size, input.radii);
+    // Filled rectangles only need the outer distance. Compute both derivatives
+    // in uniform control flow, before clipping can discard a quad neighbour.
+    let width = input.outline_width;
+    var inner_distance = 0.0;
+    if width > 0.0 {
+        let inset = vec2<f32>(width);
+        let inner_radii = max(input.radii - vec4<f32>(width), vec4<f32>(0.0));
+        inner_distance = rounded_rect_distance(
+            input.local - inset, input.size - 2.0 * inset, inner_radii,
+        );
+    }
+    let aa = max(fwidth(vec2<f32>(distance, inner_distance)), vec2<f32>(0.75));
+
     if input.pixel.x < input.clip.x || input.pixel.y < input.clip.y ||
        input.pixel.x >= input.clip.z || input.pixel.y >= input.clip.w {
         discard;
     }
 
-    let distance = rounded_rect_distance(input.local, input.size, input.radii);
-    let antialias = max(fwidth(distance), 0.75);
-    let coverage = 1.0 - smoothstep(-antialias, antialias, distance);
+    var coverage = 1.0 - smoothstep(-aa.x, aa.x, distance);
+    if width > 0.0 {
+        let inner_coverage = 1.0 - smoothstep(-aa.y, aa.y, inner_distance);
+        coverage = max(coverage - inner_coverage, 0.0);
+    }
     return vec4<f32>(input.color.rgb, input.color.a * coverage);
 }

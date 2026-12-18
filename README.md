@@ -200,6 +200,15 @@ for the current session; use `ThemePackage` in your own code to save/share a the
 
 ### Aurora theme editor (development checkout)
 
+Try [Studio światła](examples/aurora_light_studio.py) with
+`python examples/aurora_light_studio.py` on Windows x64. Compare three
+lighting styles side by side. Turn on **Wspólny kolor** to compare them
+with the same palette and illustration. Each card has its own glow slider.
+Choose **Edytuj w Aurorze** to continue editing a copy in a separate
+window. The original cards stay available for comparison.
+
+![Three lighting styles in SwirUI on Windows](docs/screenshots/aurora-light-studio.png)
+
 On Windows x64 with the native build installed, run
 `python examples/aurora_theme_editor.py` to try the
 [Polish-language editor](examples/aurora_theme_editor.py).
@@ -229,8 +238,11 @@ In **Światło**, try **Satyna** for a fine edge, **Łuna** for a soft halo
 or **Neon** for a wide glow. Each preset sets the glow radius and strength
 plus the border width and opacity in one update. Your material, color,
 depth and acrylic grain stay intact. Adjust the sliders to customize it.
-Border width moves in quarter-pixel steps. An **≈** beside an imported
-lighting value means the handle shows the nearest step. The file keeps
+Border width moves in quarter-pixel steps. With the current Windows
+native build, the glass and acrylic border follows the rounded edge.
+Changing its opacity leaves the translucent interior unchanged.
+An **≈** beside an imported lighting value means the handle shows the
+nearest step. The file keeps
 the original precision until you edit that setting.
 
 ![Aurora lighting panel with the Neon preset on a dark glass card](docs/screenshots/aurora-lighting.png)
