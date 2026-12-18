@@ -691,6 +691,9 @@ and moves the year to a second line when space is tight.
 Short `DatePicker` and `TimePicker` controls can share a toolbar row. At 32 DIP
 high, values and segment names sit side by side. [See the compact date and time fields](docs/development-0.2.md#fit-date-and-time-in-a-toolbar).
 
+In the development checkout, the time picker starts at `10:30:58` with
+five-minute and two-second steps. Tab to the time picker, press Right to
+select seconds, then Up to reach `10:35:00`. Down returns to `10:30:58`.
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
 convert to the renderer's linear RGB, preserving alpha. In beta 6,
 you can choose a hue while the swatch is gray, then raise saturation to apply it.
