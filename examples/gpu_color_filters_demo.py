@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-import time
 
-from swirui import App, Window
+from swirui import App, AppConfig, Window
+from swirui.core import Event
 from swirui.rendering import (
     Color,
     ColorFilter,
@@ -52,26 +52,32 @@ def scene() -> Scene:
 
 def main() -> None:
     renderer = WgpuRenderer(color_filter=ColorFilter.identity())
-    app = App("SwirUI GPU Color Filters", renderer=renderer)
+    app = App("SwirUI GPU Color Filters", config=AppConfig(target_fps=120), renderer=renderer)
     window = Window(title="SwirUI — GPU Color Filters", width=860, height=520)
     window.set_scene(scene())
     app.add_window(window)
-    app.start()
+    started: float | None = None
 
-    started = time.monotonic()
+    def on_frame(event: Event) -> None:
+        nonlocal started
+        if event.data.get("window") is not window or window.closed:
+            return
+        now = float(event.data["frame_time"])
+        if started is None:
+            started = now
+        elapsed = now - started
+        hue = (elapsed * 32.0) % 360.0
+        saturation = 0.85 + 0.35 * (0.5 + 0.5 * math.sin(elapsed * 1.4))
+        renderer.set_color_filter(
+            ColorFilter.hue_rotate(hue).then(ColorFilter.saturation(saturation))
+        )
+        app.invalidate(window)
+
+    unsubscribe = app.on("frame_rendered", on_frame)
     try:
-        while window.is_open:
-            elapsed = time.monotonic() - started
-            hue = (elapsed * 32.0) % 360.0
-            saturation = 0.85 + 0.35 * (0.5 + 0.5 * math.sin(elapsed * 1.4))
-            renderer.set_color_filter(
-                ColorFilter.hue_rotate(hue).then(ColorFilter.saturation(saturation))
-            )
-            app.invalidate(window)
-            app.poll_events()
-            app.render_pending()
-            time.sleep(1.0 / 120.0)
+        app.run()
     finally:
+        unsubscribe()
         app.stop()
 
 
