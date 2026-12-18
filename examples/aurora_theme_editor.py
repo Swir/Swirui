@@ -2,8 +2,9 @@
 
 import argparse
 import re
+from collections import deque
 from contextlib import ExitStack, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from math import sin
 from pathlib import Path
 from random import Random
@@ -112,6 +113,161 @@ def night_sky():
     return decode_image("".join(lines).encode(), width=1800, height=1600)
 
 
+def sunrise():
+    """Świt nad jeziorem. Góry i świerki odbijają się w skróconej perspektywie."""
+
+    rng = Random(142)
+    svg = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="800" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink"><defs>'
+    ]
+    add = svg.append
+    for name, colors in (
+        ("sky", ("171337", "463577", "a05eab", "ec7a9e", "ffaf79", "ffe89b", "e77e87")),
+        ("lake", ("ffbb93", "b571a5", "5e548e", "393462", "1a1c42", "0c102b")),
+        ("veil", ("110c33", "0a0b20")),
+    ):
+        add(f'<linearGradient id="{name}" x2="0" y2="1">')
+        for i, c in enumerate(colors):
+            a = i * 0.92 if name == "veil" else 1
+            add(f'<stop offset="{i / (len(colors) - 1)}" stop-color="#{c}" stop-opacity="{a}"/>')
+        add("</linearGradient>")
+    add("""<radialGradient id="haze">
+    <stop stop-color="#fffdac"/><stop offset=".27" stop-color="#ffb956" stop-opacity=".92"/>
+    <stop offset=".68" stop-color="#ff8259" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#ff5d9e" stop-opacity="0"/></radialGradient>
+    <path id="fir" d="M0 -100L5 -73L2 -75L10 -57L5 -60L14 -39L7 -44L16 -26L10 -28
+    L21 -8L3 -12L2 2H-2L-3 -11L-20 -6L-11 -27L-17 -24L-7 -44L-13 -40L-5 -60
+    L-10 -55L-2 -76L-5 -72Z"/></defs><rect width="900" height="460" fill="url(#sky)"/>
+    <ellipse cx="615" cy="155" rx="415" ry="318" fill="url(#haze)"/>
+    <circle cx="615" cy="155" r="35" fill="#fffbd0"/>""")
+    for _ in range(105):
+        x, y = rng.randrange(900), rng.randrange(96)
+        add(f'<circle cx="{x}" cy="{y}" r=".8" fill="#ffdbdc" opacity="{rng.random() * 0.6:.2f}"/>')
+    for _ in range(80):
+        x, y = rng.randrange(-150, 920), rng.randrange(96, 290)
+        length = rng.randrange(42, 231)
+        dy = (615 - x) / 31
+        add(
+            f'<path d="M{x} {y}q{length // 2} {dy * 0.75:.1f} {length} {dy:.1f}'
+            f'Q{x + length // 2} {y + dy * 0.75 + rng.random() * 7:.1f} {x} {y}" '
+            'fill="#ffdfa9" opacity=".26"/>'
+        )
+    for x, y, s in ((345, 165, 1), (388, 129, 1.35), (414, 140, 0.7), (448, 114, 0.55)):
+        add(
+            f'<path transform="translate({x} {y}) scale({s})" fill="#532756" '
+            'd="M-14 -5Q-4 -5 0 0Q7 -7 14 -5Q6 -4 0 4Q-5 -3 -14 -5"/>'
+        )
+    add('<g id="range">')
+    for n, (color, ridge) in enumerate(
+        (
+            ("cc668c", (214, 259, 211, 272, 223, 284, 254, 312, 293, 277, 236, 190, 248)),
+            ("854d91", (255, 234, 169, 246, 288, 255, 338, 312, 355, 301, 245, 272, 225)),
+            ("503675", (291, 307, 278, 330, 352, 340, 389, 372, 396, 351, 338, 291, 282)),
+            ("30275d", (328, 353, 369, 388, 384, 420, 411, 435, 418, 400, 371, 357, 322)),
+            ("171943", (359, 385, 393, 420, 428, 441, 451, 459, 456, 424, 408, 383, 389)),
+        )
+    ):
+        points, rough = [], 0.0
+        for x in range(900):
+            i, dx = divmod(x, 75)
+            rough = 0.92 * rough + rng.uniform(-3, 3) / (1 + n * 0.3)
+            y = min(460, ridge[i] + (ridge[i + 1] - ridge[i]) * dx / 75 + rough + 4 * sin(x / 8))
+            points.append(f"{x},{y:.1f}")
+        add(f'<polygon fill="#{color}" points="0,460 {" ".join(points)} 900,460"/>')
+        if n < 2:
+            for i in range(12):
+                direction = 1 if i < 8 else -1
+                if (ridge[i + 1] - ridge[i]) * direction > 30:
+                    start = i * 75 if direction > 0 else (i + 1) * 75 - 1
+                    edge = [points[start + direction * j] for j in range(64)]
+                    add(
+                        f'<polygon fill="#ffb78c" opacity=".68" points="{" ".join(edge)} '
+                        f'{start + direction * 20},{ridge[round(start / 75)] + 57}"/>'
+                    )
+    add("""</g><ellipse cx="573" cy="409" rx="420" ry="206" fill="url(#haze)" opacity=".45"/>
+    <rect y="460" width="900" height="340" fill="url(#lake)"/>
+    <use xlink:href="#range" transform="translate(0 759) scale(1 -.65)" opacity=".55"/>
+    <ellipse cx="615" cy="480" rx="164" ry="278" fill="url(#haze)" opacity=".76"/>""")
+    for _ in range(1700):
+        y = rng.randrange(461, 782)
+        lit = rng.random() < 0.43
+        x = int(rng.gauss(615, (y - 353) / 5)) if lit else rng.randrange(900)
+        length = rng.randrange(2, 42 if lit else 110)
+        color = rng.choice(("fff5b6", "ffaf47", "ffdb91") if lit else ("ecc6f5", "262453"))
+        a = rng.uniform(0.25, 0.94) if lit else rng.uniform(0.04, 0.24)
+        add(
+            f'<path d="M{x - length // 2} {y}l{length} -1l{-length} 2Z" '
+            f'fill="#{color}" opacity="{a:.2f}"/>'
+        )
+    for side, shore, width, height, color in (
+        (0, 487, 362, 78, "202049"),
+        (900, 507, 214, 109, "202049"),
+        (0, 567, 197, 243, "0e1232"),
+        (900, 638, 140, 301, "0e1232"),
+    ):
+        add(
+            f'<g fill="#{color}" transform="translate({side} {shore}) '
+            f'scale({-1 if side else 1} 1)">'
+        )
+        add(f'<path d="M0 -43Q{width // 2} -11 {width} 0L0 12Z"/>')
+        for x in range(0, width, 3):
+            scale = height * (1 - x / width) ** 1.3 * rng.uniform(0.36, 1.1) / 100
+            add(
+                f'<use xlink:href="#fir" transform="translate({x} {-scale * 10:.1f}) '
+                f'scale({scale:.3f})"/>'
+            )
+        add("</g>")
+    add('<rect y="608" width="900" height="192" fill="url(#veil)"/></svg>')
+    return "".join(svg).encode()
+
+
+def prism():
+    """Translucent folds and fine lines for comparing the strength of a blur."""
+    svg = [
+        """<svg xmlns="http://www.w3.org/2000/svg" width="900" height="800">
+    <defs><radialGradient id="space" cx=".52" cy=".5" r=".68">
+    <stop stop-color="#423485"/><stop offset=".55" stop-color="#192255"/>
+    <stop offset="1" stop-color="#050820"/></radialGradient>
+    <linearGradient id="arc" x1="0" x2="1" y2=".06">
+    <stop stop-color="#3046FF"/><stop offset=".13" stop-color="#36F4F2"/>
+    <stop offset=".28" stop-color="#477FFF"/><stop offset=".52" stop-color="#9367FF"/>
+    <stop offset=".77" stop-color="#FF66D8"/><stop offset=".92" stop-color="#FFB890"/>
+    <stop offset="1" stop-color="#F350A9"/></linearGradient>
+    <linearGradient id="shade" x2="0" y2="1">
+    <stop stop-color="#080925" stop-opacity=".9"/>
+    <stop offset=".14" stop-color="#080925" stop-opacity="0"/>
+    <stop offset=".8" stop-color="#080925" stop-opacity="0"/>
+    <stop offset="1" stop-color="#080925" stop-opacity=".97"/></linearGradient></defs>
+    <rect width="900" height="800" fill="url(#space)"/>"""
+    ]
+    for band in range(3):
+        svg.append(f'<g transform="rotate({(-14, 18, -32)[band]} 450 400)" fill="none">')
+        for i in range(73):
+            v = i / 72
+            start = 385 + (band - 1) * 285 + v * (218 - 35 * band)
+            left = 85 + 630 * v + 110 * sin(band * 2)
+            right = 832 - 810 * v + 90 * sin(band * 2)
+            path = (
+                f"M-310 {start:.1f} C30 {start - 390:.1f} 85 {left:.1f} 360 {left:.1f} "
+                f"S660 {right:.1f} 812 {right:.1f} Q1030 {right:.1f} 1240 {start - 180:.1f}"
+            )
+            shine = (0.5 + 0.5 * sin(14 * v + band)) ** 6
+            alpha = 0.13 + 0.57 * shine
+            svg.append(
+                f'<path d="{path}" stroke="url(#arc)" stroke-width="4.2" '
+                f'stroke-opacity="{alpha:.2f}"/>'
+            )
+            if i % 4 == 0 or i == 1:
+                svg.append(
+                    f'<path d="{path}" stroke="#F0FEFF" stroke-width=".7" '
+                    f'stroke-opacity="{0.15 + shine * 0.65:.2f}"/>'
+                )
+        svg.append("</g>")
+    svg.append('<rect width="900" height="800" fill="url(#shade)"/></svg>')
+    return "".join(svg).encode()
+
+
 def label(text, size, *, muted=False, bold=False, white=False):
     return Label(
         text,
@@ -152,8 +308,16 @@ def editable_themes(package):
     return variants
 
 
+@dataclass
+class Draft:
+    designs: list[dict]
+    colors: list[str]
+    light: bool
+    separate: bool
+
+
 class Aurora:
-    def __init__(self, app, renderer, package=None, *, artwork=None):
+    def __init__(self, app, renderer, package=None, *, artwork=None, backdrops=None):
         self.app = app
         self.source = package
         self.variants = (FUTURE_DARK, FUTURE_LIGHT)
@@ -216,10 +380,61 @@ class Aurora:
             variant=ButtonVariant.SECONDARY,
             font_size=15,
             text_align="center",
+            padding=3,
             accessible_name="Otwórz motyw w nowym oknie",
         )
+        self.past = deque(maxlen=64)
+        self.future = deque(maxlen=64)
+        self.drag_start = None
+        self.undo_button = Button(
+            "Cofnij",
+            bounds=EMPTY,
+            variant=ButtonVariant.SECONDARY,
+            font_size=14,
+            text_align="center",
+            padding=3,
+            accessible_name="Cofnij zmianę motywu",
+            accessible_description="Ctrl+Z",
+        )
+        self.redo_button = Button(
+            "Ponów",
+            bounds=EMPTY,
+            variant=ButtonVariant.SECONDARY,
+            font_size=14,
+            text_align="center",
+            padding=3,
+            accessible_name="Ponów zmianę motywu",
+            accessible_description="Ctrl+Y lub Ctrl+Shift+Z",
+        )
+        self.undo_button.on("click", lambda _: self.replay(redo=False))
+        self.redo_button.on("click", lambda _: self.replay(redo=True))
+        self.window.on("key_down", self.history_key)
+        self.update_history_buttons()
+        self.background_button = Button(
+            "Tło",
+            bounds=EMPTY,
+            variant=ButtonVariant.SECONDARY,
+            font_size=14,
+            text_align="center",
+            padding=3,
+            accessible_name="Zmień tło podglądu",
+        )
+        self.backdrop = "Zorza"
+        # Windows in the same app share GPU handles, not the selected background.
+        self.registered = {} if backdrops is None else backdrops
+        self.registered[self.backdrop] = ("aurora", self.sky.pixel_size)
+        self.background_button.on("click", self.change_background)
         self.open_button.on("click", self.open_theme)
-        self.preview.add(self.sky, self.card, self.brand, self.status, self.open_button)
+        self.preview.add(
+            self.sky,
+            self.card,
+            self.brand,
+            self.status,
+            self.undo_button,
+            self.redo_button,
+            self.background_button,
+            self.open_button,
+        )
         self.root.add(self.preview)
         self.basics = Component("appearance")
         self.effects = Component("effects")
@@ -324,6 +539,8 @@ class Aurora:
         self.fields.update(self.light_rows)
         for key, (_, _, slider, _) in self.fields.items():
             slider.on("changed", lambda _, k=key, s=slider: self.edit(k, s.value))
+            slider.on("pointer_capture_gained", self.begin_drag)
+            slider.on("pointer_capture_lost", self.end_drag)
         self.light = Switch("Jasny wariant", bounds=EMPTY)
         self.root.add(self.light, self.reset)
         self.light.on("changed", self.switch_variant)
@@ -336,7 +553,7 @@ class Aurora:
         self.hex_input.on("changed", self.edit_accent)
         self._accent_bases: dict[Theme, tuple[str, Theme]] = {}
         self.tint = self.sliders[2][2]
-        self.restore()
+        self.reset_design()
         # Check both variants, including inactive fields, before attaching a window.
         if package is not None and self.package() != package:
             raise ValueError("Ustawienia poza zakresem Aurory.")
@@ -389,13 +606,123 @@ class Aurora:
             self.window.on("closed", lambda _: clock.dispose())
             resources.pop_all()
 
+    def update_background_label(self, compact):
+        button = self.background_button
+        button.text = "Tło" if compact else f"Tło · {self.backdrop}"
+        button.accessible_description = f"Bieżące tło: {self.backdrop}"
+
+    def change_background(self, _):
+        names = ("Zorza", "Świt", "Pryzmat")
+        target = names[(names.index(self.backdrop) + 1) % len(names)]
+        if target not in self.registered:
+            key = f"aurora-{target}"
+            try:
+                svg = sunrise() if target == "Świt" else prism()
+                image = decode_image(svg, width=1350, height=1200)
+                image.register_frame(self.app.renderer, key)
+            except (RuntimeError, ValueError, OSError):
+                self.status.text = "Nie można wczytać tła. Spróbuj ponownie."
+                return
+            self.registered[target] = (key, (image.width, image.height))
+        with state_transaction():
+            self.backdrop = target
+            key, size = self.registered[target]
+            self.sky.resource_id = key
+            self.sky.set_pixel_size(*size)
+            self.sky.accessible_name = target
+            self.update_background_label(self.background_button.bounds.width < 100)
+            if self.status.text.startswith("Nie można wczytać tła"):
+                self.status.text = (
+                    "" if self.valid_accent() else "Wpisz sześć cyfr HEX, np. #72E7CA."
+                )
+
+    def snapshot(self):
+        # Only authored settings belong in history. The name, active tool and
+        # preview background remain independent of undo and redo.
+        return Draft(
+            [design.copy() for design in self.designs],
+            self.colors.copy(),
+            self.light.checked,
+            self.separate.checked,
+        )
+
+    def remember(self, before):
+        if before == self.snapshot():
+            return
+        self.past.append(before)
+        self.future.clear()
+        self.update_history_buttons()
+
+    @contextmanager
+    def editing(self):
+        with state_transaction():
+            before = self.snapshot() if self.drag_start is None else None
+            yield
+            if before is not None:
+                self.remember(before)
+
+    def begin_drag(self, _):
+        self.drag_start = self.snapshot()
+
+    def end_drag(self, _):
+        before, self.drag_start = self.drag_start, None
+        if before is not None:
+            self.remember(before)
+
+    def update_history_buttons(self):
+        undo, redo = self.undo_button, self.redo_button
+        undo.enabled, redo.enabled = bool(self.past), bool(self.future)
+        if self.window.focused_component is undo and not undo.enabled:
+            self.window.focus_component(redo)
+        elif self.window.focused_component is redo and not redo.enabled:
+            self.window.focus_component(undo)
+
+    def replay(self, *, redo):
+        source, destination = (self.future, self.past) if redo else (self.past, self.future)
+        if not source or self.drag_start is not None:
+            return False
+        with state_transaction():
+            destination.append(self.snapshot())
+            draft = source.pop()
+            self.designs, self.colors = draft.designs, draft.colors
+            self.load_controls(reset=False, draft=draft)
+            self.update_history_buttons()
+        return True
+
+    def history_key(self, event):
+        key = event.data.get("event")
+        routed = event.data.get("routed_event")
+        target = event.data.get("component_target")
+        if (
+            event.default_prevented
+            or (routed is not None and (routed.default_prevented or routed.propagation_stopped))
+            or isinstance(target, Input)
+            or target is not self.window.focused_component
+            or self.window.pointer_capture_component is not None
+            or key is None
+            or not key.ctrl
+            or key.alt
+            or key.meta
+        ):
+            return
+        code = key.editing_key_code
+        shortcut = code == 0x5A or (code == 0x59 and not key.shift)
+        if shortcut and self.replay(redo=key.shift or code == 0x59):
+            event.prevent_default()
+
     def open_theme(self, _event=None):
         try:
             path = self.window.choose_open_file(extension="json", title="Otwórz motyw SwirUI")
             if not path:
                 return None
             package = ThemePackage.load(path)
-            editor = Aurora(self.app, self.app.renderer, package, artwork=self.artwork)
+            editor = Aurora(
+                self.app,
+                self.app.renderer,
+                package,
+                artwork=self.artwork,
+                backdrops=self.registered,
+            )
         except (NotImplementedError, OSError):
             self.status.text = "Nie można otworzyć pliku motywu."
             return None
@@ -551,15 +878,21 @@ class Aurora:
             finally:
                 self._loading = False
 
-    def load_controls(self, *, reset):
+    def load_controls(self, *, reset, draft=None):
         with self.syncing_controls():
-            if reset:
+            if draft is not None:
+                self.separate.checked = draft.separate
+                self.light.checked = draft.light
+            elif reset:
                 self.light.checked = bool(self.source and self.source.default_theme == "light")
                 self.separate.checked = self.designs[0] != self.designs[1]
             values = self.designs[self.light.checked]
             self.motion.checked = values["motion"]
             self.sync_sliders(self.fields)
-            if reset or not self.linked:
+            if draft is not None:
+                # A partial HEX entry is a text draft, not an applied color.
+                self.set_accent(self.colors[self.light.checked], sync_field=self.valid_accent())
+            elif reset or not self.linked:
                 self.set_accent(self.colors[self.light.checked], sync_field=True)
             self.update_heading()
             self.refresh()
@@ -582,8 +915,14 @@ class Aurora:
                     else mark + label.text.lstrip("≈")
                 )
 
+    def light_matches(self, values):
+        design = self.designs[self.light.checked]
+        return all(abs(design[key] - value) <= 1e-9 for key, value in values.items())
+
     def apply_lighting(self, values):
-        with self.syncing_controls():
+        if self.light_matches(values):
+            return
+        with self.editing(), self.syncing_controls():
             self.update_designs(values)
             self.sync_sliders(values)
             self.refresh()
@@ -597,11 +936,9 @@ class Aurora:
     def edit(self, key, value):
         if self._loading:
             return
-        self.update_designs({key: value})
-        if key == "kind":
-            with self.syncing_controls():
-                self.sync_sliders(("tint", "blur_radius"))
-        self.refresh()
+        with self.editing():
+            self.update_designs({key: value})
+            self.refresh()
 
     def enable_slider(self, slider, enabled):
         if not enabled and self.window.focused_component is slider:
@@ -621,16 +958,17 @@ class Aurora:
         self.update_scope()
 
     def change(self, *, accent=None, kind=None, sync_field=True):
-        with state_transaction():
+        with self.editing():
             if accent is not None:
                 if self.linked:
                     self.colors[not self.light.checked] = accent
                 self.colors[self.light.checked] = accent
                 self.set_accent(accent, sync_field=sync_field)
             if kind is not None and kind != self.material:
-                self.edit("kind", kind)
-            else:
-                self.refresh()
+                self.update_designs({"kind": kind})
+                with self.syncing_controls():
+                    self.sync_sliders(("tint", "blur_radius"))
+            self.refresh()
 
     def refresh(self):
         with state_transaction():
@@ -649,7 +987,7 @@ class Aurora:
                 "Ziarno akrylu" if self.material == "acrylic" else "Ziarno · tylko akryl"
             )
             for name, button in self.presets.items():
-                selected = all(design[k] == v for k, v in LIGHTS[name].items())
+                selected = self.light_matches(LIGHTS[name])
                 button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
             for key in ("tilt_x", "tilt_y", "depth_spacing"):
@@ -661,6 +999,10 @@ class Aurora:
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
     def restore(self, _event=None):
+        with self.editing():
+            self.reset_design()
+
+    def reset_design(self):
         self.colors = list(self.initial_colors)
         self.designs = [self.settings(theme) for theme in self.variants]
         self.load_controls(reset=True)
@@ -729,8 +1071,22 @@ class Aurora:
         with state_transaction():
             self.root.bounds = Rect(0, 0, w, h)
             self.preview.bounds = self.sky.bounds = Rect(0, 0, left, h)
-            self.brand.bounds = Rect(inset, 12 + 15 * room, left - 2 * inset - 110, 34)
-            self.open_button.bounds = Rect(left - inset - 100, 12 + 15 * room, 100, 34)
+            header_y = 12 + 15 * room
+            compact = left - 2 * inset < 560
+            self.brand.text = "Aurora" if compact else "SwirUI    /    Aurora"
+            self.brand.font_size = 19 if compact else 21
+            self.update_background_label(compact)
+            right = left - inset
+            for button, space in (
+                (self.open_button, 74 if compact else 100),
+                (self.background_button, 41 if compact else 112),
+                (self.redo_button, 55 if compact else 68),
+                (self.undo_button, 55 if compact else 68),
+            ):
+                right -= space
+                button.bounds = Rect(right, header_y, space, 34)
+                right -= 5 if compact else 8
+            self.brand.bounds = Rect(inset, header_y, right - inset, 34)
             self.card.bounds = Rect(cx, cy, card_width, card_height)
             self.heading.font_size = 24 + 4 * room
             header_y = cy + 15 + 12 * room

@@ -233,7 +233,20 @@ and solid finishes, then adjust the corner radius, depth and tint.
 Move the pointer over the card to try parallax, or turn off **Animacje**
 to keep the layers still.
 
-![Aurora theme editor with a glass card over a mountain landscape](docs/screenshots/aurora-theme-editor.png)
+Use **Tło** to try a material against the northern lights (**Zorza**),
+sunrise on a lake (**Świt**) or fine ribbons of light (**Pryzmat**).
+The ribbons make it easy to see how much detail comes through the glass.
+The editor loads each extra background on first use and shares the texture
+between windows. Every window keeps its own selection.
+
+![Aurora with a glass card at sunrise](docs/screenshots/aurora-theme-editor.png)
+
+**Cofnij** and **Ponów** undo and redo design changes in the current
+window. One drag, one preset or a reset each takes one step. Aurora
+remembers up to 64 steps, including precise values for both appearances.
+The name, unfinished HEX input and preview background stay in place.
+Outside the text fields, use **Ctrl+Z** to undo and **Ctrl+Y** or
+**Ctrl+Shift+Z** to redo. A new edit clears the redo history.
 
 Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
 shadow elevation, glow radius and background blur. Set **Głębia** above zero in
@@ -248,12 +261,14 @@ preserves your manual resize.
 At the minimum window size of 650 × 380, the preview clips the decorative
 layers and glow at its edges so they stay clear of the settings.
 
-![Aurora preview with lavender lighting and tilted layers](docs/screenshots/aurora-effects.png)
+![Tilted lavender glass over the Pryzmat background](docs/screenshots/aurora-effects.png)
 
 In **Światło**, try **Satyna** for a fine edge, **Łuna** for a soft halo
 or **Neon** for a wide glow. Each preset sets the glow radius and strength
 plus the border width and opacity in one update. Your material, color,
-depth and acrylic grain stay intact. Adjust the sliders to customize it.
+depth and acrylic grain stay intact. Selecting the active preset again
+leaves both designs alone, even with separate editing switched off.
+Adjust the sliders to customize the lighting.
 Border width moves in quarter-pixel steps. With the current Windows
 native build, the glass and acrylic border follows the rounded edge.
 Changing its opacity leaves the translucent interior unchanged.
@@ -276,7 +291,11 @@ Select **Zapisz motyw…** to save a JSON file with both appearances.
 theme to a root component in your own app with
 `root.theme = ThemePackage.load("aurora.json").default`.
 Use a `ThemeSurface` for the card material and projected depth layers.
-The mountain artwork belongs to the example and stays out of the theme file.
+The preview backgrounds and history stay out of the theme file.
+When your app uses `SurfaceInteraction`, updating the palette or material
+during a hover keeps the animation on its original timeline. Changing
+the motion duration or switching to reduced motion still takes effect
+immediately.
 
 **Otwórz…** opens an existing JSON theme in a separate window and leaves
 your unfinished edits in place. If creating the new window, its GPU surface or

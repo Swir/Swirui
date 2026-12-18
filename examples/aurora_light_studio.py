@@ -258,6 +258,7 @@ class Studio(ui.App):
             )
         )
         self.artwork = None
+        self.backdrops = {}
         self.root = ui.Panel(bounds=BOX, theme=PANEL)
         self.back = image(self, "noc", tlo())
         self.back.fit = ImageFit.COVER
@@ -402,7 +403,9 @@ class Studio(ui.App):
                 artwork = night_sky()
                 artwork.register_frame(self.renderer, "aurora")
                 self.artwork = artwork
-            editor = Aurora(self, self.renderer, package, artwork=self.artwork)
+            editor = Aurora(
+                self, self.renderer, package, artwork=self.artwork, backdrops=self.backdrops
+            )
             editor.animate()
             editor.lighting_button.emit("click")
             self.note.text = self.tip
