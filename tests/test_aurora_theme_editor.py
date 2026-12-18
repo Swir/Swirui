@@ -54,6 +54,8 @@ def test_invalid_input_never_exports_an_old_preview(editor, monkeypatch):
     editor.hex_input.value = "#00nope"
     editor.save.emit("click")
     assert editor.window.focused_component is editor.hex_input
+    editor.name.value = "Nowa nazwa"
+    assert "HEX" in editor.status.text
     editor.swatches["#FFB089"].emit("click")
     assert editor.hex_input.value == "#FFB089"
     editor.name.value = "   "
@@ -70,9 +72,12 @@ def test_opaque_surface_preserves_tint_for_glass_and_reset_keeps_name(editor):
     tint = editor.sliders[2][2]
     tint.value = 56
     editor.kinds["solid"].emit("click")
+    assert tint.value == 100 and editor.sliders[2][1].text == "100%"
+    editor.kinds["solid"].emit("click")
     assert not tint.enabled and editor.card.theme.surface_style.tint_opacity == 1
     editor.kinds["glass"].emit("click")
     assert tint.enabled and editor.card.theme.surface_style.tint_opacity == 0.56
+    editor.kinds["solid"].emit("click")
     editor.name.value = "Mgła"
     editor.light.checked = True
     editor.reset.emit("click")

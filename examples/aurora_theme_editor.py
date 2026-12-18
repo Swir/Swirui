@@ -221,10 +221,12 @@ class Aurora:
         self.reset.on("click", self.restore)
         self.save.on("click", self.export)
         self.name.on("submitted", self.export)
-        self.name.on("changed", lambda _: setattr(self.status, "text", ""))
+        self.name.on("changed", self.edit_name)
         self.hex_input.on("changed", self.edit_accent)
         self.accent = ACCENTS["Mięta"]
         self.material = "glass"
+        self.tint = self.sliders[2][2]
+        self.translucent_tint = self.tint.value
         self.change()
         self.layout()
         self.window.on("resized", self.layout)
@@ -234,7 +236,7 @@ class Aurora:
         radius, depth, tint = (s.value for _, _, s, _ in self.sliders)
         style = SurfaceStyle(
             kind=self.material,
-            tint_opacity=1.0 if self.material == "solid" else tint / 100,
+            tint_opacity=tint / 100,
             depth_layers=int(depth),
             depth_spacing=9,
             tilt_x=12,
@@ -253,6 +255,10 @@ class Aurora:
             reduced_motion=not self.motion.checked,
         )
 
+    def edit_name(self, _event):
+        if self.valid_accent():
+            self.status.text = ""
+
     def edit_accent(self, _event):
         if not self.valid_accent():
             self.status.text = "Wpisz sześć cyfr HEX, np. #72E7CA."
@@ -269,9 +275,15 @@ class Aurora:
     def change(self, _event=None, *, accent=None, kind=None):
         if accent is not None:
             self.accent = accent
-        if kind is not None:
-            self.material = kind
         with state_transaction():
+            if kind is not None and kind != self.material:
+                if kind == "solid":
+                    self.translucent_tint = self.tint.value
+                    self.tint.value = 100
+                elif self.material == "solid":
+                    self.tint.value = self.translucent_tint
+                self.material = kind
+                self.tint.enabled = kind != "solid"
             if accent is not None:
                 self.hex_input.value = accent
             if self.valid_accent():
@@ -286,17 +298,15 @@ class Aurora:
                 )
             for (_, value, slider, _), unit in zip(self.sliders, (" px", "", "%"), strict=True):
                 value.text = f"{slider.value:.0f}{unit}"
-            self.sliders[2][2].enabled = self.material != "solid"
-            if self.material == "solid":
-                self.sliders[2][1].text = "100%"
 
     def restore(self, _event):
         with state_transaction():
+            self.change(accent=ACCENTS["Mięta"], kind="glass")
             for _, _, slider, initial in self.sliders:
                 slider.value = initial
             self.light.checked = False
             self.motion.checked = True
-            self.change(accent=ACCENTS["Mięta"], kind="glass")
+            self.change()
 
     def package(self):
         return ThemePackage(
