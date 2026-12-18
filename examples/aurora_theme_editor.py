@@ -20,6 +20,7 @@ from swirui import (
     SurfaceInteraction,
     SurfaceStyle,
     Switch,
+    Theme,
     ThemePackage,
     ThemeSurface,
     Window,
@@ -224,6 +225,8 @@ class Aurora:
         self.name.on("changed", self.edit_name)
         self.hex_input.on("changed", self.edit_accent)
         self.accent = ACCENTS["Mięta"]
+        self._cached_accent: str | None = None
+        self._accent_bases: dict[Theme, Theme] = {}
         self.material = "glass"
         self.tint = self.sliders[2][2]
         self.translucent_tint = self.tint.value
@@ -231,6 +234,16 @@ class Aurora:
         self.layout()
         self.window.on("resized", self.layout)
         mount(self.window, self.root)
+
+    def _accent_base(self, base: Theme) -> Theme:
+        # Material and motion edits do not change the generated contrast roles.
+        # Keep only the current accent, including its light and dark variants.
+        if self._cached_accent != self.accent:
+            self._accent_bases.clear()
+            self._cached_accent = self.accent
+        if base not in self._accent_bases:
+            self._accent_bases[base] = base.with_accent(self.accent)
+        return self._accent_bases[base]
 
     def theme(self, light):
         radius, depth, tint = (s.value for _, _, s, _ in self.sliders)
@@ -249,7 +262,7 @@ class Aurora:
         )
         base = FUTURE_LIGHT if light else FUTURE_DARK
         return replace(
-            base.with_accent(self.accent),
+            self._accent_base(base),
             surface_style=style,
             control_radius=radius,
             reduced_motion=not self.motion.checked,
@@ -288,7 +301,7 @@ class Aurora:
                 self.hex_input.value = accent
             if self.valid_accent():
                 self.status.text = ""
-            self.root.theme = PANEL.with_accent(self.accent)
+            self.root.theme = self._accent_base(PANEL)
             self.card.theme = self.theme(self.light.checked)
             for color, button in self.swatches.items():
                 button.text = "✓" if color == self.accent else ""
