@@ -442,8 +442,8 @@ class DataGrid(_DataGrid):
         self.set_edit_text(f"{self._editing_text}{text}")
         event.prevent_default()
 
-    def _on_focus_lost(self, _event: Event) -> None:
-        if self.is_editing:
+    def _on_focus_lost(self, event: Event) -> None:
+        if self.is_editing and not event.data.get("preserve_edit"):
             self.cancel_edit(reason="focus_lost")
 
     def _editable_target(self) -> tuple[int, str] | None:
