@@ -65,6 +65,8 @@ class SceneNode:
     blur_radius: float = 0.0
     transform: Affine2D = field(default_factory=Affine2D)
     text_spans: tuple[tuple[int, int, Color], ...] = ()
+    # Interactive subparts can share a component while keeping distinct scene keys.
+    pointer_target_key: str | None = None
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.opacity <= 1.0:

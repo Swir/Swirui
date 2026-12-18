@@ -112,7 +112,8 @@ def _compile_component(
 
     if visual_node is not None:
         if not effective_enabled:
-            visual_node.hit_testable = False
+            for part in visual_node.walk():
+                part.hit_testable = False
         if isinstance(component, SceneChildPreparer):
             child_nodes = component.prepare_scene_children(child_nodes)
         visual_node.add(*child_nodes)
