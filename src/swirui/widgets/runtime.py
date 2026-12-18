@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from swirui.core import Component, Event
@@ -166,6 +167,10 @@ def _scale_scene_subtree(node: SceneNode, scale: float, origin_x: float, origin_
         bounds.width * scale,
         bounds.height * scale,
     )
+    if not node.transform.is_identity:
+        _rebase_scene_transform(
+            node, scale=scale, dx=origin_x * (1.0 - scale), dy=origin_y * (1.0 - scale)
+        )
     radius = node.corner_radius
     node.corner_radius = CornerRadius(
         radius.top_left * scale,
@@ -190,8 +195,23 @@ def _translate_scene_subtree(node: SceneNode, dx: float, dy: float) -> None:
 
     bounds = node.bounds
     node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
+    if not node.transform.is_identity:
+        _rebase_scene_transform(node, scale=1.0, dx=dx, dy=dy)
     for child in node.children:
         _translate_scene_subtree(child, dx, dy)
+
+
+def _rebase_scene_transform(node: SceneNode, *, scale: float, dx: float, dy: float) -> None:
+    """Keep an existing affine transform in the rebased geometry coordinate space."""
+
+    transform = node.transform
+    # For B(p) = scale * p + offset, the new transform is B T B^-1.
+    # The linear part is unchanged under uniform scaling and translation.
+    node.transform = replace(
+        transform,
+        tx=scale * transform.tx + dx - transform.m11 * dx - transform.m12 * dy,
+        ty=scale * transform.ty + dy - transform.m21 * dx - transform.m22 * dy,
+    )
 
 
 def _child_viewport(child: Component, fallback: Rect) -> Rect:

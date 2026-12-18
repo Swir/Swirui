@@ -1,6 +1,7 @@
 import ctypes
 import sys
 import time
+from math import pi
 from typing import Any
 
 import pytest
@@ -11,13 +12,14 @@ from swirui import (
     Component,
     DataGrid,
     DataGridColumn,
+    Panel,
     RadioButton,
     ScrollView,
     Window,
     mount,
 )
 from swirui.platforms.windows import Win32PlatformBackend
-from swirui.rendering import Rect, SceneNodeKind, WgpuRenderer
+from swirui.rendering import Color, Rect, SceneNodeKind, WgpuRenderer
 
 
 def _isolated_backend() -> Win32PlatformBackend:
@@ -291,5 +293,40 @@ def test_datagrid_virtualization_editing_and_keyboard_in_real_win32_wgpu_session
         assert len(row_nodes) <= 8
         assert any(node.key == "native-grid:row:199" for node in row_nodes)
         assert runtime.generation > 1
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ScrollView native smoke requires Windows")
+def test_nested_rotated_scroll_view_draws_at_rebased_center() -> None:
+    renderer = WgpuRenderer()
+    app = App(platform_backend=_isolated_backend(), renderer=renderer)
+    window = app.add_window(Window(width=600, height=500))
+    outer = ScrollView(bounds=Rect(150, 100, 340, 280), content_width=440,
+                       content_height=400, scroll_x=30, scroll_y=40)
+    inner = ScrollView(bounds=Rect(75, 100, 230, 160), content_width=300,
+                       content_height=240, scroll_x=20, scroll_y=30)
+    outer.visual_scale = 0.75
+    outer.set_visual_offset(12, -8)
+    inner.visual_scale = 0.8
+    inner.set_visual_offset(-6, 4)
+    inner.visual_rotation = pi / 2
+    tile = Panel(bounds=Rect(70, 80, 50, 30), background=Color(0, 1, 0))
+    inner.add(tile)
+    outer.add(inner)
+    mount(window, outer)
+    try:
+        app.start()
+        app.process_events()
+        assert window.native_handle is not None
+        renderer.render(window, outer)
+        context = renderer._contexts[window.native_handle.value]
+        width, _, rgba = context.read_scene_rgba()
+
+        # Tile center (95, 95) maps to (196, 152) in outer content space,
+        # then (329, 211) in the window. Read the GPU buffer, not the desktop.
+        x, y = round(329 * window.scale), round(211 * window.scale)
+        index = 4 * (y * width + x)
+        assert tuple(rgba[index:index + 3]) == pytest.approx((0, 255, 0), abs=1)
     finally:
         app.stop()

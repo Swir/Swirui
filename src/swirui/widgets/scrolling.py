@@ -12,6 +12,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .runtime import _translate_scene_subtree
 
 _VK_PAGE_UP = 0x21
 _VK_PAGE_DOWN = 0x22
@@ -244,7 +245,7 @@ class ScrollView(Widget):
         dx = self.bounds.x - self._scroll_x
         dy = self.bounds.y - self._scroll_y
         for child in children:
-            self._translate_subtree(child, dx=dx, dy=dy)
+            _translate_scene_subtree(child, dx, dy)
         return children
 
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
@@ -339,13 +340,6 @@ class ScrollView(Widget):
 
     def _clamp_y(self, value: float) -> float:
         return min(max(0.0, value), self.max_scroll_y)
-
-    @classmethod
-    def _translate_subtree(cls, node: SceneNode, *, dx: float, dy: float) -> None:
-        bounds = node.bounds
-        node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
-        for child in node.children:
-            cls._translate_subtree(child, dx=dx, dy=dy)
 
     @staticmethod
     def _validate_finite(value: float, name: str) -> float:

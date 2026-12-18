@@ -18,7 +18,7 @@ from swirui import (
     state_transaction,
 )
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering import Point, Rect, Scene, SceneNode
+from swirui.rendering import Affine2D, Point, Rect, Scene, SceneNode
 from swirui.widgets import compile_component_scene
 
 
@@ -404,6 +404,78 @@ def test_slider_drag_inside_rotated_scroll_view(interval, angle):
     def pointer(kind, value):
         point = transform.transform_point(Point(track.x + track.width * value / 100,
                                                 track.y + track.height / 2))
+        window._apply_platform_event(PlatformEvent(
+            kind, NativeWindowHandle(1), x=point.x * 2, y=point.y * 2,
+            button=PointerButton.LEFT,
+        ))
+
+    def value():
+        return slider.lower_value if isinstance(slider, RangeSlider) else slider.value
+
+    pointer(PlatformEventKind.POINTER_DOWN, 25)
+    assert window.pointer_capture_component is slider
+    assert value() == 25 and not changes
+    pointer(PlatformEventKind.POINTER_MOVE, 45)
+    assert value() == 45
+    pointer(PlatformEventKind.POINTER_UP, 55)
+    assert value() == 55 and len(changes) == 2
+    assert window.pointer_capture_component is None
+    if isinstance(slider, RangeSlider):
+        assert slider.upper_value == 75
+
+
+@pytest.mark.parametrize("interval", [False, True])
+@pytest.mark.parametrize("outer_scale", [1.0, 0.75])
+def test_slider_drag_inside_nested_rotated_scroll_views(interval, outer_scale):
+    window = Window(width=600, height=500)
+    window.scale = 2.0
+    outer = ScrollView(bounds=Rect(150, 100, 340, 280), content_width=440,
+                       content_height=400, scroll_x=30, scroll_y=40)
+    inner = ScrollView(bounds=Rect(75, 100, 230, 160), content_width=300,
+                       content_height=240, scroll_x=20, scroll_y=30)
+    outer.visual_scale = outer_scale
+    outer.visual_offset = Point(12, -8)
+    outer.visual_rotation = -pi / 6
+    inner.visual_scale = 0.8
+    inner.visual_offset = Point(-6, 4)
+    inner.visual_rotation = pi / 3
+    bounds = Rect(35, 90, 198, 40)
+    slider = (RangeSlider(bounds=bounds, lower_value=25, upper_value=75) if interval
+              else Slider(bounds=bounds, value=25))
+    inner.add(slider)
+    outer.add(inner)
+    mount(window, outer)
+    changes = []
+    slider.on("changed", changes.append)
+
+    def viewport_transform(view):
+        frame = view.bounds
+        center = Point(frame.x + frame.width / 2, frame.y + frame.height / 2)
+        offset = view.visual_offset
+        return (
+            Affine2D.translation(frame.x - view.scroll_x, frame.y - view.scroll_y)
+            .then(Affine2D.uniform_scale(view.visual_scale, origin=center))
+            .then(Affine2D.translation(offset.x, offset.y))
+            .then(Affine2D.rotation(view.visual_rotation,
+                                    origin=Point(center.x + offset.x, center.y + offset.y)))
+        )
+
+    # Derive the pointer independently of the compiled scene, then check the
+    # actual render-space geometry and routed input against the same point.
+    local_track = next(node.bounds for node in slider.build_scene_node().walk()
+                       if node.key == f"{slider.key}:track")
+    transform = viewport_transform(inner).then(viewport_transform(outer))
+
+    def pointer(kind, value):
+        fraction = value / 100
+        point = transform.transform_point(Point(local_track.x + local_track.width * fraction,
+                                                local_track.y + local_track.height / 2))
+        scene = window.scene
+        track = _node(scene, f"{slider.key}:track").bounds
+        compiled = _node(scene, inner.key).transform.then(_node(scene, outer.key).transform)
+        rendered = compiled.transform_point(Point(track.x + track.width * fraction,
+                                                  track.y + track.height / 2))
+        assert (rendered.x, rendered.y) == pytest.approx((point.x, point.y))
         window._apply_platform_event(PlatformEvent(
             kind, NativeWindowHandle(1), x=point.x * 2, y=point.y * 2,
             button=PointerButton.LEFT,
