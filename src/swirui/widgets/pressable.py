@@ -10,7 +10,7 @@ from .base import Widget
 _WIN32_ACTIVATION_KEYS = (0x0D, 0x20)  # Enter, Space
 _ACTIVATION_KEYS = {
     "cocoa": (0x24, 0x4C, 0x31),  # Return, keypad Enter, Space (hardware codes)
-    "x11": (0xFF0D, 0xFF8D, 0x20),  # Return, keypad Enter, Space (keysyms)
+    "x11": (0xFF0D, 0xFF8D, 0x20, 0xFF80),  # Return, Space and keypad equivalents
 }
 
 
@@ -85,7 +85,7 @@ class _PressableWidget(Widget):
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if native is None or native.key_code not in self._activation_keys() or not self.enabled:
             return
-        if native.ctrl or native.alt or native.meta:
+        if event.default_prevented or native.ctrl or native.alt or native.meta:
             return
         if not self._pressed:
             self._set_interaction_state(pressed=True, key=native.key_code, reason="key_down")
@@ -96,10 +96,11 @@ class _PressableWidget(Widget):
         if native is None or native.key_code not in self._activation_keys():
             return False
         modified = native.ctrl or native.alt or native.meta
+        cancelled = event.default_prevented
         if not modified:
             event.prevent_default()
         if not self._pressed or self._pressed_key != native.key_code:
             return False
-        activate = self.enabled and not modified
+        activate = self.enabled and not modified and not cancelled
         self._set_interaction_state(pressed=False, reason="key_up")
         return activate
