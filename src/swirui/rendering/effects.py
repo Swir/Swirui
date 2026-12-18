@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 from swirui.core.config import VisualQuality
 
@@ -92,30 +93,40 @@ def _expanded_bounds(bounds: Rect, offset: Point, extent: float) -> Rect:
     )
 
 
-def _effect_layer(
-    *,
-    key: str,
-    layer_index: int,
+@lru_cache(maxsize=64)
+def _effect_layers(
     bounds: Rect,
     radius: CornerRadius,
     color: Color,
     offset: Point,
-    extent: float,
-    alpha: float,
-) -> SceneNode:
-    return SceneNode(
-        key=f"{key}:layer:{layer_index}",
-        kind=SceneNodeKind.RECTANGLE,
-        bounds=_expanded_bounds(bounds, offset, extent),
-        fill=Color(color.r, color.g, color.b, alpha),
-        corner_radius=CornerRadius(
+    blur_radius: float,
+    spread: float,
+    steps: int,
+) -> tuple[tuple[Rect, CornerRadius, Color], ...]:
+    """Share immutable paint between frames, never mutable scene nodes."""
+    weights: tuple[float, ...]
+    if blur_radius == 0.0:
+        steps = 1
+        weights = (1.0,)
+    else:
+        weights = tuple(
+            math.exp(-_GAUSSIAN_FALLOFF * (index / steps) ** 2)
+            for index in range(1, steps + 1)
+        )
+    total_weight = sum(weights)
+    layers = []
+    # Paint the widest/softest layer first and the tightest layer last.
+    for index in range(steps, 0, -1):
+        extent = spread + blur_radius * (index / steps)
+        corners = CornerRadius(
             radius.top_left + extent,
             radius.top_right + extent,
             radius.bottom_right + extent,
             radius.bottom_left + extent,
-        ),
-        hit_testable=False,
-    )
+        )
+        fill = Color(color.r, color.g, color.b, color.a * weights[index - 1] / total_weight)
+        layers.append((_expanded_bounds(bounds, offset, extent), corners, fill))
+    return tuple(layers)
 
 
 def _gaussian_layers(
@@ -148,42 +159,16 @@ def _gaussian_layers(
         hit_testable=False,
     )
 
-    if blur_radius == 0.0:
-        group.add(
-            _effect_layer(
-                key=key,
-                layer_index=0,
-                bounds=bounds,
-                radius=corner_radius,
-                color=color,
-                offset=offset,
-                extent=spread,
-                alpha=color.a,
-            )
-        )
-        return group
-
-    weights = tuple(
-        math.exp(-_GAUSSIAN_FALLOFF * (index / steps) ** 2)
-        for index in range(1, steps + 1)
-    )
-    total_weight = sum(weights)
-
-    # Paint the widest/softest layer first and the tightest layer last.
-    for layer_index, index in enumerate(range(steps, 0, -1)):
-        normalized_radius = index / steps
-        extent = spread + blur_radius * normalized_radius
-        alpha = color.a * weights[index - 1] / total_weight
-        group.add(
-            _effect_layer(
-                key=key,
-                layer_index=layer_index,
-                bounds=bounds,
-                radius=corner_radius,
-                color=color,
-                offset=offset,
-                extent=extent,
-                alpha=alpha,
+    layers = _effect_layers(bounds, corner_radius, color, offset, blur_radius, spread, steps)
+    for index, (layer_bounds, radius, fill) in enumerate(layers):
+        group.children.append(
+            SceneNode(
+                key=f"{key}:layer:{index}",
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=layer_bounds,
+                fill=fill,
+                corner_radius=radius,
+                hit_testable=False,
             )
         )
     return group

@@ -18,6 +18,29 @@ from swirui import (
 from swirui.rendering import Rect, SceneNodeKind
 
 
+def test_soft_edges_scale_the_layer_budget_and_reuse_only_immutable_paint():
+    bounds = Rect(80, 80, 240, 140)
+
+    def layers(style, key):
+        root = style.to_scene_node(key, bounds, FUTURE_DARK)
+        return root.children[0], root.children[1]
+
+    compact = SurfaceStyle(elevation=6, glow_radius=12)
+    wide = replace(compact, elevation=32, glow_radius=64)
+    for small, large, again in zip(
+        layers(compact, "small"), layers(wide, "wide"), layers(wide, "again"), strict=True
+    ):
+        assert len(small.children) == 8
+        assert 24 <= len(large.children) <= 32
+        assert all(not node.hit_testable for node in large.walk())
+        a, b = large.children[0], again.children[0]
+        assert a is not b and a.key != b.key and a.bounds is b.bounds
+        a.opacity = .25
+        assert b.opacity == 1
+        assert large.bounds.width == bounds.width + 128
+        assert large.bounds.height == bounds.height + 128
+
+
 @pytest.mark.parametrize("kind", ["solid", "glass", "acrylic"])
 def test_style_builds_bounded_noninteractive_layers(kind):
     style = SurfaceStyle(kind=kind, depth_layers=3, elevation=12, glow_radius=16)

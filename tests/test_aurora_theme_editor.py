@@ -49,6 +49,7 @@ def test_disabled_effect_releases_focus_before_tab(editor):
     editor.window.focus_component(editor.effect_rows["tilt_x"][2])
     editor.sliders[1][2].value = 0
     assert editor.window.focused_component is editor.effects_button
+    assert editor.window.focus_next() is editor.lighting_button
     assert editor.window.focus_next() is editor.effect_rows["elevation"][2]
     editor.window.focus_component(editor.effect_rows["blur_radius"][2])
     editor.change(kind="solid")
@@ -96,6 +97,9 @@ def test_reopen_preserves_inactive_palette_and_metadata(editor, tmp_path, monkey
     assert opened.card.theme == original.themes["light"]
     opened.light.checked = False
     assert opened.package() == original
+    # Different lighting values are now independently editable.
+    assert opened.separate.checked
+    opened.separate.checked = False
     opened.effect_rows["tilt_y"][2].value = 25
     destination = tmp_path / "Kopia.json"
     monkeypatch.setattr(Window, "choose_save_file", Mock(return_value=destination))
@@ -143,7 +147,8 @@ def test_distinct_surfaces_survive_switch_save_and_reset(editor, default, tmp_pa
     opened.change(kind="acrylic")
     opened.tint.value = 67
     opened.change(kind="solid")
-    assert opened.card.theme == light
+    assert opened.card.theme == replace(light, surface_style=replace(style, tint_opacity=0.67))
+    assert opened.tint.value == 100 and not opened.tint.enabled
     opened.light.checked = False
     assert opened.tint.value == 76 and opened.tint.enabled and opened.motion.checked
     opened.effect_rows["tilt_x"][2].value = 19
@@ -469,13 +474,33 @@ def test_invalid_input_never_exports_an_old_preview(editor, monkeypatch):
     assert editor.status.text == ""
 
 
+def test_matte_finish_remembers_each_translucent_tint_after_reopening(editor):
+    editor.separate.checked = True
+    editor.tint.value = 56
+    editor.light.checked = True
+    editor.tint.value = 89
+    editor.separate.checked = False
+    editor.change(kind="solid")
+    package = ThemePackage.loads(editor.package().dumps())
+    reopened = type(editor)(editor.app, editor.app.renderer, package)
+    assert reopened.tint.value == 100 and not reopened.tint.enabled
+    reopened.separate.checked = False
+    reopened.change(kind="glass")
+    assert reopened.tint.value == 89
+    reopened.light.checked = False
+    assert reopened.tint.value == 56
+
+
 def test_opaque_surface_preserves_tint_for_glass_and_reset_keeps_name(editor):
     tint = editor.sliders[2][2]
     tint.value = 56
     editor.kinds["solid"].emit("click")
     assert tint.value == 100 and editor.sliders[2][1].text == "100%"
     editor.kinds["solid"].emit("click")
-    assert not tint.enabled and editor.card.theme.surface_style.tint_opacity == 1
+    style = editor.card.theme.surface_style
+    assert not tint.enabled and style.tint_opacity == 0.56
+    face = style.to_scene_node("card", editor.card.bounds, editor.card.theme).children[-1]
+    assert face.key == "card:surface" and face.fill.a == 1
     editor.kinds["glass"].emit("click")
     assert tint.enabled and editor.card.theme.surface_style.tint_opacity == 0.56
     editor.kinds["solid"].emit("click")
@@ -599,7 +624,10 @@ def test_initial_client_size_respects_the_primary_work_area(monkeypatch, scale):
         assert window.width == min(1110, int(1920 / scale) - 32)
         for size in ((window.width, window.height), (650, 380)):
             window.resize(*size)
-            for rows in (editor.sliders, editor.effect_rows.values()):
+            assert editor.appearance_button.bounds.right < editor.effects_button.bounds.x
+            assert editor.effects_button.bounds.right < editor.lighting_button.bounds.x
+            assert editor.lighting_button.bounds.right <= window.width
+            for rows in (editor.sliders, editor.effect_rows.values(), editor.light_rows.values()):
                 bottom = editor.effects_button.bounds.bottom
                 for title, value, slider, _ in rows:
                     assert bottom < title.bounds.y
@@ -608,6 +636,14 @@ def test_initial_client_size_respects_the_primary_work_area(monkeypatch, scale):
                     assert slider.bounds.height >= slider.thumb_size
                     bottom = slider.bounds.bottom
                 assert bottom < editor.light.bounds.y
+            assert bottom < editor.preset_title.bounds.y
+            right = 0
+            for button in editor.presets.values():
+                assert right < button.bounds.x
+                assert editor.preset_title.bounds.bottom < button.bounds.y
+                assert button.bounds.bottom < editor.light.bounds.y
+                right = button.bounds.right
+            assert right <= window.width
             assert editor.reset.bounds.bottom <= window.height
             assert editor.save.bounds.bottom <= editor.card.bounds.bottom
             assert editor.heading.bounds.right < editor.separate.bounds.x
@@ -622,6 +658,7 @@ def test_switching_panels_moves_focus_out_of_the_hidden_panel(editor):
     editor.window.focus_component(editor.hex_input)
     editor.show_effects(True)
     assert editor.window.focused_component is editor.effects_button
+    assert editor.window.focus_next() is editor.lighting_button
     assert editor.window.focus_next() is editor.effect_rows["tilt_x"][2]
     editor.show_effects(False)
     assert editor.window.focused_component is editor.appearance_button
@@ -700,3 +737,168 @@ def test_initial_size_uses_the_actual_window_display(
     window.hide()
     window.show()
     assert (window.width, window.height) == (1000, 500)
+
+
+def test_reselecting_active_glass_keeps_the_other_material(editor):
+    editor.separate.checked = True
+    editor.light.checked = True
+    editor.kinds["solid"].emit("click")
+    editor.light.checked = False
+    editor.separate.checked = False
+    before = editor.package()
+    assert before.default.surface_style.kind == "glass"
+    assert before.themes["light"].surface_style.kind == "solid"
+    editor.kinds["glass"].emit("click")
+    assert editor.package() == before
+    editor.kinds["acrylic"].emit("click")
+    assert all(t.surface_style.kind == "acrylic" for t in editor.package().themes.values())
+
+
+def test_lighting_controls_preview_and_save_only_the_selected_design(editor):
+    original = editor.package()
+    editor.separate.checked = True
+    editor.kinds["acrylic"].emit("click")
+    editor.lighting_button.emit("click")
+    sliders = {key: row[2] for key, row in editor.light_rows.items()}
+    assert {k: (s.minimum, s.maximum, s.step, s.value) for k, s in sliders.items()} == {
+        "glow_opacity": (0, 100, 1, 10),
+        "border_opacity": (0, 100, 1, 70),
+        "border_width": (0, 16, 0.25, 1),
+        "grain_samples": (0, 96, 1, 64),
+    }
+    sliders["glow_opacity"].value = 37
+    sliders["border_opacity"].value = 83
+    sliders["border_width"].value = 2.75
+    sliders["grain_samples"].value = 96
+    editor.effects_button.emit("click")
+    editor.effect_rows["glow_radius"][2].value = 41
+    expected = replace(
+        original.default.surface_style,
+        kind="acrylic",
+        glow_radius=41,
+        glow_opacity=0.37,
+        border_opacity=0.83,
+        border_width=2.75,
+        grain_samples=96,
+    )
+    assert editor.card.theme.surface_style == expected
+    saved = ThemePackage.loads(editor.package().dumps())
+    assert saved.default == editor.card.theme
+    assert saved.themes["light"] == original.themes["light"]
+    editor.light.toggle()
+    editor.light.toggle()
+    assert editor.package() == saved
+    editor.reset.emit("click")
+    assert editor.package() == original
+
+
+def test_lighting_preserves_imported_precision_until_each_control_is_edited(editor):
+    source = custom_package(editor)
+    light = source.themes["light"]
+    style = replace(
+        light.surface_style,
+        kind="acrylic",
+        glow_opacity=0.255555555555,
+        border_opacity=0.827,
+        border_width=0.375,
+    )
+    light = replace(light, surface_style=style)
+    source = replace(source, themes={**source.themes, "light": light})
+    opened = type(editor)(editor.app, editor.app.renderer, ThemePackage.loads(source.dumps()))
+    opened.lighting_button.emit("click")
+    opened.light.toggle()
+    assert opened.card.theme == light
+    assert opened.light_rows["border_width"][1].text.startswith("≈")
+    opened.light.toggle()
+    assert opened.package() == source
+    opened.light.toggle()
+    opened.light_rows["grain_samples"][2].value = 17
+    edited = replace(light, surface_style=replace(style, grain_samples=17))
+    expected = replace(source, themes={**source.themes, "light": edited}, default_theme="light")
+    assert opened.package() == expected
+    saved = ThemePackage.loads(opened.package().dumps())
+    reopened = type(editor)(editor.app, editor.app.renderer, saved)
+    assert reopened.package() == expected
+    reopened.light_rows["border_width"][2].value = 1.25
+    assert reopened.card.theme.surface_style == replace(edited.surface_style, border_width=1.25)
+    assert reopened.light_rows["border_width"][1].text == "1,25 px"
+
+
+def test_lighting_presets_apply_together_and_respect_independent_variants(editor):
+    editor.separate.checked = True
+    editor.change(kind="acrylic")
+    editor.light_rows["grain_samples"][2].value = 43
+    editor.effect_rows["glow_radius"][2].value = 0
+    editor.hex_input.value = "#A4"
+    editor.lighting_button.emit("click")
+    original = editor.package()
+    scenes = []
+    editor.window.on("scene_changed", lambda _: scenes.append(editor.card.theme))
+    editor.presets["Neon"].emit("click")
+    neon = replace(
+        original.default.surface_style,
+        glow_radius=64,
+        glow_opacity=0.74,
+        border_opacity=0.95,
+        border_width=2.5,
+    )
+    assert scenes == [replace(original.default, surface_style=neon)]
+    assert editor.hex_input.value == "#A4" and "HEX" in editor.status.text
+    assert editor.effect_rows["glow_radius"][2].value == 64
+    assert editor.light_rows["glow_opacity"][2].enabled
+    assert editor.light_rows["border_width"][1].text == "2,5 px"
+    assert editor.package().themes["light"] == original.themes["light"]
+    editor.hex_input.value = "#72E7CA"
+    saved = ThemePackage.loads(editor.package().dumps())
+    other = type(editor)(editor.app, editor.app.renderer, saved)
+    assert other.presets["Neon"].accessible_description == "Wybrano"
+    other.light_rows["border_width"][2].value = 2
+    assert other.presets["Neon"].accessible_description == "Nie wybrano"
+    other.separate.checked = False
+    for button in other.presets.values():
+        button.emit("click")
+        assert button.accessible_description == "Wybrano"
+        package = other.package()
+        dark = package.default.surface_style
+        light = package.themes["light"].surface_style
+        assert dark.glow_radius == light.glow_radius
+        assert dark.border_width == light.border_width
+        assert dark.grain_samples == 43 and light.grain_samples == 64
+        assert dark.kind == "acrylic" and light.kind == "glass"
+
+
+def test_lighting_tab_releases_hidden_and_disabled_focus(editor):
+    editor.window.focus_component(editor.hex_input)
+    editor.lighting_button.emit("click")
+    assert editor.lighting.visible and not editor.effects.visible and not editor.basics.visible
+    assert editor.window.focused_component is editor.lighting_button
+    tree = build_accessibility_tree(editor.root)
+    assert tree.find(editor.lighting_button.key).description == "Wybrano"
+    assert tree.find(editor.appearance_button.key).description == "Nie wybrano"
+    assert tree.find(editor.effects_button.key).description == "Nie wybrano"
+    glow, border, width, grain = (row[2] for row in editor.light_rows.values())
+    assert editor.window.focus_next() is glow
+    assert not grain.enabled
+    editor.effect_rows["glow_radius"][2].value = 0
+    assert not glow.enabled and editor.window.focused_component is editor.lighting_button
+    assert editor.window.focus_next() is border
+    width.value = 0
+    assert not border.enabled and editor.window.focused_component is editor.lighting_button
+    assert editor.window.focus_next() is width
+    editor.change(kind="acrylic")
+    assert grain.enabled
+    editor.window.focus_component(grain)
+    editor.change(kind="solid")
+    assert not grain.enabled and editor.window.focused_component is editor.lighting_button
+    editor.effect_rows["glow_radius"][2].value = 26
+    width.value = 0.25
+    assert glow.enabled and glow.value == 10
+    assert border.enabled and border.value == 70
+    editor.window.focus_component(glow)
+    editor.effects_button.emit("click")
+    assert not editor.lighting.visible and editor.window.focused_component is editor.effects_button
+    editor.lighting_button.emit("click")
+    editor.window.focus_component(border)
+    editor.appearance_button.emit("click")
+    assert not editor.lighting.visible
+    assert editor.window.focused_component is editor.appearance_button

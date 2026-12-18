@@ -53,7 +53,10 @@ class SurfaceInteraction:
             window.on("pointer_exit", self._exit),
             window.on("component_focus_changed", self._focus),
             window.on("focus_changed", self._window_focus),
+            window.on("_cancel_press", self._window_focus),
+            window.on("shown", self._focus),
             window.on("closed", self._detach),
+            surface.on("_cancel_press", self._window_focus),
             surface.on("unmounted", self._detach),
             surface.on("theme_changed", self._theme),
             surface.on("invalidated", self._invalidated),
@@ -84,6 +87,8 @@ class SurfaceInteraction:
         self.dispose()
 
     def _available(self) -> bool:
+        if not self.controller.window.visible:
+            return False
         node: Component | None = self.surface
         while node is not None:
             if not node.enabled or not node.visible:

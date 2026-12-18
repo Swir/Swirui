@@ -211,9 +211,10 @@ to keep the layers still.
 ![Aurora theme editor with a glass card over a mountain landscape](docs/screenshots/aurora-theme-editor.png)
 
 Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
-shadow elevation, glow and background blur. Set **Głębia** above zero in
+shadow elevation, glow radius and background blur. Set **Głębia** above zero in
 **Wygląd** to enable the perspective controls. Glass and acrylic support
-blur. **Przywróć** resets both panels and keeps the name you entered.
+blur. **Mat** always looks opaque and remembers the previous translucent
+tint for each appearance, even after saving and reopening the file.
 Aurora fits each new window to the work area of the monitor it opens on.
 If the primary monitor has less room, the editor can still use its preferred
 1110 × 706 size on a larger display. On Windows the client area and GPU
@@ -223,6 +224,22 @@ At the minimum window size of 650 × 380, the preview clips the decorative
 layers and glow at its edges so they stay clear of the settings.
 
 ![Aurora preview with lavender lighting and tilted layers](docs/screenshots/aurora-effects.png)
+
+In **Światło**, try **Satyna** for a fine edge, **Łuna** for a soft halo
+or **Neon** for a wide glow. Each preset sets the glow radius and strength
+plus the border width and opacity in one update. Your material, color,
+depth and acrylic grain stay intact. Adjust the sliders to customize it.
+Border width moves in quarter-pixel steps. An **≈** beside an imported
+lighting value means the handle shows the nearest step. The file keeps
+the original precision until you edit that setting.
+
+![Aurora lighting panel with the Neon preset on a dark glass card](docs/screenshots/aurora-lighting.png)
+
+Use **Tab** and **Shift+Tab** to move between controls, **Space** to
+apply a preset and the arrow keys to fine-tune a slider. Set the glow
+radius above zero to enable its strength, or choose a preset. Choose
+**Akryl** in **Wygląd** to adjust grain. SwirUI now draws wider glows
+and shadows with up to 32 layers to soften visible bands.
 
 Select **Zapisz motyw…** to save a JSON file with both appearances.
 **Jasny wariant** chooses which one opens by default. Apply the saved
@@ -255,7 +272,9 @@ If a file starts with two different accents, each stays independent.
 
 When you release **Animacje** with the pointer, SwirUI updates the switch,
 the card and its pressed appearance together. Try the same action with
-Space to compare the keyboard interaction.
+Space to compare the keyboard interaction. Hiding the window or losing
+focus during a press cancels the gesture so a later release cannot
+toggle the switch.
 
 Aurora preserves custom palette roles when the accent stays unchanged,
 along with fonts, author, version, description and any additional variants.

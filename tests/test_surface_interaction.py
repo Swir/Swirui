@@ -238,6 +238,120 @@ def test_binding_requires_correct_mount_and_rejects_duplicate_owner():
         app.stop()
 
 
+@pytest.mark.parametrize("interrupt", ["hide", "blur", "blur_without_focus_event"])
+@pytest.mark.parametrize("move_first", [False, True])
+def test_interrupted_pointer_press_drops_tilt_and_cannot_toggle_on_return(interrupt, move_first):
+    app, window, _, surface, _, driver, effect = setup_surface(tilt_degrees=12)
+    surface.style = SurfaceStyle(kind="glass", depth_layers=3)
+    motion = Switch("Animations", bounds=Rect(70, 150, 180, 40), animations=driver)
+    surface.add(motion)
+
+    def focus(active):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.FOCUS, window.native_handle, focused=active,
+        ))
+
+    try:
+        if interrupt != "blur_without_focus_event":
+            focus(True)
+        if move_first:
+            pointer(window, x=90, y=170)
+        pointer(window, PlatformEventKind.POINTER_DOWN, 90, 170)
+        driver.tick(.04)
+        assert motion.pressed and effect.progress > 0 and surface._interaction_tilt != (0, 0)
+        scenes = []
+        stop = window.on("scene_changed", lambda _: scenes.append(
+            (motion.pressed, motion.hovered, effect.progress),
+        ))
+        if interrupt == "hide":
+            window.hide()
+        else:
+            focus(False)
+        stop()
+        assert scenes == [(False, False, 0)]
+        assert effect.progress == 0 and surface._interaction_tilt == (0, 0)
+        assert driver.active_count == 0 and window.focused_component is motion
+        if interrupt == "hide":
+            window.show()
+        else:
+            focus(True)
+        driver.tick(1)
+        assert effect.progress == .65 and surface._interaction_tilt == (0, 0)
+        pointer(window, PlatformEventKind.POINTER_UP, 90, 170)
+        assert not motion.checked
+        pointer(window, PlatformEventKind.POINTER_DOWN, 90, 170)
+        pointer(window, PlatformEventKind.POINTER_UP, 90, 170)
+        assert motion.checked
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+@pytest.mark.parametrize("attribute", ["visible", "enabled"])
+@pytest.mark.parametrize("owner", ["control", "ancestor"])
+@pytest.mark.parametrize("gesture", ["pointer", "hover", "keyboard"])
+def test_unavailable_branch_cancels_only_its_press(attribute, owner, gesture):
+    app, window, root, surface, button, driver, effect = setup_surface(tilt_degrees=12)
+    surface.style = SurfaceStyle(kind="glass", depth_layers=3)
+    motion = Switch("Animations", bounds=Rect(70, 150, 180, 40), animations=driver)
+    surface.add(motion)
+    branch = motion if owner == "control" else root
+
+    def press(down):
+        if gesture == "keyboard":
+            kind = PlatformEventKind.KEY_DOWN if down else PlatformEventKind.KEY_UP
+            window._apply_platform_event(PlatformEvent(kind, window.native_handle, key_code=32))
+        else:
+            kind = PlatformEventKind.POINTER_DOWN if down else PlatformEventKind.POINTER_UP
+            pointer(window, kind, 90, 170)
+
+    try:
+        window.focus_component(motion)
+        if gesture == "hover":
+            pointer(window, x=90, y=170)
+        press(True)
+        driver.tick(1)
+        setattr(button, attribute, False)
+        assert motion.pressed and effect.progress > 0
+        scenes = []
+        stop = window.on("scene_changed", lambda _: scenes.append(
+            (motion.pressed, motion.hovered, effect.progress),
+        ))
+        setattr(branch, attribute, False)
+        stop()
+        assert scenes == [(False, False, 0)] and surface._interaction_tilt == (0, 0)
+        setattr(branch, attribute, True)
+        assert window.focused_component is motion
+        press(False)
+        assert not motion.checked
+        press(True)
+        press(False)
+        assert motion.checked
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+def test_hide_during_click_cannot_restart_the_surface_animation_from_the_same_event():
+    app, window, _, surface, button, driver, effect = setup_surface(tilt_degrees=12)
+    surface.style = SurfaceStyle(kind="glass", depth_layers=3)
+    button.on("click", lambda _: window.hide())
+    try:
+        pointer(window, PlatformEventKind.POINTER_DOWN, 90, 110)
+        driver.tick(1)
+        pointer(window, PlatformEventKind.POINTER_UP, 90, 110)
+        assert not window.visible and driver.active_count == 0
+        window.show()
+        driver.tick(1)
+        assert effect.progress == .65 and surface._interaction_tilt == (0, 0)
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
 def test_client_exit_resets_material_tilt_and_keeps_keyboard_focus():
     app, window, _, surface, button, driver, effect = setup_surface(tilt_degrees=20)
     surface.style = SurfaceStyle(kind="glass", depth_layers=3)

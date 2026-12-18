@@ -28,12 +28,13 @@ class _PressableWidget(Widget):
 
     def on_mount(self, window: Window) -> None:
         super().on_mount(window)
-        self.on("_cancel_key_press", self._cancel_key_press)
+        self.on("_cancel_press", self._cancel_press)
 
-    def _cancel_key_press(self, _event: Event) -> None:
-        if self._pressed_key is not None:
+    def _cancel_press(self, _event: Event) -> None:
+        if self._pressed:
             # Release visual feedback without invoking the activation callback.
-            self._set_interaction_state(pressed=False, reason="key_up")
+            reason = "key_up" if self._pressed_key is not None else "press_cancelled"
+            self._set_interaction_state(pressed=False, hovered=False, reason=reason)
 
     def _on_invalidated(self, event: Event) -> None:
         if event.data.get("reason") == "enabled" and not self.enabled:

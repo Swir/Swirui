@@ -1,4 +1,4 @@
-"""Losing native keyboard input must end the gesture without changing logical focus."""
+"""Losing native input must end the gesture without changing logical focus."""
 
 import pytest
 
@@ -19,6 +19,7 @@ from swirui.platforms import (
     NullPlatformBackend,
     PlatformEvent,
     PlatformEventKind,
+    PointerButton,
 )
 from swirui.rendering import NullRenderer, Rect
 
@@ -67,6 +68,34 @@ def test_interrupted_space_cannot_activate_after_return(control_type, action, in
         _key(window, PlatformEventKind.KEY_DOWN, code)
         _key(window, PlatformEventKind.KEY_UP, code)
         assert len(actions) == count
+
+
+@pytest.mark.parametrize("interrupt", ["blur", "hide"])
+def test_pointer_without_prior_hover_does_not_leave_the_button_animator_pressed(interrupt):
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window())
+    button = Button("Preview", bounds=_BOUNDS)
+    mount(window, button)
+    animator = InteractionAnimator(AnimationController(app, window), button)
+    clicks = []
+    button.on("click", clicks.append)
+    window.show()
+    _focus(window, True)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_DOWN, _HANDLE, x=50, y=30, button=PointerButton.LEFT,
+    ))
+    assert button.pressed and animator.phase is InteractionPhase.PRESSED
+    if interrupt == "blur":
+        _focus(window, False)
+        _focus(window, True)
+    else:
+        window.hide()
+        window.show()
+    assert animator.phase is InteractionPhase.FOCUSED and not button.pressed
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.POINTER_UP, _HANDLE, x=50, y=30, button=PointerButton.LEFT,
+    ))
+    assert not clicks
 
 
 def test_native_blur_and_hide_preserve_the_current_grid_draft():

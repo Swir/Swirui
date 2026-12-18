@@ -121,7 +121,7 @@ class Component(EventEmitter):
         if normalized == self._enabled:
             return
         self._enabled = normalized
-        self.invalidate(reason="enabled")
+        self._invalidate_availability("enabled", normalized)
 
     @property
     def visible(self) -> bool:
@@ -133,7 +133,23 @@ class Component(EventEmitter):
         if normalized == self._visible:
             return
         self._visible = normalized
-        self.invalidate(reason="visible")
+        self._invalidate_availability("visible", normalized)
+
+    def _invalidate_availability(self, reason: str, available: bool) -> None:
+        window = self._mounted_window
+        if not available and window is not None and window.focused_component is not None:
+            # A control may be restored before release. End its gesture now,
+            # walking only the focus path, without moving logical focus.
+            path = window._component_path_for_component(window.focused_component)
+            if any(node is self for node in path):
+                from .state import state_transaction
+
+                with state_transaction():
+                    for node in reversed(path):
+                        node.emit("_cancel_press", window=window)
+                    self.invalidate(reason=reason)
+                return
+        self.invalidate(reason=reason)
 
     @property
     def focusable(self) -> bool:

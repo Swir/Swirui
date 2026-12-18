@@ -17,6 +17,11 @@ if TYPE_CHECKING:
     from .theme import Theme
 
 
+def _edge_steps(radius: float) -> int:
+    """Keep compact effects cheap and sample wider fades every two logical pixels."""
+    return max(8, min(32, math.ceil(radius / 2)))
+
+
 @lru_cache(maxsize=8)
 def _depth_projection(
     bounds: Rect, tilt_x: float, tilt_y: float, radius: float,
@@ -96,12 +101,12 @@ class SurfaceStyle:
         if self.elevation:
             root.add(DropShadow(
                 color=Color(0, 0, 0, 0.32), offset=Point(0, self.elevation),
-                blur_radius=self.elevation * 2, steps=8,
+                blur_radius=self.elevation * 2, steps=_edge_steps(self.elevation * 2),
             ).to_scene_node(f"{key}:shadow", bounds, corner_radius=radius, z_index=-60))
         if self.glow_radius and self.glow_opacity:
             root.add(Glow(
                 color=Color(accent.r, accent.g, accent.b, accent.a * self.glow_opacity),
-                blur_radius=self.glow_radius, steps=8,
+                blur_radius=self.glow_radius, steps=_edge_steps(self.glow_radius),
             ).to_scene_node(f"{key}:glow", bounds, corner_radius=radius, z_index=-50))
         border_width = min(self.border_width, min(bounds.width, bounds.height) * 0.25)
         if self.kind in ("glass", "acrylic"):

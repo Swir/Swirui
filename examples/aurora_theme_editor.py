@@ -43,6 +43,11 @@ ACCENTS = {
     "Cytryna": "#FAE387",
 }
 MATERIALS = {"glass": "Szkło", "acrylic": "Akryl", "solid": "Mat"}
+LIGHTS = {
+    "Satyna": dict(glow_radius=12, glow_opacity=6, border_opacity=43, border_width=0.75),
+    "Łuna": dict(glow_radius=38, glow_opacity=32, border_opacity=76, border_width=1.25),
+    "Neon": dict(glow_radius=64, glow_opacity=74, border_opacity=95, border_width=2.5),
+}
 EMPTY = Rect(0, 0, 1, 1)
 DEFAULT_STYLE = SurfaceStyle(grain_samples=64)
 PANEL = replace(FUTURE_DARK, control_radius=11).with_accent(ACCENTS["Mięta"])
@@ -208,11 +213,23 @@ class Aurora:
         self.root.add(self.preview)
         self.basics = Component("appearance")
         self.effects = Component("effects")
-        self.appearance_button = Button("Wygląd", bounds=EMPTY, text_align="center")
-        self.effects_button = Button("Efekty 3D", bounds=EMPTY, text_align="center")
-        self.appearance_button.on("click", lambda _: self.show_effects(False))
-        self.effects_button.on("click", lambda _: self.show_effects(True))
-        self.root.add(self.appearance_button, self.effects_button, self.basics, self.effects)
+        self.lighting = Component("lighting")
+
+        def tab(title):
+            return Button(title, bounds=EMPTY, text_align="center", font_size=15, padding=3)
+
+        self.appearance_button = tab("Wygląd")
+        self.effects_button = tab("Efekty 3D")
+        self.lighting_button = tab("Światło")
+        self.panels = (
+            (self.appearance_button, self.basics),
+            (self.effects_button, self.effects),
+            (self.lighting_button, self.lighting),
+        )
+        for button, panel in self.panels:
+            button.on("click", lambda _, p=panel: self.show_panel(p))
+            self.root.add(button)
+        self.root.add(self.basics, self.effects, self.lighting)
         self.show_effects(False)
         self.reset = Button(
             "Przywróć",
@@ -274,10 +291,27 @@ class Aurora:
             "glow_radius": self.setting(self.effects, "Poświata", 18, 0, 64, " px"),
             "blur_radius": self.setting(self.effects, "Rozmycie tła", 26, 1, 64, " px"),
         }
+        self.light_rows = {
+            "glow_opacity": self.setting(self.lighting, "Siła poświaty", 10, 0, 100, "%"),
+            "border_opacity": self.setting(self.lighting, "Krycie krawędzi", 70, 0, 100, "%"),
+            "border_width": self.setting(
+                self.lighting, "Grubość krawędzi", 1, 0, 16, " px", step=0.25
+            ),
+            "grain_samples": self.setting(self.lighting, "Ziarno akrylu", 64, 0, 96),
+        }
+        self.preset_title = label("Styl światła", 16, bold=True)
+        self.lighting.add(self.preset_title)
+        self.presets = {}
+        for name, values in LIGHTS.items():
+            button = tab(name)
+            button.on("click", lambda _, style=values: self.apply_lighting(style))
+            self.presets[name] = button
+            self.lighting.add(button)
         self.fields = dict(
             zip(("control_radius", "depth_layers", "tint"), self.sliders, strict=True)
         )
         self.fields.update(self.effect_rows)
+        self.fields.update(self.light_rows)
         for key, (_, _, slider, _) in self.fields.items():
             slider.on("changed", lambda _, k=key, s=slider: self.edit(k, s.value))
         self.light = Switch("Jasny wariant", bounds=EMPTY)
@@ -310,6 +344,7 @@ class Aurora:
         else:
             detach = app.on("started", prepare)
             self.window.on("closed", lambda _: detach())
+
         # Windows can place a new window on a monitor other than the primary one.
         # Correct the initial size once the actual display and surface are available.
         def fit_on_first_show(_event):
@@ -369,29 +404,28 @@ class Aurora:
         return editor
 
     def show_effects(self, show):
-        hidden = self.basics if show else self.effects
-        active_button = self.effects_button if show else self.appearance_button
+        self.show_panel(self.effects if show else self.basics)
+
+    def show_panel(self, active):
+        active_button = next(button for button, panel in self.panels if panel is active)
         with state_transaction():
-            if any(item is self.window.focused_component for item in hidden.walk()):
-                self.window.focus_component(active_button)
-            self.basics.visible = not show
-            self.effects.visible = show
-            for button, selected in (
-                (self.appearance_button, not show),
-                (self.effects_button, show),
-            ):
+            for button, panel in self.panels:
+                selected = panel is active
+                if not selected and self.window.focused_component in panel.walk():
+                    self.window.focus_component(active_button)
+                panel.visible = selected
                 button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
-    def setting(self, parent, title, initial, low, high, unit=""):
+    def setting(self, parent, title, initial, low, high, unit="", *, step=1):
         title_label = label(title, 16, bold=True)
         value_label = label(f"{initial}{unit}", 15, muted=True)
         slider = Slider(
-            bounds=EMPTY, minimum=low, maximum=high, value=initial, accessible_name=title
+            bounds=EMPTY, minimum=low, maximum=high, step=step, value=initial, accessible_name=title
         )
 
         def update(_event):
-            value_label.text = f"{slider.value:.0f}{unit}"
+            value_label.text = f"{slider.value:g}{unit}".replace(".", ",")
 
         parent.add(title_label, value_label, slider)
         slider.on("changed", update)
@@ -405,6 +439,14 @@ class Aurora:
             self._accent_bases[base] = cached
         return cached[1]
 
+    @staticmethod
+    def tint_percent(style):
+        percent = round(style.tint_opacity * 100)
+        if style.kind == "solid" and (percent < 50 or percent / 100 != style.tint_opacity):
+            # A programmatic solid may carry a value outside the translucent slider's range.
+            return 76
+        return percent
+
     def settings(self, theme):
         # Keep each variant's translucent tint while the solid finish displays 100%.
         values = {key: row[3] for key, row in self.fields.items()}
@@ -413,11 +455,18 @@ class Aurora:
         style = theme.surface_style
         values.update({key: getattr(style, key) for key in self.effect_rows})
         values.update(control_radius=theme.control_radius, depth_layers=style.depth_layers)
-        if style.kind != "solid":
-            values["tint"] = round(style.tint_opacity * 100)
+        values["tint"] = self.tint_percent(style)
+        values.update(
+            glow_opacity=style.glow_opacity * 100,
+            border_opacity=style.border_opacity * 100,
+            border_width=style.border_width,
+            grain_samples=style.grain_samples,
+        )
         for key, value in values.items():
             slider = self.fields[key][2]
-            if not slider.minimum <= value <= slider.maximum or value != int(value):
+            if not slider.minimum <= value <= slider.maximum or (
+                key not in self.light_rows and value != int(value)
+            ):
                 raise ValueError("Ustawienia poza zakresem Aurory.")
         return dict(values, kind=style.kind, motion=not theme.reduced_motion)
 
@@ -426,19 +475,29 @@ class Aurora:
         effects = {key: values[key] for key in self.effect_rows}
         base = self.variants[light]
         original = base.surface_style
-        glow = effects["glow_radius"] / 180
-        opacity = 1.0 if values["kind"] == "solid" else values["tint"] / 100
-        if original is not None:
-            if original.glow_radius == effects["glow_radius"]:
-                glow = original.glow_opacity
-            if original.kind == values["kind"] == "solid":
-                opacity = original.tint_opacity
+
+        def opacity(key):
+            # Slider handles snap to ticks. Preserve the authored value until an edit.
+            if original is not None and values[key] == getattr(original, key) * 100:
+                return getattr(original, key)
+            return values[key] / 100
+
+        tint = values["tint"] / 100
+        if (
+            original is not None
+            and original.kind == values["kind"] == "solid"
+            and values["tint"] == self.tint_percent(original)
+        ):
+            tint = original.tint_opacity
         style = replace(
             original or DEFAULT_STYLE,
             kind=values["kind"],
-            tint_opacity=opacity,
+            tint_opacity=tint,
             depth_layers=int(values["depth_layers"]),
-            glow_opacity=glow,
+            glow_opacity=opacity("glow_opacity"),
+            border_opacity=opacity("border_opacity"),
+            border_width=values["border_width"],
+            grain_samples=int(values["grain_samples"]),
             **effects,
         )
         if self.source is None or self.colors[light] != self.initial_colors[light]:
@@ -507,20 +566,39 @@ class Aurora:
                 self.separate.checked = self.designs[0] != self.designs[1]
             values = self.designs[self.light.checked]
             self.motion.checked = values["motion"]
-            for key, (_, _, slider, _) in self.fields.items():
-                slider.value = 100 if key == "tint" and self.material == "solid" else values[key]
+            self.sync_sliders(self.fields)
             if reset or not self.linked:
                 self.set_accent(self.colors[self.light.checked], sync_field=True)
             self.update_heading()
             self.refresh()
 
+    def sync_sliders(self, keys):
+        values = self.designs[self.light.checked]
+        for key in keys:
+            _, label, slider, _ = self.fields[key]
+            value = 100 if key == "tint" and self.material == "solid" else values[key]
+            slider.value = value
+            if key in self.light_rows:
+                # Even if both designs land on the same tick, only one may be approximate.
+                mark = "≈" if abs(slider.value - value) > 1e-9 else ""
+                label.text = mark + label.text.lstrip("≈")
+
+    def apply_lighting(self, values):
+        with self.syncing_controls():
+            self.update_designs(values)
+            self.sync_sliders(values)
+            self.refresh()
+
+    def update_designs(self, values):
+        # Share only the fields being edited, never replace the other design.
+        self.designs[self.light.checked].update(values)
+        if not self.separate.checked:
+            self.designs[not self.light.checked].update(values)
+
     def edit(self, key, value):
         if self._loading:
             return
-        # Share only the field being edited, never replace the other design.
-        self.designs[self.light.checked][key] = value
-        if not self.separate.checked:
-            self.designs[not self.light.checked][key] = value
+        self.update_designs({key: value})
         if key == "kind":
             with self.syncing_controls():
                 self.tint.value = (
@@ -530,7 +608,7 @@ class Aurora:
 
     def enable_slider(self, slider, enabled):
         if not enabled and self.window.focused_component is slider:
-            tab = self.effects_button if self.effects.visible else self.appearance_button
+            tab = next(button for button, panel in self.panels if panel.visible)
             self.window.focus_component(tab)
         slider.enabled = enabled
 
@@ -552,7 +630,7 @@ class Aurora:
                     self.colors[not self.light.checked] = accent
                 self.colors[self.light.checked] = accent
                 self.set_accent(accent, sync_field=sync_field)
-            if kind is not None:
+            if kind is not None and kind != self.material:
                 self.edit("kind", kind)
             else:
                 self.refresh()
@@ -563,6 +641,20 @@ class Aurora:
                 self.status.text = ""
             self.enable_slider(self.tint, self.material != "solid")
             self.enable_slider(self.effect_rows["blur_radius"][2], self.material != "solid")
+            design = self.designs[self.light.checked]
+            self.enable_slider(self.light_rows["glow_opacity"][2], design["glow_radius"] > 0)
+            self.enable_slider(self.light_rows["border_opacity"][2], design["border_width"] > 0)
+            self.enable_slider(self.light_rows["grain_samples"][2], self.material == "acrylic")
+            self.light_rows["glow_opacity"][0].text = (
+                "Siła poświaty" if design["glow_radius"] else "Poświata · promień 0"
+            )
+            self.light_rows["grain_samples"][0].text = (
+                "Ziarno akrylu" if self.material == "acrylic" else "Ziarno · tylko akryl"
+            )
+            for name, button in self.presets.items():
+                selected = all(design[k] == v for k, v in LIGHTS[name].items())
+                button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
+                button.accessible_description = "Wybrano" if selected else "Nie wybrano"
             for key in ("tilt_x", "tilt_y", "depth_spacing"):
                 self.enable_slider(self.effect_rows[key][2], self.sliders[1][2].value > 0)
             self.card.theme = self.theme(self.light.checked)
@@ -651,10 +743,10 @@ class Aurora:
             self.motion.bounds = Rect(cx + inset, cy + 134 + 53 * room, inner, 36)
             self.save.bounds = Rect(cx + inset, cy + 181 + 59 * room, inner, 39 + 9 * room)
             self.status.bounds = Rect(inset, h - 37 - 19 * room, left - 2 * inset, 30)
-            half = (width - 8) / 2
+            tab_width = (width - 12) / 3
             tab_y = top + 10 + 20 * room
-            self.appearance_button.bounds = Rect(x, tab_y, half, 34 + 10 * room)
-            self.effects_button.bounds = Rect(x + half + 8, tab_y, half, 34 + 10 * room)
+            for i, (button, _) in enumerate(self.panels):
+                button.bounds = Rect(x + i * (tab_width + 6), tab_y, tab_width, 34 + 10 * room)
             y = start
             gap = (bottom - start) / 5
             self.accent_title.bounds = Rect(x, y, width - 100, row_height)
@@ -675,11 +767,20 @@ class Aurora:
                 title.bounds = Rect(x, y, width - 75, row_height)
                 value.bounds = Rect(x + width - 50, y, 56, row_height)
                 slider.bounds = Rect(x, y + row_height + 2, width, track_height)
-            for i, (title, value, slider, _) in enumerate(self.effect_rows.values()):
-                row_y = start + i * (bottom - start) / len(self.effect_rows)
-                title.bounds = Rect(x, row_y, width - 70, row_height)
-                value.bounds = Rect(x + width - 52, row_y, 58, row_height)
-                slider.bounds = Rect(x, row_y + row_height + 1, width, track_height)
+            for rows, count in ((self.effect_rows, 6), (self.light_rows, 5)):
+                for i, (title, value, slider, _) in enumerate(rows.values()):
+                    row_y = start + i * (bottom - start) / count
+                    title.bounds = Rect(x, row_y, width - 76, row_height)
+                    value.bounds = Rect(x + width - 66, row_y, 66, row_height)
+                    slider.bounds = Rect(x, row_y + row_height + 1, width, track_height)
+            self.preset_title.bounds = Rect(x, bottom - gap, width, row_height)
+            for i, button in enumerate(self.presets.values()):
+                button.bounds = Rect(
+                    x + i * (tab_width + 6),
+                    bottom - gap + 23 + 11 * room,
+                    tab_width,
+                    28 + 12 * room,
+                )
             self.light.bounds = Rect(x, bottom, width - 106, 34 + 4 * room)
             self.reset.bounds = Rect(x + width - 100, bottom, 100, 34 + 4 * room)
 

@@ -165,8 +165,9 @@ class InteractionAnimator:
             self._pressed = False
             self._focused = False
             self._transition()
-        elif reason in ("key_down", "key_up") and event.data.get("component") is self.widget:
-            # Let the control decide which keys activate it.
+        elif (reason in ("key_down", "key_up", "press_cancelled")
+              and event.data.get("component") is self.widget):
+            # Let the control decide which gestures are still active.
             pressed = self._control_pressed(self._pressed)
             if pressed != self._pressed:
                 self._pressed = pressed
