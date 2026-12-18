@@ -205,9 +205,25 @@ Try [Studio światła](examples/aurora_light_studio.py) with
 lighting styles side by side. Turn on **Wspólny kolor** to compare them
 with the same palette and illustration. Each card has its own glow slider.
 Choose **Edytuj w Aurorze** to continue editing a copy in a separate
-window. The original cards stay available for comparison.
+window. The original cards stay available for comparison. Moving a slider
+updates just the active theme, without rebuilding both palettes and validating
+a new package on every move.
 
 ![Three lighting styles in SwirUI on Windows](docs/screenshots/aurora-light-studio.png)
+
+Choose **Otwórz motyw…** to try the three lights on your own JSON theme.
+The illustration takes its color from the active accent. Adjust each slider,
+switch between dark and light, then toggle **Pokaż oryginał** to compare
+with the file. Turning it off restores your adjustments for each appearance.
+**Galeria** brings back the built-in cards and their previous settings.
+
+For imported themes, **Edytuj w Aurorze** applies the selected card's
+border and glow to the **visible appearance only**. The other appearance
+keeps its original settings. Open the editor while viewing the original
+to skip the preset. The active appearance becomes the default for the copy.
+You can save it to a new file from Aurora.
+
+![Three previews using one custom accent and material](docs/screenshots/aurora-custom-light.png)
 
 On Windows x64 with the native build installed, run
 `python examples/aurora_theme_editor.py` to try the
@@ -241,9 +257,11 @@ depth and acrylic grain stay intact. Adjust the sliders to customize it.
 Border width moves in quarter-pixel steps. With the current Windows
 native build, the glass and acrylic border follows the rounded edge.
 Changing its opacity leaves the translucent interior unchanged.
-An **≈** beside an imported lighting value means the handle shows the
-nearest step. The file keeps
-the original precision until you edit that setting.
+An **≈** beside an imported value means the handle shows the nearest
+step. Aurora keeps the full precision of the original setting until you
+edit it, even if both appearances put the handle at the same position.
+A solid finish can store zero blur. Switching it to glass or acrylic
+uses 1 px when no positive blur was stored.
 
 ![Aurora lighting panel with the Neon preset on a dark glass card](docs/screenshots/aurora-lighting.png)
 
@@ -290,8 +308,13 @@ toggle the switch.
 
 Aurora preserves custom palette roles when the accent stays unchanged,
 along with fonts, author, version, description and any additional variants.
-It checks both appearances before opening and rejects files that would
-lose settings in the controls.
+Both examples accept packages with styled `dark` and `light` variants,
+one of them selected by default, opaque canvas and accent colors, and corner
+radii up to 64 px. You can adjust tint from 0 to 100%, use up to eight depth
+layers spaced 0–24 px apart and raise the shadow up to 64 px.
+If a parent panel is hidden or disabled during a drag, both `Slider`
+and `RangeSlider` release the pointer. Showing the panel again won't
+resume the drag until you press again.
 Use `ThemePackage.load(path)` directly for other package layouts.
 
 To use the Windows file picker in your own app, call

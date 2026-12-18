@@ -340,11 +340,8 @@ def test_open_cancel_and_bad_package_keep_current_edits(editor, tmp_path, monkey
     assert editor.status.text
     for invalid in (
         replace(old.default, palette=replace(old.default.palette, accent="#ABCDEF00")),
-        replace(old.default, control_radius=8.5),
+        replace(old.default, control_radius=65),
         replace(old.default, surface_style=None),
-        replace(old.default, surface_style=replace(old.default.surface_style, tilt_x=7.5)),
-        replace(old.default, surface_style=replace(old.default.surface_style, depth_layers=8)),
-        replace(old.default, surface_style=replace(old.default.surface_style, tint_opacity=0.767)),
     ):
         replace(old, themes={**old.themes, "light": invalid}).save(path)
         editor.open_button.emit("click")

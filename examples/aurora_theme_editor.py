@@ -137,6 +137,21 @@ def fit_to_desktop(app, window, *, preferred=None):
     )
 
 
+def editable_themes(package):
+    keys = ("dark", "light")
+    if package.default_theme not in keys or not all(k in package.themes for k in keys):
+        raise ValueError("Wymagane są warianty dark i light.")
+    variants = tuple(package.themes[key] for key in keys)
+    for theme in variants:
+        if theme.surface_style is None or any(
+            theme.surface_color(role).a != 1 for role in ("accent", "canvas")
+        ):
+            raise ValueError("Wymagany materiał i kryjące kolory.")
+        if theme.control_radius > 64:
+            raise ValueError("Zaokrąglenie poza zakresem Aurory.")
+    return variants
+
+
 class Aurora:
     def __init__(self, app, renderer, package=None, *, artwork=None):
         self.app = app
@@ -144,19 +159,14 @@ class Aurora:
         self.variants = (FUTURE_DARK, FUTURE_LIGHT)
         self.initial_colors = (ACCENTS["Mięta"],) * 2
         if package is not None:
-            variants = {"dark", "light"}
-            if package.default_theme not in variants or not variants.issubset(package.themes):
-                raise ValueError("Wymagane są warianty dark i light.")
-            self.variants = (package.themes["dark"], package.themes["light"])
-            for theme in self.variants:
-                if theme.surface_style is None or any(
-                    theme.surface_color(role).a != 1 for role in ("accent", "canvas")
-                ):
-                    raise ValueError("Wymagany materiał i kryjące kolory.")
+            self.variants = editable_themes(package)
             self.initial_colors = tuple(t.palette.accent[:7].upper() for t in self.variants)
+        # Show a single line in the text field and the window title. An untouched
+        # name, including whitespace from a programmatic theme, round-trips verbatim.
+        self.initial_name = " ".join(package.name.split()) if package else "Zorza polarna"
         self._loading = False
         self.window = Window(
-            title=f"Aurora · {package.name}" if package else "Aurora · SwirUI",
+            title=f"Aurora · {self.initial_name}" if package else "Aurora · SwirUI",
             width=1110,
             height=706,
             min_width=650,
@@ -186,7 +196,7 @@ class Aurora:
         )
         self.caption = label("Nazwa motywu", 15)
         self.name = Input(
-            package.name if package else "Zorza polarna",
+            self.initial_name,
             bounds=EMPTY,
             font_size=17,
             accessible_name="Nazwa motywu",
@@ -279,15 +289,15 @@ class Aurora:
             self.kinds[kind] = button
             self.basics.add(button)
         self.sliders = [
-            self.setting(self.basics, "Zaokrąglenie", 18, 0, 24, " px"),
-            self.setting(self.basics, "Głębia", 3, 0, 6),
-            self.setting(self.basics, "Krycie", 76, 50, 100, "%"),
+            self.setting(self.basics, "Zaokrąglenie", 18, 0, 64, " px"),
+            self.setting(self.basics, "Głębia", 3, 0, 8),
+            self.setting(self.basics, "Krycie", 76, 0, 100, "%"),
         ]
         self.effect_rows = {
             "tilt_x": self.setting(self.effects, "Nachylenie X", 12, -35, 35, "°"),
             "tilt_y": self.setting(self.effects, "Nachylenie Y", -14, -35, 35, "°"),
-            "depth_spacing": self.setting(self.effects, "Odstęp warstw", 9, 1, 14, " px"),
-            "elevation": self.setting(self.effects, "Wysokość cienia", 12, 0, 48, " px"),
+            "depth_spacing": self.setting(self.effects, "Odstęp warstw", 9, 0, 24, " px"),
+            "elevation": self.setting(self.effects, "Wysokość cienia", 12, 0, 64, " px"),
             "glow_radius": self.setting(self.effects, "Poświata", 18, 0, 64, " px"),
             "blur_radius": self.setting(self.effects, "Rozmycie tła", 26, 1, 64, " px"),
         }
@@ -439,14 +449,6 @@ class Aurora:
             self._accent_bases[base] = cached
         return cached[1]
 
-    @staticmethod
-    def tint_percent(style):
-        percent = round(style.tint_opacity * 100)
-        if style.kind == "solid" and (percent < 50 or percent / 100 != style.tint_opacity):
-            # A programmatic solid may carry a value outside the translucent slider's range.
-            return 76
-        return percent
-
     def settings(self, theme):
         # Keep each variant's translucent tint while the solid finish displays 100%.
         values = {key: row[3] for key, row in self.fields.items()}
@@ -455,19 +457,13 @@ class Aurora:
         style = theme.surface_style
         values.update({key: getattr(style, key) for key in self.effect_rows})
         values.update(control_radius=theme.control_radius, depth_layers=style.depth_layers)
-        values["tint"] = self.tint_percent(style)
+        values["tint"] = style.tint_opacity * 100
         values.update(
             glow_opacity=style.glow_opacity * 100,
             border_opacity=style.border_opacity * 100,
             border_width=style.border_width,
             grain_samples=style.grain_samples,
         )
-        for key, value in values.items():
-            slider = self.fields[key][2]
-            if not slider.minimum <= value <= slider.maximum or (
-                key not in self.light_rows and value != int(value)
-            ):
-                raise ValueError("Ustawienia poza zakresem Aurory.")
         return dict(values, kind=style.kind, motion=not theme.reduced_motion)
 
     def theme(self, light):
@@ -477,22 +473,18 @@ class Aurora:
         original = base.surface_style
 
         def opacity(key):
-            # Slider handles snap to ticks. Preserve the authored value until an edit.
-            if original is not None and values[key] == getattr(original, key) * 100:
-                return getattr(original, key)
+            # The displayed percentage may not round-trip through binary floats.
+            field = "tint_opacity" if key == "tint" else key
+            if original is not None and values[key] == getattr(original, field) * 100:
+                return getattr(original, field)
             return values[key] / 100
 
-        tint = values["tint"] / 100
-        if (
-            original is not None
-            and original.kind == values["kind"] == "solid"
-            and values["tint"] == self.tint_percent(original)
-        ):
-            tint = original.tint_opacity
+        if values["kind"] != "solid" and effects["blur_radius"] == 0:
+            effects["blur_radius"] = 1
         style = replace(
             original or DEFAULT_STYLE,
             kind=values["kind"],
-            tint_opacity=tint,
+            tint_opacity=opacity("tint"),
             depth_layers=int(values["depth_layers"]),
             glow_opacity=opacity("glow_opacity"),
             border_opacity=opacity("border_opacity"),
@@ -578,10 +570,17 @@ class Aurora:
             _, label, slider, _ = self.fields[key]
             value = 100 if key == "tint" and self.material == "solid" else values[key]
             slider.value = value
-            if key in self.light_rows:
-                # Even if both designs land on the same tick, only one may be approximate.
+            # Even when both designs land on the same tick, only one may be approximate.
+            if key == "blur_radius" and value == 0:
+                # A solid can store zero. Glass and acrylic require a positive blur.
+                label.text = "0 px" if self.material == "solid" else "1 px"
+            else:
                 mark = "≈" if abs(slider.value - value) > 1e-9 else ""
-                label.text = mark + label.text.lstrip("≈")
+                label.text = (
+                    mark + f"{slider.value:g} px"
+                    if key == "blur_radius"
+                    else mark + label.text.lstrip("≈")
+                )
 
     def apply_lighting(self, values):
         with self.syncing_controls():
@@ -601,9 +600,7 @@ class Aurora:
         self.update_designs({key: value})
         if key == "kind":
             with self.syncing_controls():
-                self.tint.value = (
-                    100 if value == "solid" else self.designs[self.light.checked]["tint"]
-                )
+                self.sync_sliders(("tint", "blur_radius"))
         self.refresh()
 
     def enable_slider(self, slider, enabled):
@@ -670,6 +667,8 @@ class Aurora:
 
     def package(self):
         name = self.name.value.strip()
+        if self.source is not None and self.name.value == self.initial_name:
+            name = self.source.name
         variants = {"dark": self.theme(False), "light": self.theme(True)}
         default = "light" if self.light.checked else "dark"
         if self.source is not None:

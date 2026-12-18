@@ -2,6 +2,7 @@
 
 import importlib
 import runpy
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -83,6 +84,119 @@ def test_shared_palette_and_appearance_keep_each_cards_own_glow(studio):
     assert left.package() == initial[0] and right.package() == initial[2]
     assert middle.surface.theme.surface_style.glow_opacity == 0.57
     assert all(card.art.resource_id == card.name for card in studio.cards)
+
+
+def _open_sample(studio, monkeypatch, tmp_path, default="light"):
+    themes = studio.cards[1].package().themes
+    dark, light = themes["dark"], themes["light"]
+    style = replace(light.surface_style, glow_radius=25.5, glow_opacity=0.217, tilt_y=-9.8)
+    light = replace(light, surface_style=style, control_radius=8.5, font_family="Arial")
+    source = ThemePackage(
+        "Mój motyw",
+        {"dark": dark, "light": light, "extra": replace(dark, surface_style=None)},
+        default,
+        version="2.3.1",
+        author="Łukasz",
+        description="Zachowaj wszystkie warianty",
+    )
+    path = tmp_path / "Źródło.json"
+    source.save(path)
+    monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+    studio.open_button.emit("click")
+    assert studio.source == source and studio.light.checked == (default == "light")
+    assert not studio.same.visible and studio.original.visible and not studio.original.checked
+    return source
+
+
+def test_imported_presets_only_replace_active_lighting_and_open_in_aurora(
+    studio, monkeypatch, tmp_path
+):
+    source = _open_sample(studio, monkeypatch, tmp_path)
+    for key in ("light", "dark"):
+        studio.light.checked = key == "light"
+        theme = source.themes[key]
+        for card in studio.cards:
+            values = card.values
+            style = replace(
+                theme.surface_style,
+                glow_radius=values["glow_radius"],
+                glow_opacity=values["glow_opacity"] / 100,
+                border_width=values["border_width"],
+                border_opacity=values["border_opacity"] / 100,
+            )
+            variant = replace(theme, surface_style=style)
+            expected = replace(source, themes={**source.themes, key: variant}, default_theme=key)
+            assert card.package() == expected and card.surface.theme == variant
+
+    card = studio.cards[2]
+    card.slider.value = 41
+    draft = card.package()
+    assert draft.themes["light"] == source.default
+    opened = []
+    open_editor = studio.open_editor
+    monkeypatch.setattr(studio, "open_editor", lambda package: opened.append(open_editor(package)))
+    card.edit.emit("click")
+    (editor,) = opened
+    assert editor.lighting.visible and editor.package() == draft
+    assert editor.card.theme == draft.default and editor.light_rows["glow_opacity"][2].value == 41
+    editor.light_rows["glow_opacity"][2].value = 69
+    assert editor.package().default.surface_style.glow_opacity == 0.69
+    assert card.package() == draft and studio.source == source
+    editor.window.close()
+    assert studio.windows == [studio.window]
+
+
+def test_original_comparison_keeps_each_variant_and_restores_the_gallery(
+    studio, monkeypatch, tmp_path
+):
+    studio.same.checked = studio.light.checked = True
+    for card, value in zip(studio.cards, (13, 47, 98), strict=True):
+        card.slider.value = value
+    gallery = [card.package() for card in studio.cards]
+    source = _open_sample(studio, monkeypatch, tmp_path, default="dark")
+    drafts = {}
+    for key, levels in (("dark", (5, 21, 90)), ("light", (11, 39, 67))):
+        studio.light.checked = key == "light"
+        for card, value in zip(studio.cards, levels, strict=True):
+            card.slider.value = value
+            assert card.package().default.surface_style.glow_opacity == value / 100
+        drafts[key] = [card.package() for card in studio.cards]
+    studio.original.checked = True
+    for key in ("light", "dark"):
+        studio.light.checked = key == "light"
+        for card in studio.cards:
+            assert card.surface.theme == source.themes[key] and not card.slider.enabled
+    studio.original.checked = False
+    for key in ("light", "dark"):
+        studio.light.checked = key == "light"
+        for card, package in zip(studio.cards, drafts[key], strict=True):
+            assert card.slider.enabled
+            assert card.slider.value / 100 == package.default.surface_style.glow_opacity
+            assert card.package() == package and card.surface.theme == package.default
+    studio.gallery_button.emit("click")
+    assert studio.source is None and studio.same.visible and not studio.original.visible
+    assert studio.same.checked and studio.light.checked
+    assert [card.package() for card in studio.cards] == gallery
+
+
+def test_cancel_invalid_json_and_unsupported_import_keep_the_current_draft(
+    studio, monkeypatch, tmp_path
+):
+    source = _open_sample(studio, monkeypatch, tmp_path)
+    studio.light.checked = False
+    studio.cards[1].slider.value = 57
+    draft = [card.package() for card in studio.cards]
+    invalid = tmp_path / "broken.json"
+    invalid.write_text("{", encoding="utf-8")
+    unsupported = tmp_path / "only-light.json"
+    replace(source, themes={"light": source.default}).save(unsupported)
+    for path in (None, invalid, unsupported):
+        monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+        studio.open_button.emit("click")
+        assert studio.source == source and not studio.light.checked
+        assert [card.package() for card in studio.cards] == draft
+        assert [card.surface.theme for card in studio.cards] == [p.default for p in draft]
+        assert studio.windows == [studio.window]
 
 
 def test_edit_button_transfers_both_variants_and_saves_an_independent_copy(
@@ -174,3 +288,48 @@ def test_editor_artwork_registration_failure_retries_before_opening_window(studi
     assert decode.call_count == artwork.register_frame.call_count == 2
     editor.window.close()
     assert studio.windows == [studio.window]
+
+
+def test_failed_second_accent_upload_preserves_both_previews_and_retries(
+    studio, monkeypatch, tmp_path
+):
+    source = _open_sample(studio, monkeypatch, tmp_path)
+    card = studio.cards[0]
+    card.slider.value = 56
+    draft = card.package()
+    active = studio.art_keys
+    replacement = replace(studio.cards[2].package(), name="Kolejny")
+    path = tmp_path / "replacement.json"
+    replacement.save(path)
+    monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+    art = Mock()
+    art.register_frame.side_effect = [None, RuntimeError("gpu upload"), None, None]
+    draw = Mock(return_value=art)
+    monkeypatch.setitem(studio.open_theme.__func__.__globals__, "rzezba", draw)
+    studio.open_button.emit("click")
+    assert studio.source == source and card.package() == draft and studio.note.text != studio.tip
+    assert studio.art_keys == active and card.art.resource_id == active[1]
+    studio.light.toggle()
+    assert card.art.resource_id == active[0]
+    studio.open_button.emit("click")
+    assert studio.source == replacement and studio.note.text == studio.tip
+    ids = [call.args[1] for call in art.register_frame.call_args_list]
+    assert ids == list(studio.art_keys) * 2 and set(ids).isdisjoint(active)
+    assert [call.args[1] for call in draw.call_args_list] == [
+        replacement.themes[key].palette.accent for key in ("dark", "light") * 2
+    ]
+    assert all(c.art.resource_id == studio.art_keys[1] for c in studio.cards)
+
+
+def test_glow_does_not_rebuild_packages_or_palettes_while_dragging(studio, monkeypatch):
+    card = studio.cards[1]
+    palette = card.surface.theme.palette
+    with monkeypatch.context() as guard:
+        guard.setattr(ThemePackage, "__post_init__", Mock(side_effect=AssertionError))
+        guard.setattr(type(palette), "__post_init__", Mock(side_effect=AssertionError))
+        for level in (12, 49, 100, 0, 57):
+            card.slider.value = level
+            assert card.surface.theme.palette is palette
+            assert card.surface.theme.surface_style.glow_opacity == level / 100
+            assert card.level.text == f"{level}%"
+    assert card.package().default == card.surface.theme

@@ -1,11 +1,13 @@
 """Studio światła. Porównaj trzy ustawienia i otwórz własny wariant w Aurorze."""
 
+from colorsys import hsv_to_rgb, rgb_to_hsv
 from contextlib import ExitStack
 from dataclasses import replace
+from functools import lru_cache
 from math import cos, sin, tau
 from random import Random
 
-from aurora_theme_editor import LIGHTS, PANEL, Aurora, fit_to_desktop, night_sky
+from aurora_theme_editor import LIGHTS, PANEL, Aurora, editable_themes, fit_to_desktop, night_sky
 
 import swirui as ui
 from swirui.media import decode_image
@@ -47,9 +49,16 @@ def tlo():
     return decode_image(("".join(svg) + "</svg>").encode(), width=2400, height=1600)
 
 
-def rzezba(n):
+def rzezba(n, accent=None):
     """Rysuj kolejne przekroje wstęgi w układzie biegunowym."""
-    light, _, _, deep = PALETY[n]
+    if accent is None:
+        light, _, _, deep = PALETY[n]
+    else:
+        color = Color.from_hex(accent)
+        hue, sat, value = rgb_to_hsv(color.r, color.g, color.b)
+        light = accent[:7]
+        shadow = hsv_to_rgb((hue + 0.12) % 1, min(1, sat * 1.7), value * 0.72)
+        deep = "#" + "".join(f"{round(channel * 255):02X}" for channel in shadow)
     parts = [
         f'''<svg xmlns="http://www.w3.org/2000/svg" width="360" height="220">
     <defs><linearGradient id="silk" x1="0" y1="0" x2="1" y2=".78">
@@ -88,18 +97,46 @@ def image(app, key, art):
     )
 
 
+@lru_cache(maxsize=6)
+def gallery_theme(number, light):
+    """Prepare the six immutable palettes once, outside the slider's hot path."""
+    night, face, day, _ = PALETY[number]
+    source = ui.FUTURE_LIGHT if light else ui.FUTURE_DARK
+    palette = replace(
+        source.palette,
+        surface="#F8F7FF" if light else face,
+        border="#B4B5D8" if light else ("#9F7465", "#3E8C94", "#856AAF")[number],
+    )
+    style = ui.SurfaceStyle(
+        kind="acrylic" if light else "glass",
+        blur_radius=24 if light else 32,
+        grain_samples=88 if light else 64,
+        elevation=14 if light else 18,
+        tilt_x=10,
+        tilt_y=-10,
+        depth_layers=3,
+        depth_spacing=5,
+        tint_opacity=0.95 if light else 0.89,
+    )
+    return replace(source, palette=palette, control_radius=22, surface_style=style).with_accent(
+        day if light else night
+    )
+
+
 class Karta:
     def __init__(self, app, number, name):
         self.app, self.number, self.name = app, number, name
         self.values = LIGHTS[name]
         self.surface = ui.ThemeSurface(bounds=BOX)
-        self.index = ui.Label(
-            f"0{number + 1}    /    {self.values['glow_radius']} px", bounds=BOX, font_size=14
-        )
+        self.gallery_level = self.values["glow_opacity"]
+        self.syncing = False
+        self.index = ui.Label("", bounds=BOX, font_size=14, min_font_size=12)
         self.art = image(app, name, rzezba(number))
-        self.name_label = ui.Label(name, bounds=BOX, font_size=33, font_family="Segoe UI Semibold")
+        self.name_label = ui.Label(
+            name, bounds=BOX, font_size=33, min_font_size=20, font_family="Segoe UI Semibold"
+        )
         self.caption = ui.Label("Poświata", bounds=BOX, font_size=15)
-        self.level = ui.Label("", bounds=BOX, font_size=15)
+        self.level = ui.Label("", bounds=BOX, font_size=15, min_font_size=12)
         self.slider = ui.Slider(
             bounds=BOX,
             minimum=0,
@@ -118,45 +155,74 @@ class Karta:
             self.index, self.art, self.name_label, self.caption, self.level, self.slider, self.edit
         )
         self.edit.on("click", lambda _: app.open_editor(self.package()))
-        self.slider.on("changed", self.refresh)
+        self.slider.on("changed", self.change_glow)
+
+    def change_glow(self, _):
+        if self.syncing:
+            return
+        if self.app.source is None:
+            self.gallery_level = self.slider.value
+        elif not self.app.original.checked:
+            self.levels[self.app.light.checked] = self.slider.value
+        self.refresh()
+
+    def preview(self, light):
+        if self.app.source is None:
+            base = gallery_theme(1 if self.app.same.checked else self.number, light)
+            level = self.gallery_level
+        else:
+            base = self.app.source.themes["light" if light else "dark"]
+            if self.app.original.checked:
+                return base
+            level = self.levels[light]
+        style = replace(
+            base.surface_style,
+            glow_radius=self.values["glow_radius"],
+            glow_opacity=level / 100,
+            border_width=self.values["border_width"],
+            border_opacity=self.values["border_opacity"] / 100,
+        )
+        return replace(base, surface_style=style)
 
     def package(self):
-        night, face, day, _ = PALETY[1 if self.app.same.checked else self.number]
-        themes = {}
-        for key, source in (("dark", ui.FUTURE_DARK), ("light", ui.FUTURE_LIGHT)):
-            dark = key == "dark"
-            accent = night if dark else day
-            rim = ("#9F7465", "#3E8C94", "#856AAF")[1 if self.app.same.checked else self.number]
-            palette = replace(
-                source.palette,
-                surface=face if dark else "#F8F7FF",
-                border=rim if dark else "#B4B5D8",
+        light = self.app.light.checked
+        key = "light" if light else "dark"
+        source = self.app.source
+        if source is not None:
+            return replace(
+                source, themes={**source.themes, key: self.preview(light)}, default_theme=key
             )
-            style = ui.SurfaceStyle(
-                kind="glass" if dark else "acrylic",
-                blur_radius=32 if dark else 24,
-                grain_samples=64 if dark else 88,
-                elevation=18 if dark else 14,
-                glow_radius=self.values["glow_radius"],
-                glow_opacity=self.slider.value / 100,
-                border_width=self.values["border_width"],
-                border_opacity=self.values["border_opacity"] / 100,
-                tilt_x=10,
-                tilt_y=-10,
-                depth_layers=3,
-                depth_spacing=5,
-                tint_opacity=0.89 if dark else 0.95,
-            )
-            themes[key] = replace(
-                source, palette=palette, control_radius=22, surface_style=style
-            ).with_accent(accent)
-        return ui.ThemePackage(self.name, themes, "light" if self.app.light.checked else "dark")
+        return ui.ThemePackage(
+            self.name, {"dark": self.preview(False), "light": self.preview(True)}, key
+        )
 
-    def refresh(self, _=None):
+    def refresh(self):
+        light = self.app.light.checked
+        custom = self.app.source is not None
+        original = custom and self.app.original.checked
+        theme = self.preview(light)
+        style = theme.surface_style
+        percent = style.glow_opacity * 100
         with ui.state_transaction():
-            self.surface.theme = self.package().default
-            self.level.text = f"{self.slider.value:.0f}%"
-            self.art.resource_id = "Łuna" if self.app.same.checked else self.name
+            self.surface.theme = theme
+            if self.slider.value != round(percent):
+                self.syncing = True
+                try:
+                    self.slider.value = percent
+                finally:
+                    self.syncing = False
+            self.slider.enabled = not original
+            mark = "≈" if abs(self.slider.value - percent) > 1e-9 else ""
+            self.level.text = f"{mark}{self.slider.value:g}%"
+            self.index.text = f"0{self.number + 1}    /    {style.glow_radius:g} px".replace(
+                ".", ","
+            )
+            self.name_label.text = "Oryginał" if original else self.name
+            self.edit.accessible_name = f"Edytuj w Aurorze motyw {self.name_label.text}"
+            if custom:
+                self.art.resource_id = self.app.art_keys[light]
+            else:
+                self.art.resource_id = "Łuna" if self.app.same.checked else self.name
 
     def layout(self, x, y, width, h, room):
         pad = 14 + 12 * room
@@ -196,21 +262,52 @@ class Studio(ui.App):
             "SwirUI    /    Studio światła",
             bounds=BOX,
             font_size=23,
+            min_font_size=16,
             font_family="Segoe UI Semibold",
         )
-        self.tip = "Porównaj efekty na jednej palecie lub dostosuj każdy motyw w Aurorze."
+        self.source = None
+        self.art_slot = 0
+        self.gallery_light = False
         self.note = ui.Label(
             self.tip,
             bounds=BOX,
             font_size=14,
             color=Color.from_hex("#BDCCE7"),
+            min_font_size=12,
+            clip_to_bounds=True,
         )
         self.same = ui.Switch("Wspólny kolor", bounds=BOX, font_size=15)
+        self.original = ui.Switch("Pokaż oryginał", bounds=BOX, font_size=15)
+        self.open_button = ui.Button(
+            "Otwórz motyw…", bounds=BOX, text_align="center", font_size=15, padding=4
+        )
+        self.gallery_button = ui.Button(
+            "Galeria",
+            bounds=BOX,
+            text_align="center",
+            font_size=15,
+            padding=4,
+            variant=ui.ButtonVariant.SECONDARY,
+        )
+        self.original.visible = self.gallery_button.visible = False
         self.light = ui.Switch("Jasny wariant", bounds=BOX, font_size=15)
         self.preview = ui.Panel(bounds=BOX, background=Color(0, 0, 0, 0), clip_to_bounds=True)
         self.cards = [Karta(self, i, name) for i, name in enumerate(LIGHTS)]
         self.preview.add(*(c.surface for c in self.cards))
-        self.root.add(self.back, self.title, self.same, self.light, self.preview, self.note)
+        self.root.add(
+            self.back,
+            self.title,
+            self.same,
+            self.original,
+            self.light,
+            self.preview,
+            self.note,
+            self.gallery_button,
+            self.open_button,
+        )
+        self.open_button.on("click", self.open_theme)
+        self.gallery_button.on("click", self.show_gallery)
+        self.original.on("changed", self.refresh)
         self.light.on("changed", self.refresh)
         self.same.on("changed", self.refresh)
         self.refresh()
@@ -219,10 +316,70 @@ class Studio(ui.App):
         self.detach_fit = self.window.on("shown", self.first_show)
         ui.mount(self.window, self.root)
 
+    @property
+    def tip(self):
+        if self.source is None:
+            return "Porównaj światło lub wczytaj własny motyw."
+        name = " ".join(self.source.name.split())
+        if len(name) > 25:
+            name = name[:24] + "…"
+        if self.original.checked:
+            return f"{name}    /    Oryginał"
+        variant = "jasny" if self.light.checked else "ciemny"
+        return f"{name}    /    Edytujesz tylko wariant {variant}"
+
+    def open_theme(self, _):
+        try:
+            path = self.window.choose_open_file(extension="json", title="Otwórz motyw SwirUI")
+            if not path:
+                return
+            package = ui.ThemePackage.load(path)
+            variants = editable_themes(package)
+            # Upload both accents before changing the draft. Alternate two sets of keys
+            # so a failed second upload cannot change the picture on the active cards.
+            slot = 1 - self.art_slot
+            keys = (f"studio-{slot}-dark", f"studio-{slot}-light")
+            for key, theme in zip(keys, variants, strict=True):
+                rzezba(3, theme.palette.accent).register_frame(self.renderer, key)
+        except (OSError, NotImplementedError):
+            self.note.text = "Nie można otworzyć pliku motywu."
+            return
+        except ValueError:
+            self.note.text = "Nieobsługiwany motyw. Sprawdź JSON."
+            return
+        except RuntimeError:
+            self.note.text = "Błąd ilustracji. Spróbuj ponownie."
+            return
+
+        with ui.state_transaction():
+            if self.source is None:
+                self.gallery_light = self.light.checked
+            self.source = package
+            self.art_slot, self.art_keys = slot, keys
+            for card in self.cards:
+                card.levels = [card.values["glow_opacity"]] * 2
+            self.same.visible = False
+            self.original.visible = self.gallery_button.visible = True
+            self.original.checked = False
+            self.light.checked = package.default_theme == "light"
+            self.refresh()
+
+    def show_gallery(self, _):
+        if self.source is None:
+            return
+        with ui.state_transaction():
+            self.source = None
+            self.original.visible = self.gallery_button.visible = False
+            self.same.visible = True
+            self.light.checked = self.gallery_light
+            self.refresh()
+            self.window.focus_component(self.open_button)
+
     def refresh(self, _=None):
         with ui.state_transaction():
             for card in self.cards:
                 card.refresh()
+            self.note.text = self.tip
 
     def first_show(self, _):
         self.detach_fit()
@@ -251,19 +408,22 @@ class Studio(ui.App):
         room = min(1, (h - 380) / 300)
         width = min(340, w * 0.275)
         pad = min(64, w * 0.044)
-        height = 276 + 194 * room
-        y = (h - height) / 2 + 3
+        # Leave space for the 64 px halo above and below full-size cards.
+        height = 276 + 166 * room
+        y = (h - height) / 2 + 3 * (1 - room)
         spacing = min(440, (w - 2 * pad - width) / 2)
         with ui.state_transaction():
             self.root.bounds = self.back.bounds = Rect(0, 0, w, h)
             top = 43 + 18 * room
-            footer = h - 32 - 14 * room
+            footer = h - 41 - 20 * room
             self.preview.bounds = Rect(0, top, w, footer - top)
             self.title.font_size = 19 + 4 * room
             self.title.bounds = Rect(pad, 6 + 18 * room, w - 2 * pad - 348, 36)
-            self.same.bounds = Rect(w - pad - 334, 6 + 18 * room, 164, 36)
+            self.same.bounds = self.original.bounds = Rect(w - pad - 334, 6 + 18 * room, 164, 36)
             self.light.bounds = Rect(w - pad - 154, 6 + 18 * room, 156, 36)
-            self.note.bounds = Rect(pad, footer, w - 2 * pad, 25)
+            self.note.bounds = Rect(pad, footer + 6, w - 2 * pad - 270, 25)
+            self.open_button.bounds = Rect(w - pad - 146, footer, 146, 36)
+            self.gallery_button.bounds = Rect(w - pad - 250, footer, 94, 36)
             for i, card in enumerate(self.cards):
                 card.layout((w - width) / 2 + (i - 1) * spacing, y, width, height, room)
 
