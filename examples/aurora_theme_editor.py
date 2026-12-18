@@ -335,10 +335,14 @@ class Aurora:
             self.app.remove_window(self.window)
 
     def animate(self):
-        clock = AnimationController(self.app, self.window)
-        feedback = SurfaceInteraction(clock, self.card, tilt_degrees=12)
-        self.window.on("closed", lambda _: feedback.dispose())
-        self.window.on("closed", lambda _: clock.dispose())
+        with ExitStack() as resources:
+            clock = AnimationController(self.app, self.window)
+            resources.callback(clock.dispose)
+            feedback = SurfaceInteraction(clock, self.card, tilt_degrees=12)
+            resources.callback(feedback.dispose)
+            self.window.on("closed", lambda _: feedback.dispose())
+            self.window.on("closed", lambda _: clock.dispose())
+            resources.pop_all()
 
     def open_theme(self, _event=None):
         try:
@@ -356,7 +360,12 @@ class Aurora:
         except RuntimeError:
             self.status.text = "Nie można utworzyć okna motywu. Spróbuj ponownie."
             return None
-        editor.animate()
+        try:
+            editor.animate()
+        except (OSError, RuntimeError, ValueError):
+            editor.window.close()
+            self.status.text = "Nie można uruchomić efektów motywu. Spróbuj ponownie."
+            return None
         return editor
 
     def show_effects(self, show):

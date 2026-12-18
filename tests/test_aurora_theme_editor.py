@@ -389,6 +389,41 @@ def test_failed_second_window_creation_keeps_first_editor_usable(
     assert app.windows == [editor.window]
 
 
+def test_failed_second_window_animation_releases_clock_and_window(editor, tmp_path, monkeypatch):
+    from swirui import SurfaceInteraction
+
+    app = editor.app
+    editor.animate()
+    app.start()
+    path = tmp_path / "Aurora.json"
+    editor.package().save(path)
+    editor.name.value = "Niezapisana praca"
+    editor.hex_input.value = "#FD"
+    editor.window.focus_component(editor.hex_input)
+    handle = editor.window.native_handle
+    surface = app.renderer.surfaces[handle.value]
+    listeners = tuple(app._listeners["frame_rendered"])
+    monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+    with monkeypatch.context() as failing:
+        # Fail after the new interaction has registered its event listeners.
+        failing.setattr(SurfaceInteraction, "_focus", Mock(side_effect=RuntimeError("feedback")))
+        assert editor.open_theme() is None
+    assert app.windows == [editor.window]
+    assert list(app.platform_backend._windows) == [handle]
+    assert app.renderer.surfaces == {handle.value: surface}
+    assert set(app._frame_schedulers) == {editor.window}
+    assert set(app._window_unsubscribers) == {editor.window}
+    assert tuple(app._listeners["frame_rendered"]) == listeners
+    assert editor.name.value == "Niezapisana praca" and editor.hex_input.value == "#FD"
+    assert editor.window.focused_component is editor.hex_input
+    assert editor.status.text
+    opened = editor.open_theme()
+    assert opened is not None
+    opened.window.close()
+    assert app.windows == [editor.window]
+    assert tuple(app._listeners["frame_rendered"]) == listeners
+
+
 def test_export_uses_the_preview_for_both_appearances(editor, tmp_path, monkeypatch):
     target = tmp_path / "theme.json"
     monkeypatch.setattr(Window, "choose_save_file", Mock(return_value=target))
