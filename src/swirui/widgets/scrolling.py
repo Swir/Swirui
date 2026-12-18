@@ -231,7 +231,9 @@ class ScrollView(Widget):
             node, parent_transform = pending.pop()
             transform = _compose_transform(node.transform, parent_transform)
             bounds = (
-                node.bounds if transform.is_identity else transform.transform_rect_bounds(node.bounds)
+                node.bounds
+                if transform.is_identity
+                else transform.transform_rect_bounds(node.bounds)
             )
             measured_width = max(measured_width, bounds.right)
             measured_height = max(measured_height, bounds.bottom)
