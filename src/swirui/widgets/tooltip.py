@@ -142,9 +142,6 @@ class Tooltip(Widget):
                     target.on("focus_lost", self._on_target_focus_lost),
                 )
             )
-        self._target_unsubscribers.append(
-            target.on("parent_changed", self._on_target_parent_changed)
-        )
         self._refresh_availability_subscriptions()
         return self
 
@@ -258,13 +255,19 @@ class Tooltip(Widget):
         self._clear_availability_subscriptions()
         component = self._target
         while component is not None:
-            self._availability_unsubscribers.append(
-                component.on("invalidated", self._on_target_availability_invalidated)
+            self._availability_unsubscribers.extend(
+                (
+                    component.on("invalidated", self._on_target_availability_invalidated),
+                    component.on("parent_changed", self._on_target_parent_changed),
+                )
             )
             component = component.parent
 
     def _sync_target_visibility(self) -> None:
-        self.visible = self._target_available() and (self._hover_open or self._focus_open)
+        if not self._target_available():
+            self._hover_open = False
+            self._focus_open = False
+        self.visible = self._hover_open or self._focus_open
 
     def _on_target_pointer_enter(self, _event: Event) -> None:
         self._hover_open = self._target_available()
@@ -287,12 +290,8 @@ class Tooltip(Widget):
         self._sync_target_visibility()
 
     def _on_target_availability_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") not in {"enabled", "visible"}:
-            return
-        if not self._target_available():
-            self._hover_open = False
-            self._focus_open = False
-        self._sync_target_visibility()
+        if event.data.get("reason") in {"enabled", "visible"}:
+            self._sync_target_visibility()
 
     @staticmethod
     def _validate_positive(value: float, name: str) -> float:
