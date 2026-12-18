@@ -104,6 +104,10 @@ In your own app, use `Button("Save", bounds=bounds, text_align="center")` to
 center an action label. `IconButton` centers its glyph by default.
 Tabbing through checkboxes, radio buttons and switches outlines the focused
 control, even when its checked color matches the theme's focus color.
+In the development checkout, themed buttons and selected chips also have a
+thin gap inside the focus ring. Move the pointer over a Neon Blue button and
+press Tab to see where keyboard input will go, even when the hover and focus
+colors match.
 Press Space or Enter to activate the focused control on Windows, macOS or X11.
 A form can reserve either key for its own shortcut by calling
 `event.prevent_default()` in a capture handler for `key_down` or `key_up`.

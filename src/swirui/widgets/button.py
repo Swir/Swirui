@@ -245,13 +245,14 @@ class Button(_PressableWidget):
         )
 
     def build_scene_node(self) -> SceneNode:
+        background = self._current_background()
         node = SceneNode(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=self._current_background(),
+            fill=background,
             corner_radius=CornerRadius.uniform(self._corner_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
@@ -264,22 +265,29 @@ class Button(_PressableWidget):
             and min(self.bounds.width, self.bounds.height) > 4
         ):
             node.fill = self._theme.surface_color("focus")
-            node.add(
-                SceneNode(
-                    key=f"{self.key}:focus-surface",
-                    kind=SceneNodeKind.RECTANGLE,
-                    bounds=Rect(
-                        self.bounds.x + 2,
-                        self.bounds.y + 2,
-                        self.bounds.width - 4,
-                        self.bounds.height - 4,
-                    ),
-                    fill=self._current_background(),
-                    corner_radius=CornerRadius.uniform(max(0, self._corner_radius - 2)),
-                    hit_testable=False,
-                    z_index=-1,
+            # Several palettes share a color for focus and hover. Separate
+            # the ring from the face even when the pointer is over the button.
+            unit = min(1.0, min(self.bounds.width, self.bounds.height) / 8)
+            for suffix, fill, inset, z_index in (
+                ("focus-gap", self._theme.surface_color("canvas"), 2 * unit, -2),
+                ("focus-surface", background, 3 * unit, -1),
+            ):
+                node.add(
+                    SceneNode(
+                        key=f"{self.key}:{suffix}",
+                        kind=SceneNodeKind.RECTANGLE,
+                        bounds=Rect(
+                            self.bounds.x + inset,
+                            self.bounds.y + inset,
+                            self.bounds.width - 2 * inset,
+                            self.bounds.height - 2 * inset,
+                        ),
+                        fill=fill,
+                        corner_radius=CornerRadius.uniform(max(0, self._corner_radius - inset)),
+                        hit_testable=False,
+                        z_index=z_index,
+                    )
                 )
-            )
         if self.text and content_bounds.width > 0.0 and content_bounds.height > 0.0:
             node.add(
                 SceneNode(

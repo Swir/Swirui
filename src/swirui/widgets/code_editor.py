@@ -1175,13 +1175,13 @@ class CodeEditor(TextArea):
         if key not in _SHIFT_KEYS:
             self._tab_moves_focus = False
 
-        key = platform_event.editing_key_code
+        editing_key = platform_event.editing_key_code
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt
             and not platform_event.meta
         )
-        if command_modifier and key == _VK_Z:
+        if command_modifier and editing_key == _VK_Z:
             if not self._read_only:
                 if platform_event.shift:
                     self.redo()
@@ -1189,7 +1189,7 @@ class CodeEditor(TextArea):
                     self.undo()
             event.prevent_default()
             return
-        if command_modifier and key == _VK_Y:
+        if command_modifier and editing_key == _VK_Y:
             if not self._read_only:
                 self.redo()
             event.prevent_default()
