@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from swirui import SurfaceInteraction, ThemePackage, Window
+from swirui import SurfaceInteraction, ThemePackage, Window, build_accessibility_tree
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import NullRenderer, Point
 
@@ -382,3 +382,28 @@ def test_import_and_gallery_keep_focus_on_available_controls(studio, monkeypatch
     studio.window.focus_component(studio.original)
     studio.show_gallery(None)
     assert studio.window.focused_component is studio.open_button
+
+
+def test_comparison_slider_accessibility_matches_displayed_percentage(studio, monkeypatch, tmp_path):
+    card = studio.cards[1]
+
+    def check(expected):
+        node = build_accessibility_tree(studio.root).find(card.slider.key)
+        assert node is not None
+        assert card.level.text == node.value_text == expected
+        assert node.value == card.slider.value
+
+    check("32%")
+    source = _open_sample(studio, monkeypatch, tmp_path)
+    check("32%")
+    studio.original.checked = True
+    check("≈22%")
+    assert not card.slider.enabled and card.surface.theme == source.default
+    studio.original.checked = False
+    check("32%")
+    card.slider.value = 22
+    check("22%")
+    studio.original.checked = True
+    check("≈22%")
+    studio.original.checked = False
+    check("22%")

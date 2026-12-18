@@ -763,6 +763,7 @@ class Aurora:
 
         def update(_event):
             value_label.text = f"{slider.value:g}{unit}".replace(".", ",")
+            slider.accessible_value_text = value_label.text
 
         parent.add(title_label, value_label, slider)
         slider.on("changed", update)
@@ -914,6 +915,7 @@ class Aurora:
                     if key == "blur_radius"
                     else mark + label.text.lstrip("≈")
                 )
+            slider.accessible_value_text = label.text
 
     def light_matches(self, values):
         design = self.designs[self.light.checked]

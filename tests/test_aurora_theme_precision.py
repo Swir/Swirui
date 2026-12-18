@@ -7,7 +7,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from swirui import FUTURE_DARK, FUTURE_LIGHT, App, SurfaceStyle, ThemePackage
+from swirui import (
+    FUTURE_DARK,
+    FUTURE_LIGHT,
+    App,
+    SurfaceStyle,
+    ThemePackage,
+    build_accessibility_tree,
+)
 from swirui.platforms import NullPlatformBackend
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "aurora_theme_editor.py"
@@ -167,3 +174,38 @@ def test_single_line_display_preserves_imported_name_and_approximate_values(open
     assert [row[1].text for row in rows] == ["≈34 px", "≈83%", "≈1 px"]
     editor.name.value = "  Poranek  "
     assert editor.package() == replace(source, name="Poranek")
+
+
+def test_slider_accessibility_tracks_precise_import_edit_and_history(open_editor):
+    style = SurfaceStyle(kind="glass", tint_opacity=0.827, blur_radius=0.5)
+    dark = replace(FUTURE_DARK, surface_style=style)
+    light = replace(FUTURE_LIGHT, surface_style=replace(style, tint_opacity=0.83, blur_radius=1))
+    source = ThemePackage("Mgła", {"dark": dark, "light": light}, "dark")
+    editor = open_editor(source)
+
+    def check(row, expected):
+        _, label, slider, _ = row
+        node = build_accessibility_tree(editor.root).find(slider.key)
+        assert node is not None
+        assert label.text == node.value_text == expected
+        assert node.value == slider.value
+
+    tint = editor.sliders[2]
+    check(tint, "≈83%")
+    editor.light.toggle()
+    check(tint, "83%")
+    editor.light.toggle()
+    check(tint, "≈83%")
+    editor.tint.value = 61
+    check(tint, "61%")
+    editor.undo_button.emit("click")
+    check(tint, "≈83%")
+    editor.redo_button.emit("click")
+    check(tint, "61%")
+    editor.effects_button.emit("click")
+    blur = editor.effect_rows["blur_radius"]
+    check(blur, "≈1 px")
+    editor.light.toggle()
+    check(blur, "1 px")
+    editor.light.toggle()
+    check(blur, "≈1 px")

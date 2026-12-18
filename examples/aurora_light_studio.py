@@ -216,6 +216,7 @@ class Karta:
             self.slider.enabled = not original
             mark = "≈" if abs(self.slider.value - percent) > 1e-9 else ""
             self.level.text = f"{mark}{self.slider.value:g}%"
+            self.slider.accessible_value_text = self.level.text
             self.index.text = f"0{self.number + 1}    /    {style.glow_radius:g} px".replace(
                 ".", ","
             )
