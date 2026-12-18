@@ -171,6 +171,57 @@ def test_reduced_motion_disable_and_unmount_cancel_without_losing_authored_style
         app.stop()
 
 
+def test_glow_edits_do_not_restart_hover_or_tilt():
+    app, window, _, surface, _, driver, effect = setup_surface(tilt_degrees=20)
+    style = SurfaceStyle(kind="glass", depth_layers=3, glow_radius=32)
+    theme = replace(FUTURE_DARK, surface_style=style, motion_duration=.16)
+
+    def plane():
+        return next(n.path for n in surface.build_scene_node().walk() if n.key.endswith(":depth:0"))
+
+    try:
+        surface.theme = theme
+        resting = plane()
+        pointer(window, x=115, y=85)
+        for _ in range(12):
+            driver.tick(.016)
+        tilted = plane()
+        assert tilted != resting and effect.progress == 1 and driver.active_count == 0
+        pointer(window, x=460, y=245)
+        driver.tick(1)
+        assert effect.progress == 0 and plane() == resting
+
+        pointer(window, x=115, y=85)
+        for step in range(1, 13):
+            surface.theme = replace(theme, surface_style=replace(style, glow_opacity=step / 100))
+            driver.tick(.016)
+        assert effect.progress == 1 and driver.active_count == 0
+        assert plane() == tilted and surface.effective_style.glow_opacity == .12
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+@pytest.mark.parametrize("motion", [{"motion_duration": 0}, {"reduced_motion": True}])
+@pytest.mark.parametrize("entering", [True, False])
+def test_motion_policy_change_snaps_an_in_flight_transition(motion, entering):
+    app, window, root, _, _, driver, effect = setup_surface(tilt_degrees=12)
+    try:
+        pointer(window)
+        if not entering:
+            driver.tick(1)
+            pointer(window, x=460, y=245)
+        driver.tick(.032)
+        assert 0 < effect.progress < 1 and driver.active_count == 1
+        root.theme = replace(FUTURE_DARK, **motion)
+        assert effect.progress == float(entering) and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
 def test_pointer_tilt_tracks_child_hits_and_returns_to_rest_with_keyboard_focus():
     app, window, root, surface, button, driver, effect = setup_surface(tilt_degrees=20)
     authored = SurfaceStyle(kind="glass", depth_layers=4, tilt_x=3, tilt_y=-4)

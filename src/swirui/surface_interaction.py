@@ -139,8 +139,17 @@ class SurfaceInteraction:
         else:
             self._focus(event)
 
-    def _theme(self, _event: Event) -> None:
-        self._transition(force=True)
+    def _theme(self, event: Event) -> None:
+        # Live color and material edits repaint the surface without restarting
+        # its current animation. Motion settings still take effect immediately.
+        previous = event.data.get("previous")
+        current = self.surface.effective_theme
+        changed = (
+            previous is None or current is None
+            or previous.motion_duration != current.motion_duration
+            or previous.reduced_motion != current.reduced_motion
+        )
+        self._transition(force=changed)
 
     def _invalidated(self, event: Event) -> None:
         if event.data.get("reason") in {"enabled", "visible"} and not self._available():
