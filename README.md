@@ -965,6 +965,13 @@ mount(window, row)
 
 Layout geometry remains in logical DIPs. The retained layout pass runs before child SceneGraph compilation, so arranged bounds are used by rendering and hit testing without recreating the native GPU context.
 
+### Radial chart values
+
+`PieChart` and `DonutChart` accept non-negative values with a finite, strictly
+positive total, including very small positive measurements. If the sum would
+overflow, scale the values to a smaller unit before creating or replacing the
+series. An invalid replacement leaves the current series unchanged.
+
 ### Bounded custom WGSL effect
 
 ```python
