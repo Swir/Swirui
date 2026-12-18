@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from swirui import App, Window
+from swirui import FUTURE_DARK, App, SurfaceStyle, Window
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import (
     BackdropBlur,
@@ -185,6 +185,39 @@ def test_only_material_rims_use_the_optional_scaled_border_width() -> None:
     plain, tint = legacy[0][1]
     assert len(plain) == len(tint) == 16
     assert current[0][1] == [(*plain, 1.875), tint]
+
+
+def test_reflection_uses_existing_tint_and_rim_slots_and_falls_back_for_older_builds() -> None:
+    class BorderNative(FakeBackdropNative):
+        supports_material_borders = True
+
+    class ReflectiveNative(BorderNative):
+        supports_material_reflections = True
+
+    for kind in ("glass", "acrylic"):
+        window = Window(width=320, height=240)
+        window.scale = 1.5
+        style = SurfaceStyle(
+            kind=kind, border_width=1.25, reflection=0.375, tilt_x=-35, tilt_y=17.5,
+            grain_samples=2, elevation=0,
+        )
+        panel = style.to_scene_node("face", Rect(10, 20, 170, 110), FUTURE_DARK)
+        window.set_scene(Scene(320, 240, panel))
+        payloads = []
+        for native in (FakeBackdropNative(), BorderNative(), ReflectiveNative()):
+            payload = WgpuRenderer(native_module=native)._backdrop_payload(window)
+            assert payload is not None and len(payload[-1]) == 1
+            payloads.append(payload[0][1])
+        (rim, tint, *extra), outlined, lit = payloads
+        assert len(rim) == len(tint) == 16
+        assert outlined == [(*rim, 1.875), tint, *extra]
+        assert lit == [
+            (*rim, 1.875, 0.375, -1.0, 0.5),
+            (*tint, 0.0, 0.375, -1.0, 0.5),
+            *extra,
+        ]
+        assert all(len(item) == 16 for item in extra)
+        assert all(not child.hit_testable for child in panel.walk())
 
 
 def test_backdrop_payload_cache_reuses_unchanged_scene_and_tracks_stats() -> None:

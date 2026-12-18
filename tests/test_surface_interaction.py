@@ -428,6 +428,130 @@ def test_client_exit_resets_material_tilt_and_keeps_keyboard_focus():
         app.stop()
 
 
+@pytest.mark.parametrize("mode", ["hover", "focused", "press", "direct", "capture", "reduced"])
+def test_resize_releases_stale_surface_feedback_without_sending_pointer_moves(mode):
+    app, window, root, surface, button, driver, effect = setup_surface(tilt_degrees=12)
+    surface.style = SurfaceStyle(kind="glass", depth_layers=3)
+    button.bounds = Rect(270, 90, 70, 40)
+    clicks, moves = [], []
+    button.on("click", clicks.append)
+    button.on("pointer_move", moves.append)
+    try:
+        if mode == "reduced":
+            root.theme = replace(FUTURE_DARK, reduced_motion=True)
+        if mode != "direct":
+            pointer(window, x=328, y=110)
+        if mode == "focused":
+            window.focus_component(button)
+        if mode in {"press", "direct", "capture"}:
+            pointer(window, PlatformEventKind.POINTER_DOWN, 328, 110)
+            assert button.pressed
+        if mode == "capture":
+            window.capture_pointer(button)
+        driver.tick(1)
+        assert effect.progress == (.35 if button.pressed else 1)
+        assert (surface._interaction_tilt == (0, 0)) is (mode == "reduced")
+        moves.clear()
+
+        window.resize(320, 300)
+        assert not button.hovered and not button.pressed
+        if mode == "reduced":
+            assert effect.progress == 0 and driver.active_count == 0
+        driver.tick(1)
+        focused = mode not in {"hover", "reduced"}
+        assert window.focused_component is (button if focused else None)
+        assert window.pointer_capture_component is (button if mode == "capture" else None)
+        assert effect.progress == (.65 if focused else 0)
+        assert surface._interaction_tilt == (0, 0) and driver.active_count == 0
+        window.resize(500, 300)
+        pointer(window, PlatformEventKind.POINTER_UP, 328, 110)
+        assert not moves and not clicks and window.pointer_capture_component is None
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+def test_stationary_pointer_tilt_uses_new_card_bounds_when_the_same_child_is_hit():
+    app, window, _, surface, button, driver, effect = setup_surface(tilt_degrees=20)
+    surface.style = SurfaceStyle(kind="glass", depth_layers=3)
+    try:
+        pointer(window, x=190, y=130)
+        driver.tick(1)
+        assert button.hovered and surface._interaction_tilt == (0, 0)
+        surface.bounds = Rect(40, 40, 400, 180)
+        driver.tick(1)
+        assert button.hovered and surface._interaction_tilt == pytest.approx((0, -5))
+        assert effect.progress == 1 and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+def test_prevented_pointer_down_keeps_hover_feedback_without_depressing_the_card():
+    app, window, root, _, button, driver, effect = setup_surface()
+    root.on("pointer_down", lambda event: event.prevent_default(), capture=True)
+    try:
+        pointer(window, PlatformEventKind.POINTER_DOWN, 110, 110)
+        driver.tick(1)
+        assert not button.pressed and effect.progress == 1 and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+def test_disabling_an_unfocused_ancestor_clears_hover_and_tilt():
+    app, window, root, surface, _, driver, effect = setup_surface(tilt_degrees=12)
+    surface.style = SurfaceStyle(kind="glass", depth_layers=3)
+    try:
+        pointer(window)
+        driver.tick(1)
+        assert effect.progress == 1 and window.focused_component is None
+        root.enabled = False
+        driver.tick(1)
+        assert effect.progress == 0 and surface._interaction_tilt == (0, 0)
+        root.enabled = True
+        driver.tick(1)
+        assert effect.progress == 0 and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+@pytest.mark.parametrize("material", ["glass", "acrylic", "solid"])
+def test_reflection_tracks_pointer_without_depth_layers_and_resets_on_live_edit(material):
+    app, window, _, surface, _, driver, effect = setup_surface(tilt_degrees=20)
+    style = SurfaceStyle(kind=material, reflection=.7, tilt_x=3, tilt_y=-4)
+    surface.style = style
+
+    def reflections():
+        return [layer.reflection for layer in surface.build_scene_node().walk()
+                if getattr(layer, "reflection", None)]
+
+    try:
+        pointer(window, x=115, y=85)
+        driver.tick(1)
+        expected = (0, 0) if material == "solid" else (10, -10)
+        assert surface._interaction_tilt == pytest.approx(expected)
+        if material == "solid":
+            assert not reflections()
+        else:
+            assert reflections()[0] == pytest.approx((.7, 13 / 35, -14 / 35))
+        surface.style = replace(style, reflection=0)
+        driver.tick(1)
+        assert not reflections() and surface._interaction_tilt == (0, 0) and effect.progress == 1
+        surface.style = style
+        driver.tick(1)
+        assert surface._interaction_tilt == pytest.approx(expected) and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
 def test_dialog_tilt_uses_local_coordinates_and_clamps_the_authored_angles():
     app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
     window = app.add_window(Window(width=580, height=400))

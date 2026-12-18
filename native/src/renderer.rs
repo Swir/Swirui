@@ -30,7 +30,8 @@ type EffectCacheCounts = (usize, usize, usize, usize, usize);
 const LEGACY_RECTANGLE_INSTANCE_FLOATS: usize = 12;
 const RECTANGLE_INSTANCE_FLOATS: usize = 16;
 const OUTLINED_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 1;
-// RectInstance in rectangles.wgsl uses five 16-byte lanes, including padding.
+const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
+// RectInstance in rectangles.wgsl uses five 16-byte lanes, including material settings.
 const RECTANGLE_GPU_STRIDE: usize = 5 * std::mem::size_of::<[f32; 4]>();
 const BACKDROP_REGION_FLOATS: usize = 9;
 const INITIAL_RECTANGLE_CAPACITY: usize = 16;
@@ -1707,14 +1708,15 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
             LEGACY_RECTANGLE_INSTANCE_FLOATS
                 | RECTANGLE_INSTANCE_FLOATS
                 | OUTLINED_RECTANGLE_INSTANCE_FLOATS
+                | REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
         ) {
             return Err(PyValueError::new_err(format!(
-                "Rectangle instances require {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, {RECTANGLE_INSTANCE_FLOATS} floats with clip bounds, or {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with clip bounds and outline width."
+                "Rectangle instances require {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, {RECTANGLE_INSTANCE_FLOATS} floats with clip bounds, {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with outline width, or {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with outline and reflection."
             )));
         }
         if !rectangle.iter().copied().all(f32::is_finite) {
             return Err(PyValueError::new_err(
-                "Rectangle geometry, colors, corner radii, clip bounds and outline width must be finite.",
+                "Rectangle geometry, colors, corner radii, clip bounds and material settings must be finite.",
             ));
         }
         if rectangle[2] <= 0.0 || rectangle[3] <= 0.0 {
@@ -1747,6 +1749,15 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
         {
             return Err(PyValueError::new_err(
                 "Rectangle outline width must be non-negative and less than half the shorter side.",
+            ));
+        }
+        if rectangle.len() == REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
+            && (!(0.0..=1.0).contains(&rectangle[17])
+                || !(-1.0..=1.0).contains(&rectangle[18])
+                || !(-1.0..=1.0).contains(&rectangle[19]))
+        {
+            return Err(PyValueError::new_err(
+                "Reflection strength must be in [0, 1] and normalized tilt in [-1, 1].",
             ));
         }
     }
@@ -1908,7 +1919,7 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
                 bytes.extend_from_slice(&value.to_ne_bytes());
             }
         }
-        // Omitted outline widths and the remainder of the final lane are zero.
+        // Missing outline widths and reflection settings are zero for older clients.
         bytes.resize(end, 0);
     }
     bytes
@@ -2087,6 +2098,27 @@ mod tests {
     }
 
     #[test]
+    fn validates_reflection_strength_and_normalized_tilt() {
+        for settings in [[0.0, 0.0, -1.0, 1.0], [1.5, 1.0, 1.0, -1.0]] {
+            let mut rect = clipped_rectangle();
+            rect.extend(settings);
+            validate_rectangles(&[rect]).unwrap();
+        }
+        for settings in [
+            [0.0, -0.01, 0.0, 0.0],
+            [0.0, 1.01, 0.0, 0.0],
+            [1.0, 0.5, 1.01, 0.0],
+            [1.0, 0.5, 0.0, -1.01],
+            [1.0, 0.5, f32::NAN, 0.0],
+            [1.0, f32::INFINITY, 0.0, 0.0],
+        ] {
+            let mut rect = clipped_rectangle();
+            rect.extend(settings);
+            assert!(validate_rectangles(&[rect]).is_err());
+        }
+    }
+
+    #[test]
     fn mixed_rectangles_preserve_clip_color_radii_and_outline_bits() {
         let mut outlined = clipped_rectangle();
         outlined[0] = -3.75;
@@ -2094,7 +2126,15 @@ mod tests {
         outlined.push(f32::from_bits(0x3f80_0001));
         let mut filled = clipped_rectangle();
         filled.push(0.0);
-        let batch = [valid_rectangle(), outlined, clipped_rectangle(), filled];
+        let mut reflective = clipped_rectangle();
+        reflective.extend([1.25, 0.625, -0.3, 0.5]);
+        let batch = [
+            valid_rectangle(),
+            outlined,
+            reflective,
+            clipped_rectangle(),
+            filled,
+        ];
         validate_rectangles(&batch).unwrap();
         let packed = rectangle_bytes(&batch);
         assert_eq!(packed.len(), batch.len() * 80);

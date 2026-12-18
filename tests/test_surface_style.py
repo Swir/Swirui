@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 import pytest
 
@@ -102,7 +102,12 @@ def test_style_package_v2_round_trip_preserves_v1_and_rejects_unknown_fields(tmp
                            "night")
     document = json.loads(package.dumps())
     assert document["format_version"] == 2
-    assert document["themes"]["night"]["surface_style"] == asdict(styled.surface_style)
+    assert document["themes"]["night"]["surface_style"] == {
+        "kind": "acrylic", "blur_radius": 22, "tint_opacity": .72,
+        "border_opacity": .7, "border_width": 1, "elevation": 8,
+        "glow_radius": 0, "glow_opacity": .2, "depth_layers": 3, "depth_spacing": 8,
+        "tilt_x": 10, "tilt_y": -12, "grain_samples": 24,
+    }
     path = tmp_path / "custom.json"
     package.save(path)
     assert ThemePackage.load(path) == package

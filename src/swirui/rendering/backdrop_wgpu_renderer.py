@@ -10,7 +10,7 @@ from swirui.window import Window
 
 from .color_filters import ColorFilter
 from .geometry import Color, Rect
-from .materials import _MaterialBorder
+from .materials import _MaterialLayer
 from .scene import Scene, SceneNode, SceneNodeKind
 from .surface import RenderSurface
 from .wgpu_renderer import ImageInstance, RectangleInstance, ShapeVertex, TextInstance
@@ -413,12 +413,16 @@ class WgpuRenderer(_BaseWgpuRenderer):
                 clip_right,
                 clip_bottom,
             )
-            if isinstance(node, _MaterialBorder) and getattr(
-                self._native, "supports_material_borders", False
-            ):
-                rectangles.append((*rect, self._scale(node.inset, scale)))
-            else:
-                rectangles.append(rect)
+            if isinstance(node, _MaterialLayer):
+                if node.reflection is not None and getattr(
+                    self._native, "supports_material_reflections", False
+                ):
+                    rectangles.append((*rect, self._scale(node.inset, scale), *node.reflection))
+                    return
+                if node.inset and getattr(self._native, "supports_material_borders", False):
+                    rectangles.append((*rect, self._scale(node.inset, scale)))
+                    return
+            rectangles.append(rect)
             return
 
         if node.kind is SceneNodeKind.TEXT:

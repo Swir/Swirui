@@ -10,6 +10,7 @@ from .platforms import PlatformEvent, PointerButton
 from .rendering import Parallax, Point
 
 if TYPE_CHECKING:
+    from .rendering import Rect
     from .widgets.theme_surface import ThemeSurface
 
 
@@ -19,7 +20,7 @@ class SurfaceInteraction:
     Child controls retain layout, input and authored style. One active tween is
     retained per surface, including during rapid pointer churn. Theme changes
     apply immediately; reduced motion snaps to feedback without animation.
-    Set tilt_degrees to add pointer parallax to the decorative depth layers.
+    Set tilt_degrees to steer decorative depth layers and material reflections.
     Reduced motion keeps their authored pose. Unmounting or closing disposes the binding.
     """
 
@@ -34,6 +35,7 @@ class SurfaceInteraction:
         if not 0 <= tilt_degrees <= 35:
             raise ValueError("tilt_degrees must be between 0 and 35.")
         self._parallax = Parallax(tilt_degrees, tilt_degrees) if tilt_degrees else None
+        self._tilt_bounds: Rect | None = None
         self._pointer_tilt = (0.0, 0.0)
         self._target_tilt = (0.0, 0.0)
         self.controller = controller
@@ -51,6 +53,7 @@ class SurfaceInteraction:
             window.on("pointer_down", self._pointer),
             window.on("pointer_up", self._pointer),
             window.on("pointer_exit", self._exit),
+            window.on("scene_changed", self._scene_changed),
             window.on("component_focus_changed", self._focus),
             window.on("focus_changed", self._window_focus),
             window.on("_cancel_press", self._window_focus),
@@ -96,22 +99,49 @@ class SurfaceInteraction:
             node = node.parent
         return self.surface.mounted_window is self.controller.window
 
-    def _pointer(self, event: Event) -> None:
-        path = event.data.get("hit_component_path", ())
-        self._hovered = self._available() and self.surface in path
-        native = event.data.get("event")
-        bounds = self.surface.bounds
-        if (self._parallax and self._hovered and isinstance(native, PlatformEvent)
-                and self.surface.effective_style.depth_layers and bounds.width and bounds.height):
+    def _active_tilt_bounds(self) -> Rect | None:
+        if not self._parallax or not self._hovered:
+            return None
+        style = self.surface.effective_style
+        if style.depth_layers or (style.kind in ("glass", "acrylic") and style.reflection):
+            return self.surface.bounds
+        return None
+
+    def _track_tilt(self, native: PlatformEvent, path: tuple[Component, ...]) -> None:
+        self._tilt_bounds = bounds = self._active_tilt_bounds()
+        self._pointer_tilt = (0.0, 0.0)
+        if self._parallax and bounds is not None and bounds.width and bounds.height:
             # Scroll views and dialogs route child input in their own coordinate space.
             ancestors = path[:path.index(self.surface) + 1]
             local = self.controller.window._pointer_events_for_path(native, ancestors)[-1]
             if local.x is not None and local.y is not None:
                 plane = self._parallax.resolve(Point(local.x, local.y), bounds)
                 self._pointer_tilt = (plane.rotation_x_degrees, plane.rotation_y_degrees)
+
+    def _scene_changed(self, event: Event) -> None:
+        # Use the window's existing hit test. Repainting the effect itself
+        # should neither restart its tween nor dispatch a synthetic move.
+        if not self._hovered:
+            return
+        hit = self.controller.window._pointer_hit
+        if hit is None or self.surface not in hit[1]:
+            self._exit(event)
+        elif self._tilt_bounds != self._active_tilt_bounds():
+            self._track_tilt(*hit)
+            self._transition()
+
+    def _pointer(self, event: Event) -> None:
+        path = event.data.get("hit_component_path", ())
+        self._hovered = self._available() and self.surface in path
+        native = event.data.get("event")
+        if isinstance(native, PlatformEvent):
+            self._track_tilt(native, path)
         button = getattr(native, "button", None)
         if event.type == "pointer_down" and button == PointerButton.LEFT:
-            self._pressed = self._hovered
+            routed = event.data.get("routed_event")
+            self._pressed = self._hovered and not (
+                event.default_prevented or (routed is not None and routed.default_prevented)
+            )
         elif event.type == "pointer_up" and button == PointerButton.LEFT:
             self._pressed = False
         self._transition()

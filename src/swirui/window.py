@@ -76,6 +76,8 @@ class Window(EventEmitter):
         self.scene: Scene | None = None
         self.hovered_scene_node: SceneNode | None = None
         self._hover_input: tuple[PlatformEvent, tuple[Component, ...]] | None = None
+        # Unlike hover, a hit can begin with a press before any pointer move.
+        self._pointer_hit: tuple[PlatformEvent, tuple[Component, ...]] | None = None
         self._tooltip_escape_held = False
         self.focused_component: Component | None = None
         self.pointer_capture_component: Component | None = None
@@ -215,14 +217,19 @@ class Window(EventEmitter):
         old_scene = self.scene
         self.scene = scene
         previous = self.hovered_scene_node
+        pointer = self._pointer_hit
+        path = self._pointer_hit_path(pointer[0]) if retain_hover and pointer else ()
+        hit = self._component_path_for_scene_target(path[-1]) if path else ()
+        self._pointer_hit = (pointer[0], hit) if path and pointer else None
         if previous is not None:
             hover = self._hover_input
-            path = self._pointer_hit_path(hover[0]) if retain_hover and hover is not None else ()
-            if (hover is not None and path and path[-1].key == previous.key
-                    and self._component_path_for_scene_target(path[-1]) == hover[1]):
+            if hover is not None and path and path[-1].key == previous.key and hit == hover[1]:
                 self.hovered_scene_node = path[-1]
             else:
                 self._clear_hover()
+        if (self.scene is scene and pointer is not None and self._pointer_press is not None
+                and (not hit or hit[-1] is not self._pointer_press)):
+            self._cancel_pointer_press()
         if self.scene is scene:  # A leave handler can cause another rebuild.
             self.emit("scene_changed", old_scene=old_scene, scene=scene)
         return self
@@ -452,6 +459,7 @@ class Window(EventEmitter):
 
     def _cancel_pending_input(self) -> None:
         self._tooltip_escape_held = False
+        self._pointer_hit = None
         self.release_pointer_capture()
         # A key or pointer may be released in another window. Keep logical
         # focus intact so editors retain their selection and unfinished drafts.
@@ -539,6 +547,7 @@ class Window(EventEmitter):
             return
 
         if event.kind is PlatformEventKind.POINTER_EXIT:
+            self._pointer_hit = None
             self._clear_hover(event)
             self._cancel_pointer_press()
             self.emit(event.kind.value, event=event)
@@ -627,6 +636,7 @@ class Window(EventEmitter):
         scene_target = scene_path[-1] if scene_path else None
         hit_component_path = self._component_path_for_scene_target(scene_target)
         hit_component_target = hit_component_path[-1] if hit_component_path else None
+        self._pointer_hit = (event, hit_component_path) if scene_target is not None else None
 
         captured = self.pointer_capture_component
         component_path = hit_component_path
@@ -986,6 +996,7 @@ class Window(EventEmitter):
         self.visible = False
         self.focused = False
         self.closed = True
+        self._pointer_hit = None
         self._clear_hover()
         self.emit("closed")
 

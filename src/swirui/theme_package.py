@@ -21,6 +21,7 @@ _FORMAT = "swirui.theme-package"
 _PALETTE_FIELDS = {item.name for item in fields(Palette)}
 _THEME_FIELDS = {item.name for item in fields(Theme)} - {"surface_style"}
 _SURFACE_FIELDS = {item.name for item in fields(SurfaceStyle)}
+_V2_SURFACE_FIELDS = _SURFACE_FIELDS - {"reflection"}
 _PACKAGE_FIELDS = {
     "format", "format_version", "name", "version", "author", "description",
     "default_theme", "themes",
@@ -48,7 +49,7 @@ def _object(value: object, label: str, expected: set[str] | None = None) -> dict
     return cast(dict[str, object], value)
 
 
-def _theme_document(theme: Theme, *, styled: bool = True) -> dict[str, object]:
+def _theme_document(theme: Theme, *, format_version: int = 3) -> dict[str, object]:
     if not isinstance(theme, Theme) or not isinstance(theme.palette, Palette):
         raise ValueError("Each package variant must be a Theme with a Palette.")
     document = {
@@ -56,19 +57,22 @@ def _theme_document(theme: Theme, *, styled: bool = True) -> dict[str, object]:
                     if item.name == "palette" else getattr(theme, item.name))
         for item in fields(Theme) if item.name != "surface_style"
     }
-    if styled:
-        document["surface_style"] = (
-            asdict(theme.surface_style) if theme.surface_style is not None else None
-        )
+    if format_version >= 2:
+        style = asdict(theme.surface_style) if theme.surface_style is not None else None
+        if format_version == 2 and style is not None:
+            del style["reflection"]
+        document["surface_style"] = style
     return document
 
 
-def _parse_theme(value: object, *, styled: bool = True) -> Theme:
-    data = _object(value, "Theme", _THEME_FIELDS | ({"surface_style"} if styled else set()))
+def _parse_theme(value: object, *, format_version: int = 3) -> Theme:
+    expected = _THEME_FIELDS if format_version == 1 else _THEME_FIELDS | {"surface_style"}
+    data = _object(value, "Theme", expected)
     surface = data.get("surface_style")
     surface_style = None
     if surface is not None:
-        surface_data = _object(surface, "SurfaceStyle", _SURFACE_FIELDS)
+        tokens = _V2_SURFACE_FIELDS if format_version == 2 else _SURFACE_FIELDS
+        surface_data = _object(surface, "SurfaceStyle", tokens)
         # Constructor checks every field's type, range and finite representation.
         surface_style = SurfaceStyle(**surface_data)  # type: ignore[arg-type]
     palette = _object(data["palette"], "Palette", _PALETTE_FIELDS)
@@ -122,8 +126,8 @@ class ThemePackage:
 
     Packages contain complete palettes and tokens, not code, imports, paths or
     font binaries. Apply a loaded variant through ``component.theme``. JSON
-    Format 1 preserves basic themes; format 2 adds optional surface styles.
-    Both versions are strict so unsupported tokens cannot be silently lost.
+    format 1 preserves basic themes, format 2 adds surface styles, and format 3
+    adds reflection. Exports use the oldest format that preserves every variant.
     """
 
     name: str
@@ -157,13 +161,22 @@ class ThemePackage:
 
     def dumps(self) -> str:
         """Return deterministic UTF-8-compatible JSON, including all tokens."""
-        styled = any(theme.surface_style is not None for theme in self.themes.values())
+        format_version = 1
+        for theme in self.themes.values():
+            if theme.surface_style is not None:
+                if theme.surface_style.reflection:
+                    format_version = 3
+                    break
+                format_version = 2
         document = {
-            "format": _FORMAT, "format_version": 2 if styled else 1, "name": self.name,
+            "format": _FORMAT, "format_version": format_version, "name": self.name,
             "version": self.version, "author": self.author, "description": self.description,
             "default_theme": self.default_theme,
-            "themes": {key: _theme_document(_parse_theme(_theme_document(theme)), styled=styled)
-                       for key, theme in self.themes.items()},
+            "themes": {
+                key: _theme_document(_parse_theme(_theme_document(theme)),
+                                     format_version=format_version)
+                for key, theme in self.themes.items()
+            },
         }
         result = json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         if len(result.encode("utf-8")) > _MAX_BYTES:
@@ -185,16 +198,17 @@ class ThemePackage:
                 "Theme package contains invalid Unicode or excessive nesting."
             ) from error
         data = _object(parsed, "Theme package", _PACKAGE_FIELDS)
-        if data["format"] != _FORMAT or type(data["format_version"]) is not int:
+        format_version = data["format_version"]
+        if data["format"] != _FORMAT or type(format_version) is not int:
             raise ValueError("Unrecognized theme-package format.")
-        if data["format_version"] not in (1, 2):
-            raise ValueError("Unsupported theme-package format_version; expected 1 or 2.")
+        if format_version not in (1, 2, 3):
+            raise ValueError("Unsupported theme-package format_version. Expected 1, 2 or 3.")
         themes = _object(data["themes"], "Theme variants")
         if not 1 <= len(themes) <= 32:
             raise ValueError("A package must contain between 1 and 32 theme variants.")
         return cls(
             name=_string(data["name"], "Package name", 120),
-            themes={key: _parse_theme(value, styled=data["format_version"] == 2)
+            themes={key: _parse_theme(value, format_version=format_version)
                     for key, value in themes.items()},
             default_theme=_string(data["default_theme"], "Default variant", 48),
             version=_string(data["version"], "Package version", 64),

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 from .rendering.depth import PerspectivePlane
 from .rendering.effects import DropShadow, Glow
 from .rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
-from .rendering.materials import Acrylic, FrostedGlass
+from .rendering.materials import Acrylic, FrostedGlass, _MaterialLayer
 from .rendering.scene import SceneNode, SceneNodeKind
 
 if TYPE_CHECKING:
@@ -40,6 +40,8 @@ class SurfaceStyle:
 
     Colors follow the theme. Perspective layers are decorative projected planes,
     not a 3D viewport or a perspective transform of interactive child controls.
+    For glass and acrylic, reflection controls the strength of a soft light
+    strip on the tint and rounded rim. Tilt steers it independently of depth.
     """
 
     kind: Literal["solid", "glass", "acrylic"] = "solid"
@@ -55,6 +57,7 @@ class SurfaceStyle:
     tilt_x: float = 10
     tilt_y: float = -12
     grain_samples: int = 24
+    reflection: float = 0.0
 
     def __post_init__(self) -> None:
         if self.kind not in ("solid", "glass", "acrylic"):
@@ -63,7 +66,7 @@ class SurfaceStyle:
             "blur_radius": (0, 64), "tint_opacity": (0, 1), "border_opacity": (0, 1),
             "border_width": (0, 16), "elevation": (0, 64), "glow_radius": (0, 64),
             "glow_opacity": (0, 1), "depth_spacing": (0, 24),
-            "tilt_x": (-35, 35), "tilt_y": (-35, 35),
+            "tilt_x": (-35, 35), "tilt_y": (-35, 35), "reflection": (0, 1),
         }
         for name, (low, high) in ranges.items():
             value = getattr(self, name)
@@ -124,7 +127,13 @@ class SurfaceStyle:
                     border_width=border_width, corner_radius=radius,
                     grain_samples=self.grain_samples,
                 )
-            root.add(material.to_scene_node(f"{key}:material", bounds, z_index=-20))
+            face = material.to_scene_node(f"{key}:material", bounds, z_index=-20)
+            if self.reflection:
+                lighting = (self.reflection, self.tilt_x / 35, self.tilt_y / 35)
+                for layer in face.children:
+                    if isinstance(layer, _MaterialLayer):
+                        layer.reflection = lighting
+            root.add(face)
         else:
             if border_width and self.border_opacity:
                 root.add(SceneNode(
