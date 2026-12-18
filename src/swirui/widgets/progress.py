@@ -15,7 +15,7 @@ from swirui.rendering.gradients import (
     _color_at_stops,
     _validate_stops,
 )
-from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _RingWedge
 from swirui.theme import Theme
 
 from .base import Widget, _gradient_track_fill
@@ -289,17 +289,25 @@ class ProgressRing(_ProgressWidget):
         sweep = self.progress * self.segments
         step_angle = math.tau / self.segments
 
-        def paint(key: str, path: Path2D | None, color: Color) -> None:
-            if path is not None:
-                root.children.append(SceneNode(
-                    key, SceneNodeKind.PATH, self.bounds, fill=color, path=path,
-                    z_index=1, hit_testable=False,
-                ))
-
         track = _ring_track(self.bounds.size, self.thickness, self.segments)
         track_color = self._track if self.enabled else self._disabled_track
         fill_color = self._fill if self.enabled else self._disabled_fill
         sweep_colors = self._sweep_colors if self.enabled else ()
+        wedge = SceneNode if sweep_colors else _RingWedge
+
+        def paint(key: str, path: Path2D | None, color: Color) -> None:
+            if path is None:
+                return
+            node = wedge(
+                key, SceneNodeKind.PATH, self.bounds, fill=color, path=path,
+                z_index=1, hit_testable=False,
+            )
+            if not root.children and isinstance(node, _RingWedge):
+                radius = min(self.bounds.width, self.bounds.height) * 0.5
+                node.ring = (track_color, fill_color, min(1.0, self.thickness / radius),
+                             self.progress, self.segments)
+            root.children.append(node)
+
         for index, segment in enumerate(track):
             key = f"{self.key}:segment:{index}"
             fraction = sweep - index

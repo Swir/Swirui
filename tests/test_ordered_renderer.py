@@ -1,7 +1,12 @@
-from swirui import Window
+from types import SimpleNamespace
+
+import pytest
+
+from swirui import ProgressRing, Window
 from swirui.rendering import (
     BackdropBlur,
     Color,
+    GradientStop,
     Path2D,
     Point,
     Rect,
@@ -10,6 +15,7 @@ from swirui.rendering import (
     SceneNodeKind,
 )
 from swirui.rendering.ordered_wgpu_renderer import WgpuRenderer
+from swirui.widgets import compile_component_scene
 
 
 def _scene() -> Scene:
@@ -66,3 +72,63 @@ def test_already_ordered_batches_keep_existing_fast_path() -> None:
     scene = _scene()
     scene.root.children = scene.root.children[1:3]
     assert renderer._ordered_payload(window, scene).payload is None
+
+
+def test_solid_ring_keeps_opacity_scale_clip_and_painter_order() -> None:
+    renderer = WgpuRenderer()
+    renderer._native = SimpleNamespace(supports_progress_rings=True)
+    window = Window(width=200, height=120)
+    window._set_scale(1.5)
+    scene = _scene()
+    ring = ProgressRing(bounds=Rect(10, 0, 100, 80), thickness=8, segments=128,
+                        value=32.5, opacity=.5).build_scene_node()
+    clip = SceneNode("clip", SceneNodeKind.GROUP, Rect(15, 5, 80, 70),
+                     opacity=.25, clip_to_bounds=True)
+    clip.add(ring)
+    scene.root.children[1] = clip
+    entry = renderer._ordered_payload(window, scene)
+    assert entry.payload is not None
+    rectangles, texts, _, paths, boundaries = entry.payload
+    assert [len(batch) for batch in rectangles] == [0, 1, 1]
+    assert [len(batch) for batch in paths] == [3, 0, 0]
+    assert [len(batch) for batch in texts] == [0, 1, 0]
+    assert boundaries == [None, None]
+    (record,) = rectangles[1]
+    assert record[:4] == (15, 0, 150, 120)
+    assert record[7] == record[11] == .125
+    assert record[12:] == pytest.approx((22.5, 7.5, 142.5, 112.5, .2, .325, 128))
+    assert renderer._ordered_payload(window, scene) is entry
+
+
+@pytest.mark.parametrize("thickness, fraction", [(3, .1), (35, 1.0)])
+def test_ring_uses_one_record_after_visual_scaling(thickness, fraction) -> None:
+    renderer = WgpuRenderer()
+    renderer._native = SimpleNamespace(supports_progress_rings=True)
+    window = Window(width=200, height=120)
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), thickness=thickness, segments=8)
+    ring.visual_scale = 1.5
+    scene = compile_component_scene(ring, width=200, height=120)
+    entry = renderer._ordered_payload(window, scene)
+    assert entry.payload is not None
+    rectangles, _, _, paths, boundaries = entry.payload
+    assert paths == [[]] and not boundaries
+    ((record,),) = rectangles
+    assert record[:4] == (5, 5, 90, 90)
+    assert record[16:] == (fraction, 0, 8)
+
+
+@pytest.mark.parametrize("gradient", [False, True])
+def test_ring_fallback_preserves_every_wedge_and_the_partial_segment(gradient: bool) -> None:
+    renderer = WgpuRenderer()
+    renderer._native = SimpleNamespace(supports_progress_rings=True) if gradient else object()
+    window = Window(width=200, height=120)
+    stops = [GradientStop(0, Color(1, 0, 0)), GradientStop(1, Color(0, 0, 1))]
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), value=15, segments=8,
+                        sweep_stops=stops if gradient else None)
+    scene = _scene()
+    scene.root.children[0] = ring.build_scene_node()
+    entry = renderer._ordered_payload(window, scene)
+    assert entry.payload is not None
+    rectangles, _, _, paths, _ = entry.payload
+    assert rectangles[0] == []
+    assert len(paths[0]) == 9 * 6

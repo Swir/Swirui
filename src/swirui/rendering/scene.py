@@ -392,6 +392,15 @@ class SceneNode:
 
 
 @dataclass(slots=True)
+class _RingWedge(SceneNode):
+    """A fallback path for a solid-color ring. Only its first wedge carries paint."""
+
+    # Track, fill, thickness as a fraction of radius, progress and facet count.
+    # Relative thickness survives visual scaling of the entire subtree.
+    ring: tuple[Color, Color, float, float, int] | None = None
+
+
+@dataclass(slots=True)
 class Scene:
     """Prepared scene submitted to a renderer for a single window."""
 

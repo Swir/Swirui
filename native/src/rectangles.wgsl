@@ -111,12 +111,57 @@ fn reflect_panel(input: VertexOutput, distance: f32) -> vec3<f32> {
     return mix(base, vec3<f32>(1.0), input.material.y * shine);
 }
 
+// A ring shares one instance with the rectangle batch. The radii lane is
+// the fill RGBA, and material holds relative thickness, progress, sides, tag.
+fn progress_ring(input: VertexOutput) -> vec4<f32> {
+    let tau = 6.28318530718;
+    let p = input.local - 0.5 * input.size;
+    let r = length(p);
+    let radius = 0.5 * min(input.size.x, input.size.y);
+    let inner = radius * (1.0 - input.material.x);
+    let progress = input.material.y;
+    let step = tau / input.material.z;
+    let apothem = cos(0.5 * step);
+    if r > radius + 0.5 || r < inner * apothem - 0.5 {
+        return vec4<f32>(0.0);
+    }
+
+    // Signed distance to the two parallel chords of the current facet.
+    // Filter only true boundaries, so adjacent wedges never leave cracks.
+    var angle = 0.0;
+    if r > 0.0 {
+        angle = atan2(p.x, -p.y);
+        if angle < 0.0 { angle += tau; }
+    }
+    let projection = r * cos((fract(angle / step) - 0.5) * step);
+    let outer_mask = saturate(radius * apothem - projection + 0.5);
+    let hole = select(0.0, saturate(inner * apothem - projection + 0.5), inner > 0.0);
+    let coverage = max(outer_mask - hole, 0.0);
+
+    // Filter the clockwise sweep across twelve o'clock. Limit the transition
+    // to the actual length of very short arcs and of the final unfilled gap.
+    var amount = progress;
+    if progress > 0.0 && progress < 1.0 && r * tau >= 1.0 {
+        let half_arc = 0.5 * tau * progress;
+        let delta = abs(angle - half_arc);
+        let edge = r * (half_arc - min(delta, tau - delta));
+        amount = clamp(saturate(edge + 0.5), 1.0 - r * tau * (1.0 - progress), r * tau * progress);
+    }
+    // Interpolate premultiplied colors, then return straight alpha for blending.
+    let track = input.color;
+    let fill = input.radii;
+    let alpha = mix(track.a, fill.a, amount);
+    let rgb = mix(track.rgb * track.a, fill.rgb * fill.a, amount);
+    return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let distance = rounded_rect_distance(input.local, input.size, input.radii);
     // Filled rectangles only need the outer distance. Compute both derivatives
     // in uniform control flow, before clipping can discard a quad neighbour.
-    let width = input.material.x;
+    let ring = input.material.w == -2.0;
+    let width = select(input.material.x, 0.0, ring);
     var inner_distance = 0.0;
     if width > 0.0 {
         let inset = vec2<f32>(width);
@@ -132,6 +177,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
 
+    if ring {
+        return progress_ring(input);
+    }
     var coverage = 1.0 - smoothstep(-aa.x, aa.x, distance);
     if width > 0.0 {
         let inner_coverage = 1.0 - smoothstep(-aa.y, aa.y, inner_distance);

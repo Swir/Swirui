@@ -10,7 +10,7 @@ from swirui.window import Window
 
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
-from .scene import Scene, SceneNodeKind
+from .scene import Scene, SceneNodeKind, _RingWedge
 from .wgpu_renderer import ImageInstance, RectangleInstance, ShapeVertex, TextInstance
 
 OrderedPayload = tuple[
@@ -115,6 +115,7 @@ class WgpuRenderer(_AffineTextRenderer):
         boundaries: list[BackdropRegion | None] = []
         previous_rank = -1
         needs_ordering = False
+        native_rings = getattr(self._native, "supports_progress_rings", False)
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -124,6 +125,11 @@ class WgpuRenderer(_AffineTextRenderer):
             paths.append([])
 
         for node, opacity, inherited_clip in scene.walk_composited():
+            ring = None
+            if native_rings and isinstance(node, _RingWedge):
+                ring = node.ring
+                if ring is None:
+                    continue
             clip = self._visible_clip(scene.width, scene.height, inherited_clip)
             if clip is None or node.bounds.intersection(clip) is None:
                 continue
@@ -135,11 +141,24 @@ class WgpuRenderer(_AffineTextRenderer):
                 continue
             if node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP) and node.fill is None:
                 continue
-            rank = _RANK[node.kind]
+            rank = 0 if ring is not None else _RANK[node.kind]
             if rank < previous_rank:
                 split(None)
                 needs_ordering = True
             previous_rank = rank
+            if ring is not None:
+                # Keep this payload even for an isolated ring. Only the ordered
+                # compositor substitutes the whole set of retained fallback paths.
+                needs_ordering = True
+                track, fill, thickness, progress, sides = ring
+                b, scale = node.bounds, window.scale
+                rectangles[-1].append((
+                    b.x * scale, b.y * scale, b.width * scale, b.height * scale,
+                    track.r, track.g, track.b, track.a * opacity,
+                    fill.r, fill.g, fill.b, fill.a * opacity,
+                    *self._clip_tuple(clip, scale), thickness, progress, float(sides),
+                ))
+                continue
             self._append_node(
                 node,
                 opacity,

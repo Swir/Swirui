@@ -30,6 +30,10 @@ type EffectCacheCounts = (usize, usize, usize, usize, usize);
 const LEGACY_RECTANGLE_INSTANCE_FLOATS: usize = 12;
 const RECTANGLE_INSTANCE_FLOATS: usize = 16;
 const OUTLINED_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 1;
+// A ring uses the two color lanes for track and fill, followed by the common
+// clip, relative thickness, progress and facet count. The GPU stride is unchanged.
+const RING_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 3;
+const RING_TAG: f32 = -2.0; // Outside the legal range of reflection tilt.
 const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
 // RectInstance in rectangles.wgsl uses five 16-byte lanes, including material settings.
 const RECTANGLE_GPU_STRIDE: usize = 5 * std::mem::size_of::<[f32; 4]>();
@@ -1708,10 +1712,11 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
             LEGACY_RECTANGLE_INSTANCE_FLOATS
                 | RECTANGLE_INSTANCE_FLOATS
                 | OUTLINED_RECTANGLE_INSTANCE_FLOATS
+                | RING_INSTANCE_FLOATS
                 | REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
         ) {
             return Err(PyValueError::new_err(format!(
-                "Rectangle instances require {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, {RECTANGLE_INSTANCE_FLOATS} floats with clip bounds, {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with outline width, or {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with outline and reflection."
+                "Rectangle instances require {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, {RECTANGLE_INSTANCE_FLOATS} floats with clip bounds, {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with outline width, {RING_INSTANCE_FLOATS} for a ring, or {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with outline and reflection."
             )));
         }
         if !rectangle.iter().copied().all(f32::is_finite) {
@@ -1724,7 +1729,9 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
                 "Rectangle width and height must be greater than zero.",
             ));
         }
-        if rectangle[4..8]
+        let ring = rectangle.len() == RING_INSTANCE_FLOATS;
+        let color_end = if ring { 12 } else { 8 };
+        if rectangle[4..color_end]
             .iter()
             .any(|channel| !(0.0..=1.0).contains(channel))
         {
@@ -1732,7 +1739,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
                 "Rectangle color channels must be between 0.0 and 1.0.",
             ));
         }
-        if rectangle[8..12].iter().any(|radius| *radius < 0.0) {
+        if !ring && rectangle[8..12].iter().any(|radius| *radius < 0.0) {
             return Err(PyValueError::new_err(
                 "Rectangle corner radii cannot be negative.",
             ));
@@ -1743,6 +1750,19 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
             return Err(PyValueError::new_err(
                 "Rectangle clip bounds must have positive width and height.",
             ));
+        }
+        if ring {
+            if !(0.0..=1.0).contains(&rectangle[16])
+                || rectangle[16] == 0.0
+                || !(0.0..=1.0).contains(&rectangle[17])
+                || !(8.0..=128.0).contains(&rectangle[18])
+                || rectangle[18].fract() != 0.0
+            {
+                return Err(PyValueError::new_err(
+                    "Invalid relative thickness, progress or segment count for ring.",
+                ));
+            }
+            continue;
         }
         if let Some(&width) = rectangle.get(RECTANGLE_INSTANCE_FLOATS)
             && (width < 0.0 || width * 2.0 >= rectangle[2].min(rectangle[3]))
@@ -1914,7 +1934,9 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
         for value in rectangle {
             bytes.extend_from_slice(&value.to_ne_bytes());
         }
-        if rectangle.len() == LEGACY_RECTANGLE_INSTANCE_FLOATS {
+        if rectangle.len() == RING_INSTANCE_FLOATS {
+            bytes.extend_from_slice(&RING_TAG.to_ne_bytes());
+        } else if rectangle.len() == LEGACY_RECTANGLE_INSTANCE_FLOATS {
             for value in UNBOUNDED_CLIP {
                 bytes.extend_from_slice(&value.to_ne_bytes());
             }
@@ -2115,6 +2137,36 @@ mod tests {
             let mut rect = clipped_rectangle();
             rect.extend(settings);
             assert!(validate_rectangles(&[rect]).is_err());
+        }
+    }
+
+    #[test]
+    fn ring_payload_uses_one_record_and_preserves_neighboring_materials() {
+        let mut ring = clipped_rectangle();
+        ring[8..12].copy_from_slice(&[1.0, 0.25, 0.5, 0.75]);
+        ring.extend([0.2, 0.625, 128.0]);
+        let batch = [valid_rectangle(), ring.clone(), clipped_rectangle()];
+        validate_rectangles(&batch).unwrap();
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 3 * RECTANGLE_GPU_STRIDE);
+        let tag = 2 * RECTANGLE_GPU_STRIDE - 4;
+        assert_eq!(&bytes[tag..tag + 4], &RING_TAG.to_ne_bytes());
+        assert_eq!(&bytes[tag + 4..], &rectangle_bytes(&batch[2..]));
+        for (index, value) in [
+            (8, -0.01),
+            (11, 1.5),
+            (16, 0.0),
+            (16, 1.1),
+            (17, -0.1),
+            (17, 1.1),
+            (18, 7.0),
+            (18, 8.5),
+            (18, 129.0),
+            (18, f32::NAN),
+        ] {
+            let mut invalid = ring.clone();
+            invalid[index] = value;
+            assert!(validate_rectangles(&[invalid]).is_err());
         }
     }
 

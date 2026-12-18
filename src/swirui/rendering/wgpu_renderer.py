@@ -37,6 +37,7 @@ FilledRectangle = tuple[
 RectangleInstance = (
     FilledRectangle
     | tuple[*FilledRectangle, float]
+    | tuple[*FilledRectangle, float, float, float]
     | tuple[*FilledRectangle, float, float, float, float]
 )
 PlainTextInstance = tuple[
