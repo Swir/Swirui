@@ -6,7 +6,7 @@ import math
 import time
 
 from swirui import App, AppConfig, Window
-from swirui.core import VisualQuality
+from swirui.core import Event, VisualQuality
 from swirui.rendering import (
     Color,
     CornerRadius,
@@ -66,16 +66,18 @@ def main() -> None:
     window = Window(title="SwirUI — Retained Effect Cache", width=860, height=520)
     window.set_scene(build_scene(cache, 0.0))
     app.add_window(window)
-    app.start()
-
     started = time.monotonic()
+
+    def animate(event: Event) -> None:
+        if event.data.get("window") is not window or window.closed:
+            return
+        elapsed = time.monotonic() - started
+        window.set_scene(build_scene(cache, elapsed * 2.0))
+        app.invalidate(window)
+
+    app.on("frame_rendered", animate)
     try:
-        while window.is_open:
-            elapsed = time.monotonic() - started
-            window.set_scene(build_scene(cache, elapsed * 2.0))
-            app.poll_events()
-            app.render_pending()
-            time.sleep(1.0 / 120.0)
+        app.run()
     finally:
         stats = cache.stats
         print(
