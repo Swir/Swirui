@@ -656,7 +656,7 @@ class ColorPicker(Widget):
         platform = _platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform is None or platform.alt or platform.meta:
             return
-        key_code = platform.key_code
+        key_code = platform.editing_key_code
         if platform.ctrl:
             if not platform.shift and key_code in (_VK_C, _VK_V):
                 event.prevent_default()

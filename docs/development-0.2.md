@@ -202,6 +202,11 @@ skip disabled tabs and operate the innermost tab strip. Page Up and Page
 Down on their own still page through a multiline field. A child control can
 handle a shortcut itself by calling `event.prevent_default()`.
 
+In the development checkout, try the same sequence with the keyboard in
+**Accent color adjustments**. Press Tab from the header to focus the hue
+control. Right increases the hue by one degree and Page Up increases it by
+ten. Ctrl+Page Down opens **Notes** and preserves the edited accent.
+
 ### Choose a hue while the swatch is gray
 
 In beta 6, open the palette notebook and click
@@ -347,6 +352,16 @@ above come directly from the Windows/wgpu demo on AMD Radeon graphics.
 In the same demo, press Tab to focus **Balanced**. Down selects **Ultra**
 and moves the focus ring with the dot. Down again wraps to **Balanced**.
 Up and Left go backward. Down and Right go forward.
+
+On Linux/X11 with Num Lock off, the keypad arrows also select a quality
+option. Turn Num Lock on and the same keys leave the selection in place.
+
+When the group is inside a `ScrollView`, the arrow keys bring the selected
+option into view. In the compact panel below, Down selects **Ultra** and
+scrolls just far enough to show its full focus indicator. Up brings
+**Balanced** back into view.
+
+![Ultra selected in a short scrollable Render quality panel on Windows](screenshots/radio-arrow-scroll.png)
 
 In beta 4, each group is one Tab stop.
 Press Tab from either quality option to reach **Renderer telemetry**.
@@ -558,6 +573,29 @@ In your own window, the hovered control receives `pointer_leave`. Use
 client area. The exit event carries no coordinates. A control with pointer
 capture continues receiving drag events through button release.
 
+If a layout change moves the hovered control away from the pointer or
+another control covers it, the original control receives `pointer_leave`
+even when the mouse stays still. Its keyboard focus is preserved.
+
+In `examples/interaction_animation_demo.py`, hold the left mouse button
+to see the pressed opacity. A right or middle click keeps the hover
+appearance. If the left button is held, its pressed appearance lasts
+until the left button is released or the pointer leaves the control.
+To try the same effect from the keyboard, move the pointer away from
+the button, press Tab to focus it, then hold Space or Enter. The button
+uses its configured `pressed_opacity` while held. Releasing the key
+activates the button once and restores its focused appearance.
+To cancel that press, hold Ctrl, Alt or Meta while releasing the same
+activation key. Focus stays on the control, ready for the next action.
+While Space or Enter is held, you can move the mouse off the control
+or click it with the left button. Releasing the key performs the
+action once while the control has focus.
+
+In the development checkout, open `python examples/responsive_export_settings.py`
+and Tab to the copyright option. On macOS or X11, Space, Return and keypad Enter
+change the focused option on release. On a US Mac keyboard, pressing W or U
+leaves the setting untouched.
+
 ### Show more than one line in a tooltip
 
 Give the tooltip a box tall enough for your hint. Insert a line break before
@@ -613,6 +651,16 @@ the project pane, then select `draft` at its new position.
 
 ![The filename changes from main.py to draft.py, then the divider moves and the new filename stem is selected](screenshots/split-pane-editor.png)
 
+With the divider focused, Home sets the first pane to its minimum size
+and End sets it to its maximum (20% and 75% in this example). For panes
+stacked vertically, use Up and Down to move the divider one step.
+[View the project pane at 75% on Windows.](screenshots/split-divider-end.png)
+
+If the split is wider or taller than its scroll panel, tabbing to the
+divider brings it into view. The panel follows the divider as you resize
+with the keyboard. Pressing End again at the maximum keeps the view steady.
+[See the focused divider in a 520-DIP-wide panel.](screenshots/split-scroll-focus.png)
+
 Place controls relative to the top-left corner of their pane. A nested
 `SplitView` uses the same convention. A control that captures the pointer
 continues to receive positions relative to its own pane when the pointer
@@ -627,7 +675,18 @@ once more for the upper limit. Press Left to move the upper limit from 80%
 to 75%. Tab continues to the next control, and Shift+Tab retraces the stops.
 The same sequence works inside a modal dialog.
 
+For a larger adjustment, Page Up and Page Down move the focused handle by
+ten steps. In the default example, Page Up takes the progress slider from
+42% to 52%. The bar and ring follow the new value.
+
 ![The range from 20 to 75 percent with keyboard focus on the upper handle](screenshots/range-keyboard.png)
+
+In a narrow scroll panel, Tab and Shift+Tab bring the selected handle into
+view. The panel also follows the handle when you change its value with the
+keyboard. Here the range from the example is inside a 285 DIP panel. Tabbing
+to the upper limit reveals its focus ring and keeps the range at 20–80%.
+
+![Upper handle at 80 percent, fully visible at the right edge of a narrow scroll panel](screenshots/range-thumb-scroll.png)
 
 The arrow inside the focused handle points left for the lower limit and right
 for the upper limit, including when both have the same value. Changing focus
@@ -937,9 +996,39 @@ Notes and the passage stays in view. Click a visible line to resume there.
 
 ![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
 
+### Scroll a list of controls with the keyboard
+
+Run `python examples/core_scroll_view_demo.py` and click the empty space
+beside a button. Down and Up scroll one step. Page Down and Page Up move
+by a viewport with a little overlap so you can follow the list. Use End
+to reach the last item and Home to return to the first.
+
+Tab through the buttons to reach **Retained GPU item 10**. The viewport
+scrolls just far enough to show each focused button. Shift+Tab brings
+earlier buttons back into view as you move up the list.
+
+![The tenth button fully visible at the bottom of the ScrollView after keyboard traversal on Windows](screenshots/scroll-tab-focus.png)
+
+You can also place this list inside a shorter `ScrollView`. The outer
+panel measures the list's frame and stops at its bottom edge. Focus the
+list itself and press End to reach item 10. Scrolling through the list
+keeps the outer panel's scroll range stable.
+
+![Items 8 through 10 visible after pressing End in each of the nested scroll views](screenshots/nested-scroll-end.png)
+
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.
+On macOS, type `vV` in **Display name**. Both characters stay in the field.
+Press Tab to reach **Password** and Shift+Tab to return to the name.
+Try typing `Clockwork` in **Display name**. Use the arrow keys and Delete to
+edit it, then press Return to submit. In **Notes**, Return and keypad Enter
+insert a line break at the caret.
+
+On Linux/X11, enter `coverpng` in **Display name**, move the caret before
+the `p`, and type a period to make `cover.png`. Return submits the name.
+In **Notes**, either Return or keypad Enter starts a new line.
+
 In **Project handoff**, drag across **ivory** on the third line of the notes
 and type a replacement. You can start this edit while another field has
 focus. The first click uses the row and character that were visible when

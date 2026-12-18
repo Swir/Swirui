@@ -268,6 +268,10 @@ class SplitView(Widget):
         )
         return True
 
+    def _keyboard_focus_indicator_key(self) -> str:
+        # The divider rectangle uses the split's key for pointer routing.
+        return self.key
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -441,32 +445,26 @@ class SplitView(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key_code = platform_event.key_code
-        delta = 0.0
+        key_code = platform_event.editing_key_code
         if self._orientation == "horizontal":
-            if key_code == _VK_LEFT:
-                delta = -self._keyboard_step
-            elif key_code == _VK_RIGHT:
-                delta = self._keyboard_step
+            decrease, increase = _VK_LEFT, _VK_RIGHT
         else:
-            if key_code == _VK_UP:
-                delta = -self._keyboard_step
-            elif key_code == _VK_DOWN:
-                delta = self._keyboard_step
-
-        changed = False
-        if delta:
-            changed = self.set_split_ratio(
-                self._split_ratio + delta,
-                reason="keyboard",
-            )
+            decrease, increase = _VK_UP, _VK_DOWN
+        if key_code == decrease:
+            ratio = self._split_ratio - self._keyboard_step
+        elif key_code == increase:
+            ratio = self._split_ratio + self._keyboard_step
         elif key_code == _VK_HOME:
-            changed = self.set_split_ratio(self._min_ratio, reason="keyboard")
+            ratio = self._min_ratio
         elif key_code == _VK_END:
-            changed = self.set_split_ratio(self._max_ratio, reason="keyboard")
+            ratio = self._max_ratio
+        else:
+            return
 
-        if changed:
-            event.prevent_default()
+        self.set_split_ratio(ratio, reason="keyboard")
+        event.prevent_default()
+        if self.mounted_window is not None:
+            self.mounted_window._request_keyboard_focus_reveal(self)
 
     def _on_focus_gained(self, _event: Event) -> None:
         self._set_interaction_state(focused=True, reason="focus_gained")

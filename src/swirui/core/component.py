@@ -172,6 +172,10 @@ class Component(EventEmitter):
         """Choose an internal Tab stop. Return true when focus moved within this component."""
         return False
 
+    def _keyboard_focus_indicator_key(self) -> str | None:
+        """Optional direct scene child to reveal when the control exceeds a scroll viewport."""
+        return None
+
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
         """Map pointer coordinates into the coordinate space used by descendants.
 

@@ -660,7 +660,7 @@ class _TextInputBase(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or platform_event is None or platform_event.key_code is None:
             return
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         if platform_event.alt or platform_event.meta:
             return
         ctrl = platform_event.ctrl
@@ -691,6 +691,9 @@ class _TextInputBase(Widget):
             self._move_vertical(1, extend=platform_event.shift)
         elif key == _VK_RETURN and not self._multiline:
             self.emit("submitted", value=self._value, input_event=event)
+        elif key == _VK_RETURN and platform_event.text == "\n":
+            if not self._read_only:
+                self._replace_selection("\n", input_event=event)
         else:
             return
         event.prevent_default()

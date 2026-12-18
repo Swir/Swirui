@@ -222,10 +222,14 @@ class ScrollView(Widget):
 
         measured_width = self.bounds.width
         measured_height = self.bounds.height
-        for child in children:
-            for node in child.walk():
-                measured_width = max(measured_width, node.bounds.right)
-                measured_height = max(measured_height, node.bounds.bottom)
+        pending = list(children)
+        while pending:
+            node = pending.pop()
+            measured_width = max(measured_width, node.bounds.right)
+            measured_height = max(measured_height, node.bounds.bottom)
+            # A clipping node's frame already accounts for everything visible inside it.
+            if not node.clip_to_bounds:
+                pending.extend(node.children)
 
         self._measured_content_width = measured_width
         self._measured_content_height = measured_height
@@ -254,7 +258,7 @@ class ScrollView(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key_code = platform_event.key_code
+        key_code = platform_event.editing_key_code
         page_y = max(self.line_step, self.bounds.height - self._page_overlap)
         changed = False
         if key_code == _VK_LEFT:

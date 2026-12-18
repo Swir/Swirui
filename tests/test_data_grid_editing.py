@@ -102,6 +102,21 @@ def test_data_grid_keyboard_text_edit_commit_and_cancel() -> None:
     runtime.unmount()
 
 
+def test_character_with_tab_code_keeps_the_cell_edit_open_until_real_tab():
+    window, grid = Window(), _grid()
+    mount(window, grid)
+    window.focus_component(grid)
+    grid.begin_edit(0, "name")
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=9, native_tab=False)
+    )
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text="v"))
+    assert grid.editing_cell == (0, "name", "Alphav")
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=9))
+    assert not grid.is_editing and grid.rows[0]["name"] == "Alphav"
+
+
 def test_data_grid_edit_commit_preserves_multi_selection_and_resorts_row() -> None:
     grid = _grid()
     grid.sort_by("name")

@@ -52,6 +52,25 @@ _Mod4Mask = 1 << 6
 _XK_Tab = 0xFF09
 _XK_ISO_Left_Tab = 0xFE20
 
+# X keysyms and editor virtual keys use different namespaces. In particular,
+# the printable period has the same numeric value as the editor's Delete.
+_EDITING_KEYS = {
+    0xFF08: 0x08,  # BackSpace
+    _XK_Tab: 0x09, _XK_ISO_Left_Tab: 0x09, 0xFF89: 0x09,  # Tab, including keypad
+    0xFF0D: 0x0D, 0xFF8D: 0x0D,  # Return, KP_Enter
+    0xFF1B: 0x1B,  # Escape
+    0x0020: 0x20, 0xFF80: 0x20,  # Space, KP_Space
+    0xFF55: 0x21, 0xFF9A: 0x21,  # Page Up
+    0xFF56: 0x22, 0xFF9B: 0x22,  # Page Down
+    0xFF57: 0x23, 0xFF9C: 0x23,  # End
+    0xFF50: 0x24, 0xFF95: 0x24,  # Home
+    0xFF51: 0x25, 0xFF96: 0x25,  # Left
+    0xFF52: 0x26, 0xFF97: 0x26,  # Up
+    0xFF53: 0x27, 0xFF98: 0x27,  # Right
+    0xFF54: 0x28, 0xFF99: 0x28,  # Down
+    0xFFFF: 0x2E, 0xFF9F: 0x2E,  # Delete
+}
+
 
 class _XAnyEvent(ctypes.Structure):
     _fields_ = [
@@ -449,11 +468,7 @@ class LinuxX11PlatformBackend:
                 ),
             )
         if event.type in (_KeyPress, _KeyRelease):
-            keyboard = self._keyboard_event(event)
-            if event.type == _KeyRelease:
-                return (keyboard,)
-            text = self._text_input_event(event)
-            return (keyboard,) if text is None else (keyboard, text)
+            return self._keyboard_events(event, handle)
         if (
             event.type == _ClientMessage
             and int(event.xclient.data.l[0]) == self._wm_delete_window
@@ -463,25 +478,10 @@ class LinuxX11PlatformBackend:
             return (PlatformEvent(PlatformEventKind.CLOSE, handle),)
         return ()
 
-    def _keyboard_event(self, event: _XEvent) -> PlatformEvent:
-        keysym = int(self._x11.XLookupKeysym(ctypes.byref(event.xkey), 0))
-        state = int(event.xkey.state)
-        kind = (
-            PlatformEventKind.KEY_DOWN
-            if event.type == _KeyPress
-            else PlatformEventKind.KEY_UP
-        )
-        return PlatformEvent(
-            kind,
-            NativeWindowHandle(int(event.xkey.window)),
-            key_code=self._normalize_key_code(keysym),
-            shift=bool(state & _ShiftMask),
-            ctrl=bool(state & _ControlMask),
-            alt=bool(state & _Mod1Mask),
-            meta=bool(state & _Mod4Mask),
-        )
-
-    def _text_input_event(self, event: _XEvent) -> PlatformEvent | None:
+    def _keyboard_events(
+        self, event: _XEvent, handle: NativeWindowHandle
+    ) -> tuple[PlatformEvent, ...]:
+        base_keysym = int(self._x11.XLookupKeysym(ctypes.byref(event.xkey), 0))
         buffer = ctypes.create_string_buffer(64)
         keysym = ctypes.c_ulong()
         length = int(
@@ -493,19 +493,37 @@ class LinuxX11PlatformBackend:
                 None,
             )
         )
-        if length <= 0:
-            return None
+        state = int(event.xkey.state)
+        ctrl = bool(state & _ControlMask)
+        alt = bool(state & _Mod1Mask)
+        meta = bool(state & _Mod4Mask)
+        editing_code = _EDITING_KEYS.get(keysym.value, 0)
+        shortcut = ctrl and not (alt or meta)
+        if shortcut and (65 <= keysym.value <= 90 or 97 <= keysym.value <= 122):
+            editing_code = ord(chr(keysym.value).upper())
+        pressed = event.type == _KeyPress
+        keyboard = PlatformEvent(
+            PlatformEventKind.KEY_DOWN if pressed else PlatformEventKind.KEY_UP,
+            handle,
+            key_code=self._normalize_key_code(base_keysym),
+            editing_code=editing_code,
+            text="\n" if pressed and editing_code == 0x0D else None,
+            shift=bool(state & _ShiftMask),
+            ctrl=ctrl,
+            alt=alt,
+            meta=meta,
+        )
+        if not pressed or editing_code == 0x0D or length <= 0:
+            return (keyboard,)
         text = bytes(buffer.raw[:length]).decode(self._encoding, errors="ignore")
-        if not text or not any(character.isprintable() for character in text):
-            return None
-        return PlatformEvent(
-            PlatformEventKind.TEXT_INPUT,
-            NativeWindowHandle(int(event.xkey.window)),
-            text=text,
-            shift=bool(int(event.xkey.state) & _ShiftMask),
-            ctrl=bool(int(event.xkey.state) & _ControlMask),
-            alt=bool(int(event.xkey.state) & _Mod1Mask),
-            meta=bool(int(event.xkey.state) & _Mod4Mask),
+        if not any(character.isprintable() for character in text):
+            return (keyboard,)
+        return (
+            keyboard,
+            PlatformEvent(
+                PlatformEventKind.TEXT_INPUT, handle, text=text,
+                shift=keyboard.shift, ctrl=ctrl, alt=alt, meta=meta,
+            ),
         )
 
     @staticmethod

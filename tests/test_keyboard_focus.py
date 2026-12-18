@@ -1,6 +1,11 @@
-from swirui import App, Component, Window
+from swirui import App, Autocomplete, CodeEditor, Component, Dialog, Window, mount
 from swirui.core import Event, EventPhase
-from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
+from swirui.platforms import (
+    NativeWindowHandle,
+    NullPlatformBackend,
+    PlatformEvent,
+    PlatformEventKind,
+)
 from swirui.rendering import Color, Rect, Scene, SceneNode, SceneNodeKind
 
 
@@ -50,6 +55,31 @@ def test_keyboard_event_routes_capture_target_and_bubble() -> None:
         ("root", EventPhase.BUBBLE),
     ]
     app.stop()
+
+
+def test_non_tab_key_does_not_indent_accept_a_suggestion_or_move_modal_focus():
+    bounds = Rect(0, 0, 300, 100)
+    editor = CodeEditor("", bounds=bounds)
+    search = Autocomplete(items=("Violet",), minimum_prefix_length=0, open_on_focus=True,
+                          bounds=bounds)
+    dialog = Dialog(bounds=bounds, dialog_bounds=bounds, content=Component().add(editor, search))
+    window = Window()
+    mount(window, dialog)
+    handle = NativeWindowHandle(1)
+    letter = PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=9, native_tab=False)
+    text = PlatformEvent(PlatformEventKind.TEXT_INPUT, handle, text="v")
+
+    window.focus_component(editor)
+    window._apply_platform_event(letter)
+    window._apply_platform_event(text)
+    assert editor.value == "v" and window.focused_component is editor
+
+    window.focus_component(search)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x28))
+    assert search.selected_suggestion == "Violet"
+    window._apply_platform_event(letter)
+    window._apply_platform_event(text)
+    assert search.value == "v" and window.focused_component is search
 
 
 def test_text_input_routes_only_to_focused_branch() -> None:
@@ -203,6 +233,37 @@ def test_focus_traversal_skips_descendants_of_ineligible_ancestors() -> None:
     assert window.focus_next() is first
     assert window.focus_next() is second
     assert window.focus_next() is first
+
+
+def test_tab_only_queries_fields_on_available_pages():
+    queries = []
+
+    class Field(Component):
+        @property
+        def focusable(self):
+            queries.append(self.key)
+            return super().focusable
+
+    window = Window()
+    page = Component()
+    field = Field(key="draft", focusable=True)
+    page.add(field)
+    first, last = (Component(key=key, focusable=True) for key in ("first", "last"))
+    window.set_root(Component().add(first, page, last))
+    page.visible = False
+    assert window.focus_next() is first
+    assert window.focus_next() is last
+    assert queries == []
+
+    page.enabled = False
+    page.visible = True
+    assert window.focus_next(reverse=True) is first
+    assert queries == []
+
+    page.enabled = True
+    assert window.focus_next() is field
+    assert queries
+    assert window.focus_next() is last
 
 
 def test_tab_default_action_traverses_and_shift_tab_reverses() -> None:
