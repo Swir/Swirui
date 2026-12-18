@@ -222,6 +222,52 @@ def test_scroll_view_auto_measures_children_and_clamps_programmatic_offsets() ->
     assert _node(second, "deep").bounds == Rect(32.0, 80.0, 120.0, 40.0)
 
 
+def test_scroll_view_auto_measures_rotated_button_for_keyboard_reveal() -> None:
+    window = Window()
+    view = ScrollView(bounds=Rect(10, 20, 130, 100))
+    button = Button("Rotated", bounds=Rect(20, 100, 160, 40))
+    button.visual_rotation = pi / 2
+    view.add(button)
+    mount(window, view)
+
+    assert view.content_width == pytest.approx(130)
+    assert view.max_scroll_y == pytest.approx(100)
+    window.focus_component(view)
+    assert window.focus_next() is button
+    # Oversized controls align their nearest edge, then End exposes the far edge.
+    assert view.scroll_y == pytest.approx(40)
+    assert _node(window.scene, button.key).visual_bounds.y == pytest.approx(20)
+    window.focus_component(view)
+    window._apply_platform_event(
+        PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+    )
+    assert view.scroll_y == pytest.approx(100)
+    assert _node(window.scene, button.key).visual_bounds.bottom == pytest.approx(120)
+    assert button.bounds == Rect(20, 100, 160, 40)
+
+
+def test_scroll_view_measures_composed_rotations_and_respects_clipping() -> None:
+    view = ScrollView(bounds=Rect(0, 0, 150, 100))
+    panel = Panel(bounds=Rect(50, 60, 100, 60))
+    panel.visual_rotation = pi / 2
+    child = Panel(bounds=Rect(180, 80, 40, 20))
+    child.visual_rotation = -pi / 2
+    panel.add(child)
+    view.add(panel)
+    mount(Window(), view)
+
+    assert view.content_width == pytest.approx(150)
+    assert view.content_height == pytest.approx(200)
+    view.scroll_to(x=999, y=999)
+    assert view.scroll_x == pytest.approx(0)
+    assert view.scroll_y == pytest.approx(100)
+    panel.clip_to_bounds = True
+    assert view.content_height == pytest.approx(140)
+    assert view.scroll_y == pytest.approx(40)
+    panel.clip_to_bounds = False
+    assert view.content_height == pytest.approx(200)
+
+
 def test_end_keeps_nested_demo_list_visible_and_each_scroll_range_independent():
     demo = run_path(str(Path(__file__).parents[1] / "examples" / "core_scroll_view_demo.py"))
     window, inner = demo["build_demo"]()

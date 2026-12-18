@@ -7,8 +7,9 @@ from dataclasses import replace
 
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind
+from swirui.rendering.affine import Affine2D
 from swirui.rendering.geometry import Color, Rect
-from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _compose_transform
 from swirui.theme import Theme
 
 from .base import Widget
@@ -35,8 +36,8 @@ class ScrollView(Widget):
     itself remains unchanged, so scrolling never mutates public widget bounds.
 
     ``content_width`` and ``content_height`` are optional minimum extents. When
-    omitted, the viewport measures the compiled child subtree and grows its
-    scrollable extent automatically.
+    omitted, the viewport measures the compiled child subtree, including retained
+    visual transforms, and grows its scrollable extent automatically.
     """
 
     def __init__(
@@ -224,14 +225,19 @@ class ScrollView(Widget):
 
         measured_width = self.bounds.width
         measured_height = self.bounds.height
-        pending = list(children)
+        identity = Affine2D()
+        pending = [(child, identity) for child in children]
         while pending:
-            node = pending.pop()
-            measured_width = max(measured_width, node.bounds.right)
-            measured_height = max(measured_height, node.bounds.bottom)
+            node, parent_transform = pending.pop()
+            transform = _compose_transform(node.transform, parent_transform)
+            bounds = (
+                node.bounds if transform.is_identity else transform.transform_rect_bounds(node.bounds)
+            )
+            measured_width = max(measured_width, bounds.right)
+            measured_height = max(measured_height, bounds.bottom)
             # A clipping node's frame already accounts for everything visible inside it.
             if not node.clip_to_bounds:
-                pending.extend(node.children)
+                pending.extend((child, transform) for child in node.children)
 
         self._measured_content_width = measured_width
         self._measured_content_height = measured_height
