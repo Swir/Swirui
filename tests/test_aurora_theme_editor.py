@@ -110,6 +110,92 @@ def test_reopen_preserves_inactive_palette_and_metadata(editor, tmp_path, monkey
     assert editor.app.windows == [editor.window]
 
 
+@pytest.mark.parametrize("default", ["light", "dark"])
+def test_distinct_surfaces_survive_switch_save_and_reset(editor, default, tmp_path):
+    source = custom_package(editor)
+    light = source.themes["light"]
+    style = replace(
+        light.surface_style,
+        kind="solid",
+        tint_opacity=0.83,
+        depth_layers=0,
+        tilt_x=-22,
+        tilt_y=31,
+        blur_radius=11,
+        depth_spacing=4,
+        glow_radius=57,
+        elevation=29,
+    )
+    light = replace(light, control_radius=12, reduced_motion=True, surface_style=style)
+    source = replace(source, themes={**source.themes, "light": light}, default_theme=default)
+    opened = type(editor)(editor.app, editor.app.renderer, source)
+    assert opened.separate.checked and opened.package() == source
+    scenes = []
+    opened.window.on("scene_changed", lambda _: scenes.append(opened.card.theme))
+    opened.light.toggle()
+    opened.light.toggle()
+    assert scenes == [source.themes["light" if default == "dark" else "dark"], source.default]
+    assert opened.package() == source
+    opened.light.checked = True
+    assert not opened.motion.checked and not opened.tint.enabled and opened.tint.value == 100
+    assert not opened.effect_rows["tilt_x"][2].enabled
+    assert opened.effect_rows["tilt_x"][1].text == "-22°"
+    opened.change(kind="acrylic")
+    opened.tint.value = 67
+    opened.change(kind="solid")
+    assert opened.card.theme == light
+    opened.light.checked = False
+    assert opened.tint.value == 76 and opened.tint.enabled and opened.motion.checked
+    opened.effect_rows["tilt_x"][2].value = 19
+    opened.light.checked = True
+    opened.change(kind="glass")
+    assert opened.tint.value == 67
+    opened.sliders[1][2].value = 4
+    assert opened.effect_rows["tilt_x"][2].enabled
+    path = tmp_path / "Dwa warianty.json"
+    opened.package().save(path)
+    saved = ThemePackage.load(path)
+    assert saved.default == opened.card.theme
+    assert saved.default.surface_style == replace(
+        style, kind="glass", tint_opacity=0.67, depth_layers=4
+    )
+    assert saved.themes["dark"].surface_style.tilt_x == 19
+    assert type(editor)(editor.app, editor.app.renderer, saved).package() == saved
+    opened.name.value = "Nowa nazwa"
+    opened.reset.emit("click")
+    assert opened.package() == replace(source, name="Nowa nazwa")
+
+
+def test_split_then_share_only_the_next_adjustment(editor):
+    original = editor.package()
+    assert not editor.separate.checked
+    editor.separate.toggle()
+    editor.hex_input.value = "#F"
+    assert not editor.light.enabled
+    editor.hex_input.value = "#FFAB76"
+    editor.tint.value = 56
+    editor.motion.checked = False
+    editor.sliders[0][2].value = 6
+    editor.effect_rows["glow_radius"][2].value = 46
+    dark = editor.card.theme
+    editor.light.checked = True
+    assert editor.card.theme == original.themes["light"]
+    editor.change(kind="acrylic")
+    editor.tint.value = 89
+    light = editor.card.theme
+    editor.separate.toggle()
+    editor.light.checked = False
+    assert editor.card.theme == dark
+    editor.sliders[1][2].value = 5
+    editor.change(kind="solid")
+    editor.change(kind="glass")
+    for name, old in (("light", light), ("dark", dark)):
+        style = replace(old.surface_style, kind="glass", depth_layers=5)
+        assert editor.package().themes[name] == replace(old, surface_style=style)
+    editor.reset.emit("click")
+    assert editor.package() == original and not editor.separate.checked
+
+
 def test_independent_accents_reset_and_keep_unfinished_hex(editor):
     source = custom_package(editor)
     opened = type(editor)(editor.app, editor.app.renderer, source)
@@ -128,6 +214,30 @@ def test_independent_accents_reset_and_keep_unfinished_hex(editor):
     opened.change(kind="acrylic", accent="#726546")
     opened.reset.emit("click")
     assert opened.package() == replace(source, name="Nowy tytuł")
+
+
+def test_trying_the_other_swatch_does_not_relink_imported_accents(editor):
+    source = custom_package(editor)
+    opened = type(editor)(editor.app, editor.app.renderer, source)
+    opened.light.checked = True
+    opened.swatches["#72E7CA"].emit("click")
+    opened.swatches["#FFA5CF"].emit("click")
+    assert opened.package().themes["dark"] == source.default
+    assert opened.package().themes["light"].palette.accent == "#FFA5CF"
+
+
+def test_switch_preserves_partial_hex_and_guards_it_when_scope_changes(editor):
+    editor.hex_input.value = "#F"
+    editor.light.toggle()
+    assert editor.hex_input.value == "#F" and "HEX" in editor.status.text
+    editor.separate.toggle()
+    assert not editor.light.enabled
+    editor.hex_input.value = "#FF0011"
+    editor.light.toggle()
+    assert editor.hex_input.value == "#72E7CA"
+    editor.separate.toggle()
+    editor.light.toggle()
+    assert editor.hex_input.value == "#FF0011"
 
 
 def test_reopen_links_matching_accents_and_restores_solid(editor):
@@ -227,7 +337,9 @@ def test_open_cancel_and_bad_package_keep_current_edits(editor, tmp_path, monkey
         replace(old.default, palette=replace(old.default.palette, accent="#ABCDEF00")),
         replace(old.default, control_radius=8.5),
         replace(old.default, surface_style=None),
-        replace(old.default, surface_style=replace(old.default.surface_style, tilt_x=7)),
+        replace(old.default, surface_style=replace(old.default.surface_style, tilt_x=7.5)),
+        replace(old.default, surface_style=replace(old.default.surface_style, depth_layers=8)),
+        replace(old.default, surface_style=replace(old.default.surface_style, tint_opacity=0.767)),
     ):
         replace(old, themes={**old.themes, "light": invalid}).save(path)
         editor.open_button.emit("click")
@@ -463,6 +575,9 @@ def test_initial_client_size_respects_the_primary_work_area(monkeypatch, scale):
                 assert bottom < editor.light.bounds.y
             assert editor.reset.bounds.bottom <= window.height
             assert editor.save.bounds.bottom <= editor.card.bounds.bottom
+            assert editor.heading.bounds.right < editor.separate.bounds.x
+            assert editor.separate.bounds.right < editor.card.bounds.right
+            assert editor.separate.bounds.bottom < editor.caption.bounds.y
             assert editor.card.bounds.right < editor.appearance_button.bounds.x
     finally:
         app.stop()

@@ -193,7 +193,9 @@ class _ToggleControl(_PressableWidget):
 
     @checked.setter
     def checked(self, value: bool) -> None:
-        self._set_checked(bool(value), input_event=None)
+        # Keep sibling changes and synchronous listeners in the same scene.
+        with state_transaction():
+            self._set_checked(bool(value), input_event=None)
 
     @property
     def hovered(self) -> bool:
@@ -208,7 +210,8 @@ class _ToggleControl(_PressableWidget):
         return self._focused
 
     def toggle(self) -> None:
-        self._activate(input_event=None)
+        with state_transaction():
+            self._activate(input_event=None)
 
     @property
     def auto_height(self) -> bool:
@@ -430,12 +433,14 @@ class _ToggleControl(_PressableWidget):
             self._set_interaction_state(hovered=True, reason="pointer_enter")
 
     def _on_pointer_up(self, event: Event) -> None:
-        if self._finish_pointer_press(event):
-            self._activate(input_event=event)
+        with state_transaction():
+            if self._finish_pointer_press(event):
+                self._activate(input_event=event)
 
     def _on_key_up(self, event: Event) -> None:
-        if self._finish_key_press(event):
-            self._activate(input_event=event)
+        with state_transaction():
+            if self._finish_key_press(event):
+                self._activate(input_event=event)
 
     def _on_focus_gained(self, _event: Event) -> None:
         self._set_interaction_state(focused=True, reason="focus_gained")

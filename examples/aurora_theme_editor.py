@@ -2,7 +2,7 @@
 
 import argparse
 import re
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from math import sin
 from pathlib import Path
@@ -146,8 +146,7 @@ class Aurora:
                 ):
                     raise ValueError("Wymagany materiał i kryjące kolory.")
             self.initial_colors = tuple(t.palette.accent[:7].upper() for t in self.variants)
-        self.linked = self.initial_colors[0] == self.initial_colors[1]
-        self.colors = list(self.initial_colors)
+        self._loading = False
         self.window = Window(
             title=f"Aurora · {package.name}" if package else "Aurora · SwirUI",
             width=1110,
@@ -170,7 +169,13 @@ class Aurora:
         self.root = Panel(bounds=EMPTY, theme=PANEL, background=PANEL.surface_color("canvas"))
         self.brand = label("SwirUI    /    Aurora", 21, bold=True, white=True)
         self.card = ThemeSurface(bounds=EMPTY)
-        self.heading = label("Twój motyw", 32, bold=True)
+        self.heading = label("", 28, bold=True)
+        self.separate = Switch(
+            "Edytuj osobno",
+            bounds=EMPTY,
+            font_size=15,
+            accessible_description="Zmieniaj tylko aktualny wariant motywu.",
+        )
         self.caption = label("Nazwa motywu", 15)
         self.name = Input(
             package.name if package else "Zorza polarna",
@@ -184,7 +189,7 @@ class Aurora:
             "Zapisz motyw…", bounds=EMPTY, text_align="center", font_family="Segoe UI Semibold"
         )
         self.status = label("", 14, white=True)
-        self.card.add(self.heading, self.caption, self.name, self.motion, self.save)
+        self.card.add(self.heading, self.separate, self.caption, self.name, self.motion, self.save)
         # Przy dużym nachyleniu warstwy i poświata mogą wychodzić poza kartę.
         self.preview = Panel(bounds=EMPTY, clip_to_bounds=True)
         self.open_button = Button(
@@ -266,20 +271,24 @@ class Aurora:
             "glow_radius": self.setting(self.effects, "Poświata", 18, 0, 64, " px"),
             "blur_radius": self.setting(self.effects, "Rozmycie tła", 26, 1, 64, " px"),
         }
+        self.fields = dict(
+            zip(("control_radius", "depth_layers", "tint"), self.sliders, strict=True)
+        )
+        self.fields.update(self.effect_rows)
+        for key, (_, _, slider, _) in self.fields.items():
+            slider.on("changed", lambda _, k=key, s=slider: self.edit(k, s.value))
         self.light = Switch("Jasny wariant", bounds=EMPTY)
         self.root.add(self.light, self.reset)
         self.light.on("changed", self.switch_variant)
-        self.motion.on("changed", self.change)
+        self.separate.on("changed", self.update_scope)
+        self.motion.on("changed", lambda _: self.edit("motion", self.motion.checked))
         self.reset.on("click", self.restore)
         self.save.on("click", self.export)
         self.name.on("submitted", self.export)
         self.name.on("changed", self.edit_name)
         self.hex_input.on("changed", self.edit_accent)
-        self.accent = ACCENTS["Mięta"]
         self._accent_bases: dict[Theme, tuple[str, Theme]] = {}
-        self.material = "glass"
         self.tint = self.sliders[2][2]
-        self.translucent_tint = self.tint.value
         self.restore()
         # Check both variants, including inactive fields, before attaching a window.
         if package is not None and self.package() != package:
@@ -355,7 +364,6 @@ class Aurora:
 
         def update(_event):
             value_label.text = f"{slider.value:.0f}{unit}"
-            self.change()
 
         parent.add(title_label, value_label, slider)
         slider.on("changed", update)
@@ -369,23 +377,39 @@ class Aurora:
             self._accent_bases[base] = cached
         return cached[1]
 
+    def settings(self, theme):
+        # Keep each variant's translucent tint while the solid finish displays 100%.
+        values = {key: row[3] for key, row in self.fields.items()}
+        if self.source is None:
+            return dict(values, kind="glass", motion=True)
+        style = theme.surface_style
+        values.update({key: getattr(style, key) for key in self.effect_rows})
+        values.update(control_radius=theme.control_radius, depth_layers=style.depth_layers)
+        if style.kind != "solid":
+            values["tint"] = round(style.tint_opacity * 100)
+        for key, value in values.items():
+            slider = self.fields[key][2]
+            if not slider.minimum <= value <= slider.maximum or value != int(value):
+                raise ValueError("Ustawienia poza zakresem Aurory.")
+        return dict(values, kind=style.kind, motion=not theme.reduced_motion)
+
     def theme(self, light):
-        radius, depth, tint = (s.value for _, _, s, _ in self.sliders)
-        effects = {key: row[2].value for key, row in self.effect_rows.items()}
+        values = self.designs[light]
+        effects = {key: values[key] for key in self.effect_rows}
         base = self.variants[light]
         original = base.surface_style
         glow = effects["glow_radius"] / 180
-        opacity = tint / 100
+        opacity = 1.0 if values["kind"] == "solid" else values["tint"] / 100
         if original is not None:
             if original.glow_radius == effects["glow_radius"]:
                 glow = original.glow_opacity
-            if original.kind == self.material == "solid":
+            if original.kind == values["kind"] == "solid":
                 opacity = original.tint_opacity
         style = replace(
             original or DEFAULT_STYLE,
-            kind=self.material,
+            kind=values["kind"],
             tint_opacity=opacity,
-            depth_layers=int(depth),
+            depth_layers=int(values["depth_layers"]),
             glow_opacity=glow,
             **effects,
         )
@@ -394,19 +418,32 @@ class Aurora:
         return replace(
             base,
             surface_style=style,
-            control_radius=radius,
-            reduced_motion=not self.motion.checked,
+            control_radius=values["control_radius"],
+            reduced_motion=not values["motion"],
         )
 
     def edit_name(self, _event):
         if self.valid_accent():
             self.status.text = ""
 
+    @property
+    def linked(self):
+        # Trying a matching swatch must not relink independently authored accents.
+        return (
+            not self.separate.checked
+            and self.initial_colors[0] == self.initial_colors[1]
+            and self.colors[0] == self.colors[1]
+        )
+
+    def update_scope(self, _event=None):
+        # Don't replace a partial HEX value when switching independent accents.
+        self.light.enabled = self.linked or self.valid_accent()
+
     def edit_accent(self, _event):
-        valid = self.valid_accent()
-        # Switching between independent accents must not replace an unfinished draft.
-        self.light.enabled = self.linked or valid
-        if not valid:
+        if self._loading:
+            return
+        self.update_scope()
+        if not self.valid_accent():
             self.status.text = "Wpisz sześć cyfr HEX, np. #72E7CA."
             return
         color = "#" + self.hex_input.value.strip().lstrip("#").upper()
@@ -417,8 +454,51 @@ class Aurora:
     def valid_accent(self):
         return re.fullmatch(r"#?[0-9a-fA-F]{6}", self.hex_input.value.strip()) is not None
 
-    def switch_variant(self, _event):
-        self.change(accent=None if self.linked else self.colors[self.light.checked])
+    @property
+    def material(self):
+        return self.designs[self.light.checked]["kind"]
+
+    def switch_variant(self, _event=None):
+        if not self._loading:
+            self.load_controls(reset=False)
+
+    @contextmanager
+    def syncing_controls(self):
+        # Displaying saved values must never be interpreted as a series of user edits.
+        with state_transaction():
+            self._loading = True
+            try:
+                yield
+            finally:
+                self._loading = False
+
+    def load_controls(self, *, reset):
+        with self.syncing_controls():
+            if reset:
+                self.light.checked = bool(self.source and self.source.default_theme == "light")
+                self.separate.checked = self.designs[0] != self.designs[1]
+            values = self.designs[self.light.checked]
+            self.motion.checked = values["motion"]
+            for key, (_, _, slider, _) in self.fields.items():
+                slider.value = 100 if key == "tint" and self.material == "solid" else values[key]
+            if reset or not self.linked:
+                self.set_accent(self.colors[self.light.checked], sync_field=True)
+            self.update_heading()
+            self.refresh()
+
+    def edit(self, key, value):
+        if self._loading:
+            return
+        # Share only the field being edited, never replace the other design.
+        self.designs[self.light.checked][key] = value
+        if not self.separate.checked:
+            self.designs[not self.light.checked][key] = value
+        if key == "kind":
+            with self.syncing_controls():
+                self.tint.value = (
+                    100 if value == "solid" else self.designs[self.light.checked]["tint"]
+                )
+        self.refresh()
 
     def enable_slider(self, slider, enabled):
         if not enabled and self.window.focused_component is slider:
@@ -426,31 +506,35 @@ class Aurora:
             self.window.focus_component(tab)
         slider.enabled = enabled
 
-    def change(self, _event=None, *, accent=None, kind=None, sync_field=True):
+    def set_accent(self, accent, *, sync_field):
+        self.accent = accent
+        self.root.theme = self._accent_base(PANEL, accent)
+        for color, button in self.swatches.items():
+            selected = color == accent
+            button.text = "✓" if selected else ""
+            button.accessible_description = "Wybrano" if selected else "Nie wybrano"
+        if sync_field:
+            self.hex_input.value = accent
+        self.update_scope()
+
+    def change(self, *, accent=None, kind=None, sync_field=True):
         with state_transaction():
-            if kind is not None and kind != self.material:
-                if kind == "solid":
-                    self.translucent_tint = self.tint.value
-                    self.tint.value = 100
-                elif self.material == "solid":
-                    self.tint.value = self.translucent_tint
-                self.material = kind
-                self.enable_slider(self.tint, kind != "solid")
-                self.enable_slider(self.effect_rows["blur_radius"][2], kind != "solid")
             if accent is not None:
-                self.accent = accent
-                self.colors[self.light.checked] = accent
                 if self.linked:
                     self.colors[not self.light.checked] = accent
-                self.root.theme = self._accent_base(PANEL, accent)
-                for color, button in self.swatches.items():
-                    selected = color == self.accent
-                    button.text = "✓" if selected else ""
-                    button.accessible_description = "Wybrano" if selected else "Nie wybrano"
-                if sync_field:
-                    self.hex_input.value = accent
+                self.colors[self.light.checked] = accent
+                self.set_accent(accent, sync_field=sync_field)
+            if kind is not None:
+                self.edit("kind", kind)
+            else:
+                self.refresh()
+
+    def refresh(self):
+        with state_transaction():
             if self.valid_accent():
                 self.status.text = ""
+            self.enable_slider(self.tint, self.material != "solid")
+            self.enable_slider(self.effect_rows["blur_radius"][2], self.material != "solid")
             for key in ("tilt_x", "tilt_y", "depth_spacing"):
                 self.enable_slider(self.effect_rows[key][2], self.sliders[1][2].value > 0)
             self.card.theme = self.theme(self.light.checked)
@@ -460,25 +544,9 @@ class Aurora:
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
     def restore(self, _event=None):
-        original = self.source.default if self.source else None
-        style = original.surface_style if original else None
-        with state_transaction():
-            self.colors = list(self.initial_colors)
-            self.light.checked = bool(self.source and self.source.default_theme == "light")
-            self.motion.checked = not original.reduced_motion if original else True
-            self.change(
-                accent=self.colors[self.light.checked], kind=style.kind if style else "glass"
-            )
-            self.sliders[0][2].value = original.control_radius if original else self.sliders[0][3]
-            self.sliders[1][2].value = style.depth_layers if style else self.sliders[1][3]
-            self.translucent_tint = self.sliders[2][3]
-            if self.material != "solid":
-                self.tint.value = (
-                    round(style.tint_opacity * 100) if style else self.translucent_tint
-                )
-            for key, (_, _, slider, initial) in self.effect_rows.items():
-                slider.value = getattr(style, key) if style else initial
-            self.change()
+        self.colors = list(self.initial_colors)
+        self.designs = [self.settings(theme) for theme in self.variants]
+        self.load_controls(reset=True)
 
     def package(self):
         name = self.name.value.strip()
@@ -517,6 +585,10 @@ class Aurora:
         except ValueError:
             self.status.text = "Motyw przekracza limit pliku JSON."
 
+    def update_heading(self):
+        name = "Jasny" if self.light.checked else "Ciemny"
+        self.heading.text = name + " motyw" if self.heading.bounds.width >= 193 else name
+
     def layout(self, _event=None):
         w, h = self.window.width, self.window.height
         side = min(390, max(298, min(338, w * 0.43), w * 0.342))
@@ -541,8 +613,11 @@ class Aurora:
             self.brand.bounds = Rect(inset, 12 + 15 * room, left - 2 * inset - 110, 34)
             self.open_button.bounds = Rect(left - inset - 100, 12 + 15 * room, 100, 34)
             self.card.bounds = Rect(cx, cy, card_width, card_height)
-            self.heading.font_size = 25 + 7 * room
-            self.heading.bounds = Rect(cx + inset, cy + 15 + 12 * room, inner, 36 + 12 * room)
+            self.heading.font_size = 24 + 4 * room
+            header_y = cy + 15 + 12 * room
+            self.heading.bounds = Rect(cx + inset, header_y, inner - 164, 36 + 12 * room)
+            self.update_heading()
+            self.separate.bounds = Rect(cx + inset + inner - 155, header_y + 6 * room, 155, 36)
             self.caption.bounds = Rect(cx + inset, cy + 57 + 35 * room, inner, 25)
             self.name.bounds = Rect(cx + inset, cy + 86 + 38 * room, inner, 38 + 10 * room)
             self.motion.bounds = Rect(cx + inset, cy + 134 + 53 * room, inner, 36)

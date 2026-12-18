@@ -12,6 +12,7 @@ from swirui import (
     Column,
     Component,
     CrossAxisAlignment,
+    Label,
     RadioButton,
     Switch,
     ThemeSurface,
@@ -190,6 +191,72 @@ def test_locked_radio_dot_and_switch_thumb_follow_the_inherited_disabled_palette
             switch.enabled = False
     radio.enabled = True
     assert _node(window.scene, "quality:mark").fill == FUTURE_DARK.surface_color("on_accent")
+
+
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+def test_toggle_publishes_checked_state_and_dependent_label_together(control):
+    window = Window()
+    option = control("Light mode", bounds=Rect(0, 0, 180, 36))
+    label = Label("Dark", key="preview", bounds=Rect(0, 50, 180, 36))
+    mount(window, Component(theme=FUTURE_LIGHT).add(option, label))
+    events = []
+
+    def update(event):
+        events.append(("changed", event.data["checked"], option.accessible_checked))
+        label.text = "Light" if option.checked else "Dark"
+
+    def record(_event):
+        events.append(("scene", option.checked, _node(window.scene, "preview").text))
+
+    option.on("changed", update)
+    window.on("scene_changed", record)
+    option.checked = True
+    assert events == [("changed", True, True), ("scene", True, "Light")]
+    events.clear()
+    option.checked = True
+    assert events == []
+    option.checked = False
+    assert events == [("changed", False, False), ("scene", False, "Dark")]
+    events.clear()
+    option.toggle()
+    assert events == [("changed", True, True), ("scene", True, "Light")]
+
+
+@pytest.mark.parametrize("pointer", [False, True])
+def test_switch_release_commits_the_press_and_appearance_in_one_scene(pointer):
+    window = Window()
+    switch = Switch("Light mode", bounds=Rect(0, 0, 180, 36))
+    root = Component(theme=FUTURE_DARK).add(switch)
+    mount(window, root)
+    switch.on("changed", lambda _: setattr(root, "theme", FUTURE_LIGHT))
+    if pointer:
+        _pointer(window, PlatformEventKind.POINTER_DOWN, x=18, y=18)
+    else:
+        window.focus_component(switch)
+        _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    assert switch.pressed and not switch.checked
+    scenes = []
+    window.on("scene_changed", lambda _: scenes.append(
+        (switch.pressed, switch.checked, switch.effective_theme == FUTURE_LIGHT)
+    ))
+    if pointer:
+        _pointer(window, PlatformEventKind.POINTER_UP, x=18, y=18)
+    else:
+        _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert scenes == [(False, True, True)]
+
+
+def test_radio_selection_keeps_signal_order_without_an_empty_group_scene():
+    window = Window()
+    dark = RadioButton("Dark", bounds=Rect(0, 0, 120, 36), checked=True)
+    light = RadioButton("Light", bounds=Rect(0, 40, 120, 36))
+    mount(window, Component(theme=FUTURE_DARK).add(dark, light))
+    events = []
+    dark.on("changed", lambda e: events.append(("dark", e.data["checked"])))
+    light.on("changed", lambda e: events.append(("light", e.data["checked"])))
+    window.on("scene_changed", lambda _: events.append(("scene", dark.checked, light.checked)))
+    light.checked = True
+    assert events == [("dark", False), ("light", True), ("scene", False, True)]
 
 
 def test_checkbox_pointer_activation_emits_change_and_rebuilds_scene() -> None:

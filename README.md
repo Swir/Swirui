@@ -236,13 +236,22 @@ launch the editor with a file from the command line.
 python examples/aurora_theme_editor.py "my theme.json"
 ```
 
-**Przywróć** returns to the settings you opened and keeps your current name.
-Matching light and dark accents stay linked. If the file uses different
-accents, the color picker edits only the visible variant. Other appearance
-settings, such as depth and motion, are shared. The editor preserves custom
-palette roles when the accent stays unchanged, along with fonts, author,
-version, description and any additional variants. It checks both appearances
-before opening and rejects files that would lose settings in the controls.
+Turn on **Edytuj osobno** to design each appearance independently. For
+example, give the dark card a glass finish and a violet glow, then switch
+to **Jasny wariant** and try a solid card with motion turned off. Save both
+in one file. Aurora automatically selects separate editing when you reopen
+a pair with different material, shape, effect or motion settings.
+
+Turn **Edytuj osobno** off to share subsequent adjustments. Changing the
+corner radius updates both cards while leaving their other differences
+intact. The color picker shares edits only while the two accents match.
+If a file starts with two different accents, each stays independent.
+**Przywróć** restores both designs and keeps the name you entered.
+
+Aurora preserves custom palette roles when the accent stays unchanged,
+along with fonts, author, version, description and any additional variants.
+It checks both appearances before opening and rejects files that would
+lose settings in the controls.
 Use `ThemePackage.load(path)` directly for other package layouts.
 
 To use the Windows file picker in your own app, call
