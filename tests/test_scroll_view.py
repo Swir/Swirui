@@ -1,3 +1,4 @@
+from math import pi
 from pathlib import Path
 from runpy import run_path
 
@@ -378,6 +379,49 @@ def test_slider_drag_inside_transformed_scroll_view(interval, scale):
     pointer(PlatformEventKind.POINTER_UP, 65)
     assert value() == 55 and len(changes) == 2
     assert window.pointer_capture_component is None
+
+
+@pytest.mark.parametrize("interval", [False, True])
+@pytest.mark.parametrize("angle", [pi / 2, -pi / 4])
+def test_slider_drag_inside_rotated_scroll_view(interval, angle):
+    window = Window(width=500, height=400)
+    window.scale = 2.0
+    scroll = ScrollView(bounds=Rect(100, 100, 280, 180), content_width=380,
+                        content_height=300, scroll_x=30, scroll_y=40)
+    scroll.visual_scale = 0.8
+    scroll.visual_offset = Point(10, -5)
+    scroll.visual_rotation = angle
+    bounds = Rect(45, 90, 218, 40)
+    slider = (RangeSlider(bounds=bounds, lower_value=25, upper_value=75) if interval
+              else Slider(bounds=bounds, value=25))
+    scroll.add(slider)
+    mount(window, scroll)
+    changes = []
+    slider.on("changed", changes.append)
+    track = _node(window.scene, f"{slider.key}:track").bounds
+    transform = _node(window.scene, scroll.key).transform
+
+    def pointer(kind, value):
+        point = transform.transform_point(Point(track.x + track.width * value / 100,
+                                                track.y + track.height / 2))
+        window._apply_platform_event(PlatformEvent(
+            kind, NativeWindowHandle(1), x=point.x * 2, y=point.y * 2,
+            button=PointerButton.LEFT,
+        ))
+
+    def value():
+        return slider.lower_value if isinstance(slider, RangeSlider) else slider.value
+
+    pointer(PlatformEventKind.POINTER_DOWN, 25)
+    assert window.pointer_capture_component is slider
+    assert value() == 25 and not changes
+    pointer(PlatformEventKind.POINTER_MOVE, 45)
+    assert value() == 45
+    pointer(PlatformEventKind.POINTER_UP, 55)
+    assert value() == 55 and len(changes) == 2
+    assert window.pointer_capture_component is None
+    if isinstance(slider, RangeSlider):
+        assert slider.upper_value == 75
 
 
 def test_scroll_view_keyboard_navigation_rebuilds_scene_and_exposes_semantics() -> None:

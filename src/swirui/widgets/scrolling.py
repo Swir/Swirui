@@ -248,8 +248,7 @@ class ScrollView(Widget):
         return children
 
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
-        # Undo the viewport's visual offset and scale before its content translation.
-        # The runtime scales around the viewport center, after translating its children.
+        # Reverse the runtime order: rotation, visual offset, scale, content translation.
         scale = self.visual_scale
         if scale == 0.0:
             # A collapsed viewport has no invertible geometry, even during capture.
@@ -257,6 +256,17 @@ class ScrollView(Widget):
         offset = self.visual_offset
         bounds = self.bounds
         x, y = event.x, event.y
+        rotation = self.visual_rotation
+        if rotation != 0.0:
+            if x is None or y is None:
+                # Inverse rotation needs both axes; never invent a missing coordinate.
+                return replace(event, x=None, y=None)
+            center_x = bounds.x + bounds.width / 2 + offset.x
+            center_y = bounds.y + bounds.height / 2 + offset.y
+            dx, dy = x - center_x, y - center_y
+            cosine, sine = math.cos(rotation), math.sin(rotation)
+            x = center_x + cosine * dx + sine * dy
+            y = center_y - sine * dx + cosine * dy
         if x is not None:
             x = x - offset.x - bounds.x
             if scale != 1.0:
