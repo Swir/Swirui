@@ -1,0 +1,157 @@
+"""Run Aurora's focus timer on a deterministic clock and the null backend."""
+
+import importlib
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from swirui import ThemePackage, Window
+from swirui.platforms import NullPlatformBackend
+from swirui.rendering import NullRenderer, Point
+
+EXAMPLES = Path(__file__).parents[1] / "examples"
+
+
+@pytest.fixture
+def clock():
+    return Mock(return_value=1000.0)
+
+
+@pytest.fixture
+def focus(monkeypatch, clock):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    module = importlib.import_module("aurora_focus")
+    monkeypatch.setattr(module, "decode_image", Mock(return_value=Mock(width=1350, height=1200)))
+    monkeypatch.setattr("aurora_light_studio.decode_image", module.decode_image)
+    monkeypatch.setattr(module, "monotonic", clock)
+    app = module.FocusApp(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    try:
+        app.start()
+        yield app
+    finally:
+        app.stop()
+
+
+def test_pause_preserves_fractional_seconds_and_completion_stops_the_clock(focus, clock):
+    assert focus.time_label.text == "25:00" and focus.ring.value == 100
+    focus.play.emit("click")
+    assert focus.deadline == 2500
+    clock.return_value = 1060.25
+    focus.process_events()
+    assert focus.time_label.text == "24:00"
+    # Pause in the same displayed second as the previous update.
+    clock.return_value = 1060.75
+    focus.play.emit("click")
+    paused = focus.ring.value
+    assert focus.deadline is None and 0 < paused < 100
+    clock.return_value = 2000
+    focus.process_events()
+    assert focus.time_label.text == "24:00" and focus.ring.value == paused
+    focus.play.emit("click")
+    assert focus.deadline == 3439.25
+    clock.return_value = 3439
+    focus.process_events()
+    assert focus.time_label.text == "00:01"
+    clock.return_value = 3439.25
+    focus.process_events()
+    assert focus.deadline is None and focus.ring.value == 0 and focus.time_label.text == "00:00"
+    finished = focus.state.text, focus.play.text
+    clock.return_value += 60
+    focus.process_events()
+    assert (focus.state.text, focus.play.text) == finished and focus.deadline is None
+    focus.play.emit("click")
+    assert focus.deadline == clock.return_value + 1500 and focus.ring.value == 100
+
+
+def test_presets_and_reset_start_a_fresh_interval(focus, clock):
+    for minutes in (5, 50, 25):
+        focus.play.emit("click")
+        clock.return_value += 6
+        focus.process_events()
+        assert focus.ring.value < 100
+        focus.presets[minutes].emit("click")
+        assert focus.deadline is None and focus.ring.value == 100
+        assert focus.time_label.text == f"{minutes:02d}:00"
+    focus.play.emit("click")
+    clock.return_value += 90
+    focus.process_events()
+    focus.clear.emit("click")
+    assert focus.deadline is None and focus.time_label.text == "25:00"
+    assert focus.ring.value == 100
+
+
+def test_theme_changes_and_failed_reloads_preserve_running_session(
+    focus, clock, tmp_path, monkeypatch
+):
+    original = ThemePackage.load(EXAMPLES / "themes" / "laguna.swirui-theme.json")
+    assert focus.package == original
+    focus.play.emit("click")
+    deadline = focus.deadline
+    focus.light.checked = True
+    assert focus.root.theme == original.themes["light"] and focus.deadline == deadline
+
+    path = tmp_path / "Mój motyw.json"
+    package = replace(original, name="Moja Laguna", default_theme="light")
+    package.save(path)
+    choose = Mock(return_value=path)
+    monkeypatch.setattr(Window, "choose_open_file", choose)
+    focus.open_button.emit("click")
+    assert focus.package == package and focus.light.checked and focus.deadline == deadline
+    loaded = focus.note.text
+    choose.return_value = None
+    focus.open_button.emit("click")
+    assert focus.package == package and focus.root.theme == package.default
+    assert focus.deadline == deadline and focus.note.text == loaded
+
+    path.write_text("{", encoding="utf-8")
+    focus.refresh.emit("click")
+    assert focus.package == package and focus.root.theme == package.default
+    assert focus.deadline == deadline and focus.note.text != loaded
+    light = package.default.with_accent("#A75220")
+    edited = replace(package, themes={**package.themes, "light": light})
+    edited.save(path)
+    focus.refresh.emit("click")
+    assert focus.package == edited and focus.root.theme == light and focus.deadline == deadline
+    assert focus.note.text == loaded
+    clock.return_value += 90
+    focus.process_events()
+    assert focus.time_label.text == "23:30"
+
+
+def test_refresh_keeps_the_selected_material_and_respects_a_custom_default(focus, tmp_path):
+    path = tmp_path / "zapis.json"
+    focus.package.save(path)
+    focus.load_theme(path)
+    focus.light.checked = True
+    variants = dict(focus.package.themes)
+    variants["light"] = variants["light"].with_accent("#845611")
+    replace(focus.package, themes=variants).save(path)
+    focus.refresh.emit("click")
+    assert focus.light.checked and focus.root.theme == variants["light"]
+    variants["custom"] = variants["dark"].with_accent("#DAD28D")
+    replace(focus.package, themes=variants, default_theme="custom").save(path)
+    focus.refresh.emit("click")
+    assert not focus.light.enabled and focus.root.theme == variants["custom"]
+
+
+@pytest.mark.parametrize("size", [(600, 300), (840, 520)])
+def test_timer_controls_fit_and_keep_their_hit_targets(focus, size):
+    window = focus.window
+    window.resize(*size)
+    assert (window.width, window.height) == size
+    card = focus.card.bounds
+    assert 0 <= card.x < card.right <= window.width
+    assert 0 <= card.y < card.bottom <= window.height
+    for child in focus.card.children:
+        b = child.bounds
+        assert card.x <= b.x < b.right <= card.right
+        assert card.y <= b.y < b.bottom <= card.bottom
+    for control in (
+        *focus.presets.values(), focus.play, focus.clear, focus.light, focus.open_button,
+        focus.refresh,
+    ):
+        b = control.bounds
+        center = Point(b.x + b.width / 2, b.y + b.height / 2)
+        assert window.scene.hit_test(center).key == control.key
