@@ -95,6 +95,17 @@ full names.
 
 ![The two dark pickers show Approved palettes and distinguish Midnight.py from Sunrise.py in a 700-pixel window](screenshots/compact-picker-paths.png)
 
+### Return to the folder you just left
+
+In the development checkout after beta 7, run `python examples/file_picker_demo.py`.
+Focus either list, select a folder and press **Enter** to open it. Press
+**Backspace** to go up one level. The picker selects the folder you just left
+and scrolls it into view. Press **Enter** to reopen it or use the arrow keys
+to choose a neighboring folder. The same behavior applies to `navigate_parent()`
+in your own app.
+
+![The right picker has returned to Design library with Winter collection selected, while the left picker shows the files inside Winter collection](screenshots/picker-parent-selection.png)
+
 ## Preview a signature color before applying it
 
 In beta 7, open **Settings → Signature color**
