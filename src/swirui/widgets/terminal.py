@@ -30,6 +30,8 @@ _DEFAULT_PROMPT = Color.from_hex("#62E5FF")
 _DEFAULT_CARET = Color.from_hex("#62E5FF")
 
 _ANSI_SGR = re.compile(r"\x1b\[([0-9;]*)m")
+# Keep consecutive text together; only these four C0 controls affect output.
+_OUTPUT_TOKEN = re.compile(r"[^\x00-\x1f]+|[\n\r\b\t]")
 _ANSI_COLORS = {
     30: Color.from_hex("#0D1117"),
     31: Color.from_hex("#FF7B72"),
@@ -445,17 +447,18 @@ class Terminal(Widget):
             )
 
     def _append_plain_output(self, text: str) -> None:
-        for char in text.replace("\r\n", "\n"):
-            if char == "\n":
+        for match in _OUTPUT_TOKEN.finditer(text.replace("\r\n", "\n")):
+            token = match[0]
+            if token == "\n":
                 self._lines.append([])
-            elif char == "\r":
+            elif token == "\r":
                 self._lines[-1] = []
-            elif char == "\b":
+            elif token == "\b":
                 self._erase_output_character()
-            elif char == "\t":
+            elif token == "\t":
                 self._append_span("    ")
-            elif ord(char) >= 0x20:
-                self._append_span(char)
+            else:
+                self._append_span(token)
 
     def _append_span(self, text: str) -> None:
         if not text:
