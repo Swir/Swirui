@@ -211,6 +211,8 @@ class Karta:
                     self.slider.value = percent
                 finally:
                     self.syncing = False
+            if original and self.app.window.focused_component is self.slider:
+                self.app.window.focus_component(self.app.original)
             self.slider.enabled = not original
             mark = "≈" if abs(self.slider.value - percent) > 1e-9 else ""
             self.level.text = f"{mark}{self.slider.value:g}%"
@@ -363,8 +365,10 @@ class Studio(ui.App):
             self.art_slot, self.art_keys = slot, keys
             for card in self.cards:
                 card.levels = [card.values["glow_opacity"]] * 2
-            self.same.visible = False
             self.original.visible = self.gallery_button.visible = True
+            if self.window.focused_component is self.same:
+                self.window.focus_component(self.original)
+            self.same.visible = False
             self.original.checked = False
             self.light.checked = package.default_theme == "light"
             self.refresh()
@@ -374,11 +378,12 @@ class Studio(ui.App):
             return
         with ui.state_transaction():
             self.source = None
+            if self.window.focused_component in (self.original, self.gallery_button):
+                self.window.focus_component(self.open_button)
             self.original.visible = self.gallery_button.visible = False
             self.same.visible = True
             self.light.checked = self.gallery_light
             self.refresh()
-            self.window.focus_component(self.open_button)
 
     def refresh(self, _=None):
         with ui.state_transaction():

@@ -355,3 +355,30 @@ def test_glow_does_not_rebuild_packages_or_palettes_while_dragging(studio, monke
             assert card.surface.theme.surface_style.glow_opacity == level / 100
             assert card.level.text == f"{level}%"
     assert card.package().default == card.surface.theme
+
+
+def test_original_comparison_moves_focus_from_disabled_slider(studio, monkeypatch, tmp_path):
+    _open_sample(studio, monkeypatch, tmp_path)
+    card = studio.cards[1]
+    studio.window.focus_component(card.slider)
+    studio.original.checked = True
+    assert not card.slider.enabled
+    assert studio.window.focused_component is studio.original
+    assert studio.window.focus_next() is studio.light
+    studio.original.checked = False
+    assert card.slider.enabled
+    assert studio.window.focused_component is studio.light
+    assert studio.window.focus_next() is studio.cards[0].slider
+
+
+def test_import_and_gallery_keep_focus_on_available_controls(studio, monkeypatch, tmp_path):
+    studio.window.focus_component(studio.same)
+    _open_sample(studio, monkeypatch, tmp_path)
+    assert studio.window.focused_component is studio.original
+    studio.window.focus_component(studio.light)
+    studio.show_gallery(None)
+    assert studio.window.focused_component is studio.light
+    _open_sample(studio, monkeypatch, tmp_path)
+    studio.window.focus_component(studio.original)
+    studio.show_gallery(None)
+    assert studio.window.focused_component is studio.open_button
