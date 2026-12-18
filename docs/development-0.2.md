@@ -172,6 +172,31 @@ highlight moves from `future_dark` to `oled`. Page Up takes you back.
 Applications using `CommandPalette` or `ContextMenu` get the same keys.
 Paging skips disabled commands and stops at either end of the list.
 
+### Read commands in a narrow popup
+
+The screenshots show the four commands from `examples/context_commands_demo.py`
+in 140-DIP-wide popups with the default row heights. Each shortcut sits below
+its command name. Widening the popup to 280 DIPs puts the shortcuts back in
+a column on the right. For compact rows shorter than 34 DIPs, the name uses
+the available line and the shortcut remains in the accessibility description.
+
+| Context menu with the dark theme | Command palette with the light theme |
+| --- | --- |
+| ![Dark context menu with Ctrl+O below Open workspace](screenshots/compact-command-menu.png) | ![Light command palette with four command names and their shortcuts](screenshots/compact-command-palette.png) |
+
+Run `python examples/context_commands_demo.py`. In either window, Escape
+closes the popup and focuses its launcher. Enter reopens it. In the menu,
+press End to select **Export image**. Scroll back to the first row, close the
+menu and reopen it. **Export image** is visible again.
+
+![A two-row context menu reopened with Export image selected beneath Toggle Grid](screenshots/command-menu-reopen.png)
+
+A palette also reveals the active result when you show it again. In this
+two-row view, typing `ctrl` matches all four shortcuts. After reopening,
+Enter runs **Export image** and you can still edit the selected query text.
+
+![Reopened palette showing the query ctrl and the highlighted Export image command](screenshots/command-palette-reopen.png)
+
 ## Keep long tab captions readable
 
 Run `python examples/responsive_tabs.py` from the beta 6 source checkout.
