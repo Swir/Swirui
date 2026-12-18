@@ -228,8 +228,9 @@ Use a `ThemeSurface` for the card material and projected depth layers.
 The mountain artwork belongs to the example and stays out of the theme file.
 
 **Otwórz…** opens an existing JSON theme in a separate window and leaves
-your unfinished edits in place. You can also launch the editor with a file
-from the command line.
+your unfinished edits in place. If creating the new window or its GPU surface
+fails, Aurora keeps your existing draft and allows you to retry. You can also
+launch the editor with a file from the command line.
 
 ```console
 python examples/aurora_theme_editor.py "my theme.json"

@@ -292,7 +292,14 @@ class Aurora:
             detach = app.on("started", lambda _: fit_to_desktop(app, self.window))
             self.window.on("closed", lambda _: detach())
         mount(self.window, self.root)
-        app.add_window(self.window)
+        try:
+            app.add_window(self.window)
+        except (OSError, RuntimeError):
+            # Adding a running window can fail after registration or GPU surface creation.
+            # Roll back only this editor; the original window and draft must survive.
+            if self.window in app.windows:
+                app.remove_window(self.window)
+            raise
         self.window.on("closed", self.detach)
 
     def detach(self, _event):
@@ -317,6 +324,9 @@ class Aurora:
             return None
         except ValueError:
             self.status.text = "Nieobsługiwany motyw. Sprawdź JSON."
+            return None
+        except RuntimeError:
+            self.status.text = "Nie można utworzyć okna motywu. Spróbuj ponownie."
             return None
         editor.animate()
         return editor
