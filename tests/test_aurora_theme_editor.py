@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from swirui import App, ThemePackage, Window
+from swirui import App, Theme, ThemePackage, Window
 from swirui.platforms import NullPlatformBackend
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "aurora_theme_editor.py"
@@ -99,3 +99,38 @@ def test_opaque_surface_preserves_tint_for_glass_and_reset_keeps_name(editor):
     editor.reset.emit("click")
     assert tint.value == 76 and not editor.light.checked
     assert editor.name.value == "Mgła"
+
+
+def test_material_adjustments_reuse_accent_roles_until_color_changes(editor, monkeypatch):
+    # Warm both appearances before measuring palette authoring calls.
+    editor.package()
+    calls = []
+    original = Theme.with_accent
+
+    def track(theme, color):
+        calls.append(color)
+        return original(theme, color)
+
+    monkeypatch.setattr(Theme, "with_accent", track)
+    editor.window.focus_component(editor.tint)
+    for value in (55, 85, 60):
+        editor.tint.value = value
+        assert editor.card.theme.surface_style.tint_opacity == value / 100
+        assert editor.window.focused_component is editor.tint
+    editor.light.checked = True
+    editor.motion.checked = False
+    package = editor.package()
+    assert package.default == editor.card.theme
+    assert all(theme.reduced_motion for theme in package.themes.values())
+    assert calls == []
+
+    editor.hex_input.value = "#123456"
+    package = editor.package()
+    assert len(calls) == 3
+    assert set(calls) == {"#123456"}
+    assert editor.root.theme.palette.accent == "#123456"
+    assert all(theme.palette.accent == "#123456" for theme in package.themes.values())
+    assert package.default == editor.card.theme
+    editor.tint.value = 70
+    editor.package()
+    assert len(calls) == 3
