@@ -99,6 +99,54 @@ def test_light_studio_and_editor_fit_720p_at_double_scale(monkeypatch):
         studio.stop()
 
 
+@pytest.mark.parametrize("move_to_large_display", [False, True])
+def test_studio_fits_primary_before_surface_creation_and_recovers_preferred_size(
+    monkeypatch, move_to_large_display
+):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    editor = importlib.import_module("aurora_theme_editor")
+    decoder = Mock(return_value=Mock(width=900, height=800))
+    monkeypatch.setattr(editor, "decode_image", decoder)
+    monkeypatch.setattr("swirui.media.decode_image", decoder)
+    backend = NullPlatformBackend()
+    primary = DisplayInfo("laptop", 1280, 720, primary=True, scale=2, work_height=680)
+    large = DisplayInfo("desktop", 1920, 1080)
+    target = large if move_to_large_display else primary
+    monkeypatch.setattr(backend, "displays", lambda: (primary, large))
+    monkeypatch.setattr(backend, "window_display", lambda _: target)
+    monkeypatch.setattr(backend, "window_scale", lambda _: target.scale)
+    renderer = NullRenderer()
+    created = []
+    create_surface = renderer.create_surface
+
+    def record_creation(window):
+        created.append(window.pixel_size)
+        return create_surface(window)
+
+    monkeypatch.setattr(renderer, "create_surface", record_creation)
+    cls = runpy.run_path(str(EXAMPLES / "aurora_light_studio.py"))["Studio"]
+    studio = cls(platform_backend=backend, renderer=renderer)
+    try:
+        window = studio.window
+        window.resize(1000, 500)
+        original = [card.package() for card in studio.cards]
+        studio.start()
+        assert created == [(608, 284) if move_to_large_display else (1216, 568)]
+        expected = (1000, 500) if move_to_large_display else (608, 284)
+        assert (window.width, window.height) == expected
+        client = backend._windows[window.native_handle]
+        surface = renderer.surfaces[window.native_handle.value]
+        assert (client.width, client.height) == window.pixel_size == (surface.width, surface.height)
+        assert studio.open_button.bounds.bottom <= window.height
+        assert [card.package() for card in studio.cards] == original
+        window.resize(600, 280)
+        window.hide()
+        window.show()
+        assert (window.width, window.height) == (600, 280)
+    finally:
+        studio.stop()
+
+
 def test_shared_palette_and_appearance_keep_each_cards_own_glow(studio):
     left, middle, right = studio.cards
     initial = [card.package() for card in studio.cards]

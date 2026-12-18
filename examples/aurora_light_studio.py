@@ -349,7 +349,11 @@ class Studio(ui.App):
         self.refresh()
         self.layout()
         self.window.on("resized", self.layout)
+        self.preferred_size = None
+        self.detach_prepare = self.on("started", self.prepare)
         self.detach_fit = self.window.on("shown", self.first_show)
+        self.window.on("closed", lambda _: self.detach_prepare())
+        self.window.on("closed", lambda _: self.detach_fit())
         ui.mount(self.window, self.root)
 
     @property
@@ -424,9 +428,16 @@ class Studio(ui.App):
                 card.refresh()
             self.note.text = self.tip
 
+    def prepare(self, _):
+        self.detach_prepare()
+        # Fit the primary work area before creating the client and GPU surface.
+        # Remember the requested size in case placement uses a larger display.
+        self.preferred_size = self.window.width, self.window.height
+        fit_to_desktop(self, self.window)
+
     def first_show(self, _):
         self.detach_fit()
-        fit_to_desktop(self, self.window)
+        fit_to_desktop(self, self.window, preferred=self.preferred_size)
 
     def open_editor(self, package):
         editor = None
