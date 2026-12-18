@@ -165,7 +165,10 @@ class Aurora:
         )
         self.status = label("", 14, white=True)
         self.card.add(self.heading, self.caption, self.name, self.motion, self.save)
-        self.root.add(self.sky, self.brand, self.card, self.status)
+        # Przy dużym nachyleniu warstwy i poświata mogą wychodzić poza kartę.
+        self.preview = Panel(bounds=EMPTY, clip_to_bounds=True)
+        self.preview.add(self.sky, self.card, self.brand, self.status)
+        self.root.add(self.preview)
         self.basics = Component("appearance")
         self.effects = Component("effects")
         self.appearance_button = Button("Wygląd", bounds=EMPTY, text_align="center")
@@ -414,7 +417,7 @@ class Aurora:
         track_height = 22 + 14 * room
         with state_transaction():
             self.root.bounds = Rect(0, 0, w, h)
-            self.sky.bounds = Rect(0, 0, left, h)
+            self.preview.bounds = self.sky.bounds = Rect(0, 0, left, h)
             self.brand.bounds = Rect(inset, 12 + 15 * room, left - 2 * inset, 34)
             self.card.bounds = Rect(cx, cy, card_width, card_height)
             self.heading.font_size = 25 + 7 * room

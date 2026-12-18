@@ -162,6 +162,26 @@ def test_effects_preview_export_and_reset(editor, tmp_path):
     assert editor.package() == original
 
 
+def test_extreme_depth_is_clipped_to_the_preview_after_resize(editor):
+    editor.effects_button.emit("click")
+    editor.sliders[1][2].value = 6
+    for key, value in dict(tilt_x=35, tilt_y=-35, depth_spacing=14, glow_radius=60).items():
+        editor.effect_rows[key][2].value = value
+    for width, height in ((650, 380), (1110, 706)):
+        editor.window.resize(width, height)
+        bounds = editor.sky.bounds
+        layers = [
+            (node, clip)
+            for node, _, clip in editor.window.scene.walk_composited()
+            if node.key.startswith(f"{editor.card.key}:depth:")
+        ]
+        assert len(layers) == 6
+        if width == 650:
+            assert any(node.bounds.right > bounds.right for node, _ in layers)
+        assert all(clip == bounds for _, clip in layers)
+        assert bounds.right < editor.effect_rows["tilt_x"][2].bounds.x
+
+
 def test_unsupported_effects_are_disabled_without_losing_their_settings(editor):
     controls = [editor.effect_rows[k][2] for k in ("tilt_x", "tilt_y", "depth_spacing")]
     blur = editor.effect_rows["blur_radius"][2]

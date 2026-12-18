@@ -46,6 +46,34 @@ _FOREGROUND_DISABLED = Color.from_hex("#758792")
 _MARK = Color.from_hex("#F4FAFF")
 
 
+@lru_cache(maxsize=128)
+def _unchecked_outline(theme: Theme, face: Color) -> Color | None:
+    # Only compare opaque linear colors. A transparent face may intentionally
+    # expose an image or custom material beneath it.
+    surface = theme.surface_color("surface")
+    canvas = theme.surface_color("canvas")
+    if face.a != 1 or surface.a != 1 or canvas.a != 1:
+        return None
+
+    def distinct(color: Color) -> bool:
+        return (color.a == 1 and linear_contrast_ratio(color, surface) >= 3
+                and linear_contrast_ratio(color, canvas) >= 3)
+
+    border = theme.surface_color("border")
+    if distinct(face) or border.a != 1:
+        return None
+    if distinct(border):
+        return border
+    # Strengthen the author's border only as far as the palette requires.
+    for target in (theme.surface_color("muted"), theme.surface_color("text")):
+        if distinct(target):
+            for step in range(1, 9):
+                color = mix_linear_colors(border, target, step / 8)
+                if distinct(color):
+                    return color
+    return None
+
+
 class _ToggleControl(_PressableWidget):
     """Shared retained interaction and checked-state model."""
 
@@ -324,14 +352,20 @@ class _ToggleControl(_PressableWidget):
         raise NotImplementedError
 
     def _add_indicator_face(
-        self, root: SceneNode, bounds: Rect, radius: float, suffix: str
+        self, root: SceneNode, bounds: Rect, radius: float, suffix: str, *,
+        position: float | None = None,
     ) -> tuple[Rect, Color]:
-        def layer(name: str, fill: Color) -> None:
+        def layer(name: str, fill: Color, inset: float = 0) -> None:
+            nonlocal bounds, radius
             root.add(SceneNode(
                 key=f"{self.key}:{name}", kind=SceneNodeKind.RECTANGLE, bounds=bounds,
                 fill=fill, corner_radius=CornerRadius.uniform(radius),
                 z_index=1, hit_testable=False,
             ))
+            if inset:
+                bounds = Rect(bounds.x + inset, bounds.y + inset,
+                              bounds.width - 2 * inset, bounds.height - 2 * inset)
+                radius = max(0.0, radius - inset)
 
         if self._focused and self.enabled:
             focus = self._theme.surface_color("focus") if self._theme else _ACCENT_HOVER
@@ -339,14 +373,22 @@ class _ToggleControl(_PressableWidget):
             unit = min(1.0, min(bounds.width, bounds.height) / 8)
             # Keep the entire cue inside even a tightly clipped control. The
             # separator distinguishes focus when a theme uses its accent for both.
-            for name, color, inset in (("focus", focus, 2 * unit), ("focus-gap", gap, unit)):
-                layer(name, color)
-                bounds = Rect(bounds.x + inset, bounds.y + inset,
-                              bounds.width - 2 * inset, bounds.height - 2 * inset)
-                radius = max(0.0, radius - inset)
+            layer("focus", focus, 2 * unit)
+            layer("focus-gap", gap, unit)
         face, ink = self._indicator_paint()
         layer(suffix, face)
-        return bounds, ink
+        footprint = bounds
+        progress = float(self.checked) if position is None else position
+        if self._theme and self.enabled and not self._focused and progress < 1 and face.a == 1:
+            off = self._state_paint(False)[0] if progress else face
+            edge = _unchecked_outline(self._theme, off)
+            if edge is not None:
+                # Inset the rim without moving the thumb or changing its travel.
+                if progress:
+                    edge = mix_linear_colors(edge, self._state_paint(True)[0], progress)
+                layer("outline", edge, min(1.5, min(bounds.width, bounds.height) / 8))
+                layer("inset", face)
+        return footprint, ink
 
     def _indicator_paint(self) -> tuple[Color, Color]:
         return self._state_paint(self.checked)
@@ -657,7 +699,9 @@ class Switch(_ToggleControl):
 
     def _build_indicator(self, root: SceneNode, bounds: Rect) -> None:
         original_size = min(bounds.width, bounds.height)
-        bounds, ink = self._add_indicator_face(root, bounds, bounds.height * 0.5, "track")
+        bounds, ink = self._add_indicator_face(
+            root, bounds, bounds.height * 0.5, "track", position=self._position
+        )
         size = min(bounds.width, bounds.height)
         knob_size = max(0.0, original_size - 6.0) * (size / original_size)
         if knob_size <= 0.0:

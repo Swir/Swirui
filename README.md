@@ -215,6 +215,8 @@ shadow elevation, glow and background blur. Set **Głębia** above zero in
 **Wygląd** to enable the perspective controls. Glass and acrylic support
 blur. **Przywróć** resets both panels and keeps the name you entered.
 The editor adapts its starting size to your display scale and work area.
+At the minimum window size of 650 × 380, the preview clips the decorative
+layers and glow at its edges so they stay clear of the settings.
 
 ![Aurora preview with lavender lighting and tilted layers](docs/screenshots/aurora-effects.png)
 

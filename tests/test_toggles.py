@@ -14,6 +14,7 @@ from swirui import (
     CrossAxisAlignment,
     RadioButton,
     Switch,
+    ThemeSurface,
     Window,
     build_accessibility_tree,
     mount,
@@ -26,6 +27,7 @@ from swirui.platforms import (
     PointerButton,
 )
 from swirui.rendering import Color, Point, Rect, Scene, SceneNode, SceneNodeKind, Size
+from swirui.rendering.geometry import linear_contrast_ratio
 from swirui.widgets import compile_component_scene
 
 
@@ -494,6 +496,47 @@ def test_toggle_text_updates_automatic_accessible_name() -> None:
 
 
 @pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+def test_unchecked_toggle_has_a_distinct_edge_on_themed_surfaces(control):
+    window = Window()
+    card = ThemeSurface(theme=FUTURE_LIGHT, bounds=Rect(0, 0, 240, 90))
+    widget = control("Motion", key="option", bounds=Rect(12, 14, 160, 38))
+    card.add(widget)
+    mount(window, card)
+    face_key = "option:track" if control is Switch else "option:indicator"
+    for theme in (FUTURE_LIGHT, FUTURE_DARK):
+        card.theme = theme
+        face = _node(window.scene, face_key)
+        edge = _node(window.scene, "option:outline")
+        assert not edge.hit_testable and edge.bounds == face.bounds
+        assert linear_contrast_ratio(edge.fill, theme.surface_color("surface")) >= 3
+        assert linear_contrast_ratio(edge.fill, theme.surface_color("canvas")) >= 3
+        assert _node(window.scene, "option:inset").fill == theme.surface_color("raised")
+        widget.emit("pointer_enter")
+        assert _node(window.scene, "option:inset").fill == theme.surface_color("hover")
+        widget.emit("pointer_leave")
+        widget.enabled = False
+        assert _node(window.scene, face_key).fill == theme.surface_color("disabled")
+        assert all(n.key != "option:outline" for n in window.scene.walk())
+        widget.enabled = True
+    window.focus_component(widget)
+    assert _node(window.scene, "option:focus").fill == FUTURE_DARK.surface_color("focus")
+    assert all(n.key != "option:outline" for n in window.scene.walk())
+
+
+def test_toggle_respects_local_contrast_border_and_transparent_faces():
+    palette = replace(FUTURE_LIGHT.palette, border="#31487C")
+    widget = Checkbox("", key="option", bounds=Rect(0, 0, 22, 22),
+                      theme=replace(FUTURE_LIGHT, palette=palette))
+    window = Window()
+    mount(window, Component(theme=FUTURE_DARK).add(widget))
+    assert _node(window.scene, "option:outline").fill == widget.theme.surface_color("border")
+    for raised in ("#112233", "#11223377"):
+        widget.theme = replace(FUTURE_LIGHT, palette=replace(palette, raised=raised))
+        assert _node(window.scene, "option:indicator").fill == widget.theme.surface_color("raised")
+        assert all(n.key != "option:outline" for n in window.scene.walk())
+
+
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
 @pytest.mark.parametrize("checked", [False, True])
 def test_tab_focus_outlines_toggle_without_moving_label_or_hit_target(control, checked):
     window = Window()
@@ -612,6 +655,30 @@ def test_switch_track_uses_current_theme_and_alpha_during_travel():
     assert _node(window.scene, "sync:track").fill == Color(0, 0, 1)
     assert _node(window.scene, "sync:knob").fill == Color(0, 1, 0)
     assert clock.active_count == 0 and switch.checked
+    clock.dispose()
+
+
+def test_switch_outline_moves_with_the_thumb_and_reverses_without_flashing():
+    window = Window()
+    clock = AnimationController(App(), window)
+    theme = replace(FUTURE_DARK.with_accent("#A4ECCF"), motion_duration=1)
+    switch = Switch("Sync", key="sync", bounds=Rect(0, 0, 120, 22), theme=theme,
+                    animations=clock)
+    mount(window, switch)
+    start = _node(window.scene, "sync:outline").fill
+    switch.checked = True
+    clock.tick(.5)
+    middle = _node(window.scene, "sync:outline").fill
+    switch.checked = False
+    assert _node(window.scene, "sync:outline").fill == middle
+    clock.tick(.5)
+    assert _node(window.scene, "sync:outline").fill == start
+    switch.checked = True
+    clock.tick(1)
+    assert all(n.key != "sync:outline" for n in window.scene.walk())
+    end = _node(window.scene, "sync:track").fill
+    for channel in ("r", "g", "b"):
+        assert getattr(start, channel) < getattr(middle, channel) < getattr(end, channel)
     clock.dispose()
 
 
