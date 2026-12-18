@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -663,27 +664,31 @@ class Window(EventEmitter):
         elif event.kind is PlatformEventKind.POINTER_MOVE and scene_target is not None:
             self._hover_input = (event, hit_component_path)
 
-        routed_event = self._route_component_pointer_event(
-            event.kind.value,
-            event,
-            scene_target,
-            scene_path,
-            component_path,
-        )
-        self.emit(
-            event.kind.value,
-            event=event,
-            target=scene_target,
-            path=scene_path,
-            component_target=component_target,
-            component_path=component_path,
-            hit_component_target=hit_component_target,
-            hit_component_path=hit_component_path,
-            pointer_captured=self.pointer_capture_component is not None,
-            routed_event=routed_event,
-        )
+        # A release can change a control and clear its window-level press feedback.
+        # Publish both together, while keeping capture until dispatch has finished.
+        releasing = event.kind is PlatformEventKind.POINTER_UP
+        with state_transaction() if releasing else nullcontext():
+            routed_event = self._route_component_pointer_event(
+                event.kind.value,
+                event,
+                scene_target,
+                scene_path,
+                component_path,
+            )
+            self.emit(
+                event.kind.value,
+                event=event,
+                target=scene_target,
+                path=scene_path,
+                component_target=component_target,
+                component_path=component_path,
+                hit_component_target=hit_component_target,
+                hit_component_path=hit_component_path,
+                pointer_captured=self.pointer_capture_component is not None,
+                routed_event=routed_event,
+            )
 
-        if event.kind is PlatformEventKind.POINTER_UP:
+        if releasing:
             self.release_pointer_capture()
 
     def _clear_hover(self, event: PlatformEvent | None = None) -> None:

@@ -31,6 +31,39 @@ def test_geometry_and_color_primitives() -> None:
     assert CornerRadius.uniform(12).bottom_left == 12
 
 
+def test_scene_nodes_share_only_immutable_geometry_defaults() -> None:
+    a = SceneNode("a", SceneNodeKind.GROUP, Rect(0, 0, 10, 10))
+    b = SceneNode("b", SceneNodeKind.GROUP, a.bounds)
+    assert a.transform is b.transform
+    assert a.corner_radius is b.corner_radius
+    assert a.children is not b.children
+    a.corner_radius = CornerRadius.uniform(3)
+    a.transform = a.transform.translation(3, 2)
+    assert b.corner_radius == CornerRadius() and b.transform.is_identity
+
+
+def test_scene_membership_uses_identity_independent_of_paint_order() -> None:
+    box = Rect(0, 0, 10, 10)
+    root = SceneNode("root", SceneNodeKind.GROUP, box)
+    back = SceneNode("back", SceneNodeKind.GROUP, box, z_index=-1)
+    front = SceneNode("front", SceneNodeKind.GROUP, box)
+    twin = SceneNode("front", SceneNodeKind.GROUP, box)
+    root.add(front, back)
+    assert root.contains(root) and root.contains(front)
+    assert front == twin and not root.contains(twin)
+    assert [item.key for item in root.walk()] == ["root", "back", "front"]
+    assert root.children == [front, back]
+    # Cycle checks must not depend on the recursion limit of the painter's walk.
+    tail = back
+    for i in range(1200):
+        child = SceneNode(str(i), SceneNodeKind.GROUP, box)
+        tail.add(child)
+        tail = child
+    assert root.contains(tail) and not root.contains(twin)
+    with pytest.raises(ValueError, match="cycle"):
+        tail.add(root)
+
+
 def test_render_tree_orders_children_by_z_index() -> None:
     root = RenderNode("root", Rect(0, 0, 100, 100))
     front = RenderNode("front", Rect(0, 0, 10, 10), z_index=10)

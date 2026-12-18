@@ -450,6 +450,13 @@ class App(EventEmitter):
             )
         )
         window._bind_native(self.platform_backend, handle)
+        # Placement can land on a display with a different scale. Reconcile the
+        # client before the first GPU surface, even if the DIP size is unchanged.
+        if window.scale != initial_scale:
+            set_minimum = getattr(self.platform_backend, "set_logical_min_size", None)
+            if callable(set_minimum):
+                set_minimum(handle, window.min_width, window.min_height)
+            self.platform_backend.resize_window(handle, *window.pixel_size)
         self.renderer.create_surface(window)
         self._frame_schedulers[window] = FrameScheduler(self._effective_target_fps(window))
 

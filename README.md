@@ -214,9 +214,11 @@ Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
 shadow elevation, glow and background blur. Set **Głębia** above zero in
 **Wygląd** to enable the perspective controls. Glass and acrylic support
 blur. **Przywróć** resets both panels and keeps the name you entered.
-The editor adapts its starting size to your display scale and work area,
-including the actual monitor on which a new editor window opens. It respects
-the minimum size and does not repeat this adjustment when showing a hidden window.
+Aurora fits each new window to the work area of the monitor it opens on.
+If the primary monitor has less room, the editor can still use its preferred
+1110 × 706 size on a larger display. On Windows the client area and GPU
+surface use the window's actual display scale. Hiding and showing a window
+preserves your manual resize.
 At the minimum window size of 650 × 380, the preview clips the decorative
 layers and glow at its edges so they stay clear of the settings.
 
@@ -249,6 +251,10 @@ corner radius updates both cards while leaving their other differences
 intact. The color picker shares edits only while the two accents match.
 If a file starts with two different accents, each stays independent.
 **Przywróć** restores both designs and keeps the name you entered.
+
+When you release **Animacje** with the pointer, SwirUI updates the switch,
+the card and its pressed appearance together. Try the same action with
+Space to compare the keyboard interaction.
 
 Aurora preserves custom palette roles when the accent stays unchanged,
 along with fonts, author, version, description and any additional variants.

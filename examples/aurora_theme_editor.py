@@ -117,7 +117,7 @@ def label(text, size, *, muted=False, bold=False, white=False):
     )
 
 
-def fit_to_desktop(app, window):
+def fit_to_desktop(app, window, *, preferred=None):
     """Dopasuj rozmiar do monitora okna lub głównego ekranu przed jego utworzeniem."""
     display = window.display
     if display is None:
@@ -125,9 +125,10 @@ def fit_to_desktop(app, window):
         if not displays:
             return
         display = next((item for item in displays if item.primary), displays[0])
+    width, height = preferred or (window.width, window.height)
     window.resize(
-        min(window.width, int(display.effective_work_width / display.scale) - 32),
-        min(window.height, int(display.effective_work_height / display.scale) - 56),
+        min(width, int(display.effective_work_width / display.scale) - 32),
+        min(height, int(display.effective_work_height / display.scale) - 56),
     )
 
 
@@ -297,17 +298,24 @@ class Aurora:
             raise ValueError("Ustawienia poza zakresem Aurory.")
         self.layout()
         self.window.on("resized", self.layout)
-        if app.running:
+        preferred = None
+
+        def prepare(_event=None):
+            nonlocal preferred
+            preferred = self.window.width, self.window.height
             fit_to_desktop(app, self.window)
+
+        if app.running:
+            prepare()
         else:
-            detach = app.on("started", lambda _: fit_to_desktop(app, self.window))
+            detach = app.on("started", prepare)
             self.window.on("closed", lambda _: detach())
         # Windows can place a new window on a monitor other than the primary one.
         # Correct the initial size once the actual display and surface are available.
         def fit_on_first_show(_event):
             detach_fit()
             if self.window.display is not None:
-                fit_to_desktop(app, self.window)
+                fit_to_desktop(app, self.window, preferred=preferred)
 
         detach_fit = self.window.on("shown", fit_on_first_show)
         self.window.on("closed", lambda _: detach_fit())

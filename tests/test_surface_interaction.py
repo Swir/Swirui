@@ -12,6 +12,7 @@ from swirui import (
     Panel,
     SurfaceInteraction,
     SurfaceStyle,
+    Switch,
     ThemeSurface,
     Window,
     mount,
@@ -77,6 +78,69 @@ def test_surface_feedback_uses_real_hit_paths_preserves_children_and_retargets()
         assert effect.progress == 0 and surface.style is authored
         root.theme = FUTURE_LIGHT
         assert surface.effective_theme is FUTURE_LIGHT
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+def test_release_commits_reduced_motion_switch_and_surface_feedback_in_one_scene():
+    app, window, _, surface, _, driver, effect = setup_surface(tilt_degrees=12)
+    motion = Switch("Animations", checked=True, bounds=Rect(70, 150, 180, 40))
+    surface.add(motion)
+    events = []
+
+    def change(event):
+        events.append(("checked", event.data["checked"]))
+        surface.theme = replace(FUTURE_DARK, reduced_motion=not motion.checked)
+
+    def observe(_event):
+        events.append(("scene", motion.checked, surface.theme.reduced_motion, effect.progress))
+
+    motion.on("changed", change)
+    surface.on("pointer_up", lambda _: events.append("bubble"))
+    window.on("pointer_up", lambda _: events.append(("window", effect.progress)))
+    try:
+        pointer(window, PlatformEventKind.POINTER_DOWN, 90, 170)
+        driver.tick(1)
+        assert motion.pressed and effect.progress == .35
+        window.on("scene_changed", observe)
+        pointer(window, PlatformEventKind.POINTER_UP, 90, 170)
+        assert events == [
+            ("checked", False), "bubble", ("window", 1), ("scene", False, True, 1),
+        ]
+        assert not motion.pressed and driver.active_count == 0
+    finally:
+        effect.dispose()
+        driver.dispose()
+        app.stop()
+
+
+def test_cancelled_release_keeps_routing_and_capture_until_after_the_window_event():
+    app, window, _, surface, button, driver, effect = setup_surface()
+    events = []
+
+    def cancel(event):
+        events.append("capture")
+        event.prevent_default()
+        event.stop_propagation()
+        button.text = "Cancelled"
+
+    def observe(event):
+        assert event.data["routed_event"].default_prevented
+        assert event.data["pointer_captured"] and window.pointer_capture_component is button
+        events.append("window")
+
+    try:
+        window.capture_pointer(button)
+        surface.on("pointer_up", cancel, capture=True)
+        button.on("pointer_up", lambda _: events.append("target"))
+        window.on("pointer_up", observe)
+        window.on("scene_changed", lambda _: events.append("scene"))
+        button.on("pointer_capture_lost", lambda _: events.append("lost"))
+        pointer(window, PlatformEventKind.POINTER_UP, 400, 260)
+        assert events == ["capture", "window", "scene", "lost"]
+        assert window.pointer_capture_component is None
     finally:
         effect.dispose()
         driver.dispose()

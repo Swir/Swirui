@@ -621,11 +621,22 @@ def test_current_choices_have_accessible_descriptions(editor):
 
 
 @pytest.mark.parametrize("running", [False, True])
-def test_initial_size_uses_the_actual_window_display(editor, monkeypatch, running):
+@pytest.mark.parametrize(
+    "primary_scale, target_scale, expected",
+    [(1, 2, (928, 444)), (2, 1, (1110, 706)), (1, 1.5, (1110, 706))],
+)
+def test_initial_size_uses_the_actual_window_display(
+    editor, monkeypatch, running, primary_scale, target_scale, expected
+):
     app = editor.app
     backend = app.platform_backend
-    primary = DisplayInfo("primary", 3840, 2160, primary=True, scale=1.0)
-    secondary = DisplayInfo("secondary", 1920, 1080, scale=2.0, work_height=1000)
+    primary = DisplayInfo(
+        "primary", 1920, 1080, primary=True, scale=primary_scale, work_height=1000
+    )
+    if target_scale == 2:
+        secondary = DisplayInfo("secondary", 1920, 1080, scale=target_scale, work_height=1000)
+    else:
+        secondary = DisplayInfo("secondary", 3840, 2160, scale=target_scale)
     monkeypatch.setattr(backend, "displays", lambda: (primary, secondary))
     monkeypatch.setattr(backend, "window_display", lambda _: secondary)
     monkeypatch.setattr(backend, "window_scale", lambda _: secondary.scale)
@@ -636,8 +647,15 @@ def test_initial_size_uses_the_actual_window_display(editor, monkeypatch, runnin
         app.start()
     window = opened.window
     assert window.display == secondary
-    assert window.scale == 2.0
-    assert (window.width, window.height) == (928, 444)
+    assert window.scale == target_scale
+    assert (window.width, window.height) == expected
+    client = backend._windows[window.native_handle]
+    assert (client.min_width, client.min_height) == (
+        round(window.min_width * target_scale),
+        round(window.min_height * target_scale),
+    )
+    surface = app.renderer.surfaces[window.native_handle.value]
+    assert (client.width, client.height) == window.pixel_size == (surface.width, surface.height)
     assert window.pixel_width <= secondary.effective_work_width
     assert window.pixel_height <= secondary.effective_work_height
     assert opened.reset.bounds.bottom <= window.height

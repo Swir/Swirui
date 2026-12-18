@@ -200,6 +200,11 @@ class Win32PlatformBackend(_LegacyWin32PlatformBackend):
             raise OSError(self._last_error(), "GetClientRect failed for SwirUI.")
         return (max(0, int(rect.right - rect.left)), max(0, int(rect.bottom - rect.top)))
 
+    def set_logical_min_size(self, handle: NativeWindowHandle, width: int, height: int) -> None:
+        """Restore the requested DIP minimum after mixed-DPI window placement."""
+        self._require_window(handle)
+        self._logical_min_client_sizes[handle] = (width, height)
+
     def resize_window(self, handle: NativeWindowHandle, width: int, height: int) -> None:
         """Resize the renderable client area to exact physical-pixel dimensions."""
 

@@ -146,6 +146,13 @@ class NullPlatformBackend:
         spec = self._require_window(handle)
         self._windows[handle] = replace(spec, title=title)
 
+    def set_logical_min_size(self, handle: NativeWindowHandle, width: int, height: int) -> None:
+        spec = self._require_window(handle)
+        scale = self.window_scale(handle)
+        self._windows[handle] = replace(
+            spec, min_width=max(1, round(width * scale)), min_height=max(1, round(height * scale))
+        )
+
     def resize_window(self, handle: NativeWindowHandle, width: int, height: int) -> None:
         spec = self._require_window(handle)
         self._windows[handle] = replace(spec, width=width, height=height)
