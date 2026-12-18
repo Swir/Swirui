@@ -226,6 +226,28 @@ theme to a root component in your own app with
 `root.theme = ThemePackage.load("aurora.json").default`.
 Use a `ThemeSurface` for the card material and projected depth layers.
 The mountain artwork belongs to the example and stays out of the theme file.
+
+**Otwórz…** opens an existing JSON theme in a separate window and leaves
+your unfinished edits in place. You can also launch the editor with a file
+from the command line.
+
+```console
+python examples/aurora_theme_editor.py "my theme.json"
+```
+
+**Przywróć** returns to the settings you opened and keeps your current name.
+Matching light and dark accents stay linked. If the file uses different
+accents, the color picker edits only the visible variant. Other appearance
+settings, such as depth and motion, are shared. The editor preserves custom
+palette roles when the accent stays unchanged, along with fonts, author,
+version, description and any additional variants. It checks both appearances
+before opening and rejects files that would lose settings in the controls.
+Use `ThemePackage.load(path)` directly for other package layouts.
+
+To use the Windows file picker in your own app, call
+`window.choose_open_file(extension="json")` on a running window.
+It returns a path or `None` on cancellation. The app decides how to read it.
+
 The [slider benchmark](benchmarks/aurora_sliders.py) counts scene updates
 and measures CPU time during a sweep across 100 tint values.
 

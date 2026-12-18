@@ -1,6 +1,8 @@
 """Exercise the example on the null backend, including its JSON export."""
 
 import runpy
+import sys
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -8,6 +10,7 @@ import pytest
 
 from swirui import App, Theme, ThemePackage, Window, build_accessibility_tree
 from swirui.platforms import DisplayInfo, NullPlatformBackend
+from swirui.rendering import WgpuRenderer
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "aurora_theme_editor.py"
 
@@ -39,6 +42,197 @@ def test_tint_change_never_exposes_a_stale_preview(editor):
     )
     editor.tint.value = 81
     assert scenes == [(81, "81%", 0.81)]
+
+
+def test_disabled_effect_releases_focus_before_tab(editor):
+    editor.show_effects(True)
+    editor.window.focus_component(editor.effect_rows["tilt_x"][2])
+    editor.sliders[1][2].value = 0
+    assert editor.window.focused_component is editor.effects_button
+    assert editor.window.focus_next() is editor.effect_rows["elevation"][2]
+    editor.window.focus_component(editor.effect_rows["blur_radius"][2])
+    editor.change(kind="solid")
+    assert editor.window.focused_component is editor.effects_button
+    editor.show_effects(False)
+    editor.change(kind="glass")
+    editor.window.focus_component(editor.tint)
+    editor.change(kind="solid")
+    assert editor.window.focused_component is editor.appearance_button
+
+
+def custom_package(editor):
+    initial = editor.package()
+    light = initial.themes["light"]
+    # A user can author independent accent roles, fonts and non-visual metadata.
+    light = replace(
+        light,
+        palette=replace(light.palette, accent="#abcdefFF", focus="#346789"),
+        font_family="Arial",
+        surface_style=replace(light.surface_style, glow_opacity=0.32, grain_samples=23),
+    )
+    return ThemePackage(
+        "Łąka",
+        {**initial.themes, "light": light, "night": initial.default},
+        "dark",
+        version="1.2.3",
+        author="Żółw",
+        description="Zachowaj ustawienia",
+    )
+
+
+def test_reopen_preserves_inactive_palette_and_metadata(editor, tmp_path, monkeypatch):
+    original = custom_package(editor)
+    path = tmp_path / "Światło w górach.json"
+    original.save(path)
+    original_bytes = path.read_bytes()
+    editor.name.value = "Szkic"
+    editor.hex_input.value = "#F"
+    monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+    opened = editor.open_theme()
+    assert opened.window is not editor.window and opened.package() == original
+    assert editor.name.value == "Szkic" and editor.hex_input.value == "#F"
+    opened.light.checked = True
+    assert opened.hex_input.value == "#ABCDEF" and opened.valid_accent()
+    assert opened.card.theme == original.themes["light"]
+    opened.light.checked = False
+    assert opened.package() == original
+    opened.effect_rows["tilt_y"][2].value = 25
+    destination = tmp_path / "Kopia.json"
+    monkeypatch.setattr(Window, "choose_save_file", Mock(return_value=destination))
+    opened.save.emit("click")
+    expected = dict(original.themes)
+    for key in ("dark", "light"):
+        variant = expected[key]
+        expected[key] = replace(variant, surface_style=replace(variant.surface_style, tilt_y=25))
+    assert ThemePackage.load(destination) == replace(original, themes=expected)
+    assert path.read_bytes() == original_bytes
+    opened.window.close()
+    assert editor.app.windows == [editor.window]
+
+
+def test_independent_accents_reset_and_keep_unfinished_hex(editor):
+    source = custom_package(editor)
+    opened = type(editor)(editor.app, editor.app.renderer, source)
+    opened.light.checked = True
+    opened.hex_input.value = "#F"
+    assert not opened.light.enabled
+    opened.hex_input.value = "#812345"
+    assert opened.light.enabled
+    opened.light.checked = False
+    assert opened.package().default == source.default
+    assert opened.package().themes["light"].palette.accent == "#812345"
+    opened.light.checked = True
+    opened.hex_input.value = "#aBcDEF"
+    assert opened.card.theme == source.themes["light"]
+    opened.name.value = "Nowy tytuł"
+    opened.change(kind="acrylic", accent="#726546")
+    opened.reset.emit("click")
+    assert opened.package() == replace(source, name="Nowy tytuł")
+
+
+def test_reopen_links_matching_accents_and_restores_solid(editor):
+    editor.change(kind="solid")
+    editor.motion.checked = False
+    editor.light.checked = True
+    original = editor.package()
+    opened = type(editor)(editor.app, editor.app.renderer, original)
+    assert opened.package() == original and not opened.tint.enabled
+    opened.change(accent="#BB33CC", kind="glass")
+    assert all(t.palette.accent == "#BB33CC" for t in opened.package().themes.values())
+    opened.tint.value = 95
+    opened.motion.checked = True
+    opened.light.checked = False
+    opened.reset.emit("click")
+    assert opened.package() == original
+    opened.change(kind="glass")
+    assert opened.tint.value == 76
+
+
+def test_reopening_solid_preserves_inactive_tint_and_generated_palette_cache(editor, monkeypatch):
+    editor.change(kind="solid")
+    original = editor.package()
+    styles = {
+        key: replace(t, surface_style=replace(t.surface_style, tint_opacity=0.83))
+        for key, t in original.themes.items()
+    }
+    original = replace(original, themes=styles)
+    opened = type(editor)(editor.app, editor.app.renderer, original)
+    assert opened.tint.value == 100 and not opened.tint.enabled
+    opened.change(kind="glass")
+    opened.change(kind="solid")
+    assert opened.package() == original
+    opened.hex_input.value = "#185348"
+    opened.package()
+    monkeypatch.setattr(Theme, "with_accent", Mock(side_effect=AssertionError))
+    opened.light.checked = True
+    opened.effect_rows["depth_spacing"][2].value = 4
+    assert opened.package().default == opened.card.theme
+
+
+def test_open_from_command_line_reports_bad_json_before_running_app(tmp_path, monkeypatch):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}", encoding="utf-8")
+    main = runpy.run_path(str(EXAMPLE))["main"]
+    monkeypatch.setattr(App, "run", Mock(side_effect=AssertionError))
+    with pytest.raises(SystemExit) as failure:
+        main([str(bad)])
+    assert failure.value.code == 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_opening_a_second_gpu_window_keeps_the_first_draft_and_shared_art(tmp_path, monkeypatch):
+    app = App(renderer=WgpuRenderer())
+    try:
+        first = runpy.run_path(str(EXAMPLE))["Aurora"](app, app.renderer)
+        first.animate()
+        app.start()
+        path = tmp_path / "Łąka.json"
+        custom_package(first).save(path)
+        first.hex_input.value = "#FD"
+        initial = app.renderer._contexts[first.window.native_handle.value]
+        monkeypatch.setattr(Window, "choose_open_file", Mock(return_value=path))
+        first.open_button.emit("click")
+        app.process_events()
+        original, second = app.windows
+        assert original is first.window and first.hex_input.value == "#FD"
+        assert app.renderer._contexts[original.native_handle.value] is initial
+        other = app.renderer._contexts[second.native_handle.value]
+        assert other is not initial
+        original.close()
+        app.process_events()
+        assert app.windows == [second] and len(app.renderer._contexts) == 1
+        app.renderer.render(second, second.root)
+        width, height, data = other.read_scene_rgba()
+        assert (width, height) == (second.pixel_width, second.pixel_height)
+        assert len(data) == width * height * 4 and app.renderer.last_image_count > 0
+    finally:
+        app.stop()
+
+
+def test_open_cancel_and_bad_package_keep_current_edits(editor, tmp_path, monkeypatch):
+    editor.name.value = "Niezapisana praca"
+    old = editor.package()
+    path = tmp_path / "example.json"
+    dialog = Mock(return_value=None)
+    monkeypatch.setattr(Window, "choose_open_file", dialog)
+    editor.open_button.emit("click")
+    assert not editor.status.text
+    dialog.return_value = path
+    editor.open_button.emit("click")
+    assert editor.status.text
+    path.write_text("{}", encoding="utf-8")
+    editor.open_button.emit("click")
+    assert editor.status.text
+    for invalid in (
+        replace(old.default, palette=replace(old.default.palette, accent="#ABCDEF00")),
+        replace(old.default, control_radius=8.5),
+        replace(old.default, surface_style=None),
+        replace(old.default, surface_style=replace(old.default.surface_style, tilt_x=7)),
+    ):
+        replace(old, themes={**old.themes, "light": invalid}).save(path)
+        editor.open_button.emit("click")
+        assert editor.status.text and editor.package() == old
+        assert editor.app.windows == [editor.window]
 
 
 def test_export_uses_the_preview_for_both_appearances(editor, tmp_path, monkeypatch):

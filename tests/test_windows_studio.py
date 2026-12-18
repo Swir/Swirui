@@ -10,7 +10,7 @@ from swirui.studio import Studio
 from swirui.studio_comparison import AppearanceComparison, bind_comparison
 
 
-def _exercise_save_dialog(target, progress):
+def _exercise_file_dialog(target, progress, opening):
     import ctypes
     import threading
 
@@ -31,7 +31,7 @@ def _exercise_save_dialog(target, progress):
     user32.GetDlgItem.argtypes, user32.GetDlgItem.restype = [hwnd, ctypes.c_int], hwnd
     user32.SendMessageW.argtypes = [hwnd, uint, ctypes.c_size_t, ctypes.c_void_p]
     user32.PostMessageW.argtypes = [hwnd, uint, ctypes.c_size_t, ctypes.c_ssize_t]
-    title = "SwirUI theme export test"
+    title = "SwirUI theme import test" if opening else "SwirUI theme export test"
     suggested = "studio-theme.json"
     app = App(title, renderer=NullRenderer())
     window = app.add_window(Window(width=320, height=200))
@@ -48,12 +48,13 @@ def _exercise_save_dialog(target, progress):
         def find_filename(child, _):
             nonlocal edit
             if (read(user32.GetClassNameW, child) == "Edit"
-                    and read(user32.GetWindowTextW, child) in (suggested, "studio-theme")):
+                    and (opening or read(user32.GetWindowTextW, child)
+                         in (suggested, "studio-theme"))):
                 edit = child
                 return 0
             return 1
 
-        progress.value = "waiting for the owned Save dialog" if accept else "waiting for Cancel"
+        progress.value = "waiting for the owned dialog" if accept else "waiting for Cancel"
         while not finished.is_set():
             dialog = user32.GetLastActivePopup(owner)
             if (dialog and dialog != owner and user32.GetWindow(dialog, 4) == owner
@@ -63,18 +64,21 @@ def _exercise_save_dialog(target, progress):
                     progress.value = "waiting for the dialog to close after Cancel"
                     user32.PostMessageW(dialog, 0x0010, 0, 0)  # WM_CLOSE
                     return
-                progress.value = "waiting for the Save button"
+                progress.value = "waiting for the OK button"
                 ok = user32.GetDlgItem(dialog, 1)
                 if ok and user32.IsWindowEnabled(ok):
                     progress.value = "waiting for the filename field"
                     if edit is None:
-                        user32.EnumChildWindows(dialog, find_filename, 0)
+                        # cmb13 is the Explorer-style common dialog's filename combo.
+                        parent = user32.GetDlgItem(dialog, 0x047C) if opening else dialog
+                        if parent:
+                            user32.EnumChildWindows(parent, find_filename, 0)
                     if edit:
                         progress.value = "entering the Unicode destination"
                         # EM_SETSEL + EM_REPLACESEL trigger the same edit notifications as typing.
-                        typed = str(target.with_suffix(""))
+                        typed = str(target if opening else target.with_suffix(""))
                         if read(user32.GetWindowTextW, edit) == typed:
-                            progress.value = "waiting for the dialog to close after Save"
+                            progress.value = "waiting for the dialog to close after OK"
                             user32.PostMessageW(dialog, 0x0111, 1, ok)  # BN_CLICKED, IDOK
                             return
                         user32.SendMessageW(edit, 0x00B1, 0, -1)
@@ -90,7 +94,10 @@ def _exercise_save_dialog(target, progress):
             )
             thread.start()
             try:
-                result = window.choose_save_file(suggested, title=title)
+                if opening:
+                    result = window.choose_open_file(extension="json", title=title)
+                else:
+                    result = window.choose_save_file(suggested, title=title)
             finally:
                 finished.set()
                 thread.join(2)
@@ -101,24 +108,30 @@ def _exercise_save_dialog(target, progress):
                 assert result.parent.samefile(target.parent), (result, target)
             else:
                 assert result is None, f"Cancel returned {result!r}"
-            assert not target.exists()
+            if opening:
+                assert target.read_bytes() == b"{}"
+            else:
+                assert not target.exists()
     finally:
         app.stop()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Save As dialog required")
-def test_owned_save_dialog_cancels_and_returns_unicode_json_path(tmp_path):
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows common dialogs required")
+@pytest.mark.parametrize("opening", [False, True], ids=["save", "open"])
+def test_owned_dialog_cancels_and_returns_unicode_json_path(tmp_path, opening):
     from multiprocessing import get_context
 
     context = get_context("spawn")
     progress = context.Array("u", 100)
     progress.value = "starting the native window"
-    child = context.Process(target=_exercise_save_dialog,
-                            args=(tmp_path / "Zażółć motif.json", progress))
+    target = tmp_path / "Zażółć motif.json"
+    if opening:
+        target.write_bytes(b"{}")
+    child = context.Process(target=_exercise_file_dialog, args=(target, progress, opening))
     child.start()
     try:
         child.join(35)
-        assert child.exitcode == 0, f"Windows Save As failed while {progress.value}"
+        assert child.exitcode == 0, f"Windows file dialog failed while {progress.value}"
     finally:
         if child.is_alive():
             child.kill()

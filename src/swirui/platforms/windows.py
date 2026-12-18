@@ -38,7 +38,7 @@ from .base import NativeWindowSpec
 from .events import ColorScheme, NativeWindowHandle, PlatformEvent, PlatformEventKind
 from .windows_appearance import read_app_color_scheme
 from .windows_clipboard import Win32TextClipboard
-from .windows_files import choose_save_file
+from .windows_files import choose_open_file, choose_save_file
 
 _WM_GETMINMAXINFO = 0x0024
 _WM_SETTINGCHANGE = 0x001A
@@ -92,6 +92,12 @@ class Win32PlatformBackend(_LegacyWin32PlatformBackend):
     def get_clipboard_text(self, handle: NativeWindowHandle) -> str | None:
         self._require_window(handle)
         return self._clipboard.read_text(handle.value)
+
+    def choose_open_file(
+        self, handle: NativeWindowHandle, extension: str, title: str,
+    ) -> Path | None:
+        self._require_window(handle)
+        return choose_open_file(handle.value, extension, title)
 
     def choose_save_file(self, handle: NativeWindowHandle, name: str, title: str) -> Path | None:
         self._require_window(handle)

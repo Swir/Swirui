@@ -1,9 +1,11 @@
 """Aurora. Edytor motywów zbudowany w SwirUI dla Windows x64."""
 
+import argparse
 import re
 from contextlib import ExitStack
 from dataclasses import replace
 from math import sin
+from pathlib import Path
 from random import Random
 
 from swirui import (
@@ -42,6 +44,7 @@ ACCENTS = {
 }
 MATERIALS = {"glass": "Szkło", "acrylic": "Akryl", "solid": "Mat"}
 EMPTY = Rect(0, 0, 1, 1)
+DEFAULT_STYLE = SurfaceStyle(grain_samples=64)
 PANEL = replace(FUTURE_DARK, control_radius=11).with_accent(ACCENTS["Mięta"])
 
 
@@ -127,22 +130,39 @@ def fit_to_desktop(app, window):
 
 
 class Aurora:
-    def __init__(self, app, renderer):
-        self.window = app.add_window(
-            Window(
-                title="Aurora · SwirUI",
-                width=1110,
-                height=706,
-                min_width=650,
-                min_height=380,
-            )
+    def __init__(self, app, renderer, package=None, *, artwork=None):
+        self.app = app
+        self.source = package
+        self.variants = (FUTURE_DARK, FUTURE_LIGHT)
+        self.initial_colors = (ACCENTS["Mięta"],) * 2
+        if package is not None:
+            variants = {"dark", "light"}
+            if package.default_theme not in variants or not variants.issubset(package.themes):
+                raise ValueError("Wymagane są warianty dark i light.")
+            self.variants = (package.themes["dark"], package.themes["light"])
+            for theme in self.variants:
+                if theme.surface_style is None or any(
+                    theme.surface_color(role).a != 1 for role in ("accent", "canvas")
+                ):
+                    raise ValueError("Wymagany materiał i kryjące kolory.")
+            self.initial_colors = tuple(t.palette.accent[:7].upper() for t in self.variants)
+        self.linked = self.initial_colors[0] == self.initial_colors[1]
+        self.colors = list(self.initial_colors)
+        self.window = Window(
+            title=f"Aurora · {package.name}" if package else "Aurora · SwirUI",
+            width=1110,
+            height=706,
+            min_width=650,
+            min_height=380,
         )
-        art = night_sky()
-        art.register_frame(renderer, "aurora")
+        if artwork is None:
+            artwork = night_sky()
+            artwork.register_frame(renderer, "aurora")
+        self.artwork = artwork
         self.sky = Image(
             "aurora",
-            pixel_width=art.width,
-            pixel_height=art.height,
+            pixel_width=artwork.width,
+            pixel_height=artwork.height,
             bounds=EMPTY,
             fit=ImageFit.COVER,
             accessible_name="Zorza nad górami",
@@ -153,7 +173,7 @@ class Aurora:
         self.heading = label("Twój motyw", 32, bold=True)
         self.caption = label("Nazwa motywu", 15)
         self.name = Input(
-            "Zorza polarna",
+            package.name if package else "Zorza polarna",
             bounds=EMPTY,
             font_size=17,
             accessible_name="Nazwa motywu",
@@ -167,7 +187,16 @@ class Aurora:
         self.card.add(self.heading, self.caption, self.name, self.motion, self.save)
         # Przy dużym nachyleniu warstwy i poświata mogą wychodzić poza kartę.
         self.preview = Panel(bounds=EMPTY, clip_to_bounds=True)
-        self.preview.add(self.sky, self.card, self.brand, self.status)
+        self.open_button = Button(
+            "Otwórz…",
+            bounds=EMPTY,
+            variant=ButtonVariant.SECONDARY,
+            font_size=15,
+            text_align="center",
+            accessible_name="Otwórz motyw w nowym oknie",
+        )
+        self.open_button.on("click", self.open_theme)
+        self.preview.add(self.sky, self.card, self.brand, self.status, self.open_button)
         self.root.add(self.preview)
         self.basics = Component("appearance")
         self.effects = Component("effects")
@@ -239,7 +268,7 @@ class Aurora:
         }
         self.light = Switch("Jasny wariant", bounds=EMPTY)
         self.root.add(self.light, self.reset)
-        self.light.on("changed", self.change)
+        self.light.on("changed", self.switch_variant)
         self.motion.on("changed", self.change)
         self.reset.on("click", self.restore)
         self.save.on("click", self.export)
@@ -247,12 +276,14 @@ class Aurora:
         self.name.on("changed", self.edit_name)
         self.hex_input.on("changed", self.edit_accent)
         self.accent = ACCENTS["Mięta"]
-        self._cached_accent: str | None = None
-        self._accent_bases: dict[Theme, Theme] = {}
+        self._accent_bases: dict[Theme, tuple[str, Theme]] = {}
         self.material = "glass"
         self.tint = self.sliders[2][2]
         self.translucent_tint = self.tint.value
-        self.change(accent=ACCENTS["Mięta"])
+        self.restore()
+        # Check both variants, including inactive fields, before attaching a window.
+        if package is not None and self.package() != package:
+            raise ValueError("Ustawienia poza zakresem Aurory.")
         self.layout()
         self.window.on("resized", self.layout)
         if app.running:
@@ -261,6 +292,34 @@ class Aurora:
             detach = app.on("started", lambda _: fit_to_desktop(app, self.window))
             self.window.on("closed", lambda _: detach())
         mount(self.window, self.root)
+        app.add_window(self.window)
+        self.window.on("closed", self.detach)
+
+    def detach(self, _event):
+        if len(self.app.windows) > 1 and self.window in self.app.windows:
+            self.app.remove_window(self.window)
+
+    def animate(self):
+        clock = AnimationController(self.app, self.window)
+        feedback = SurfaceInteraction(clock, self.card, tilt_degrees=12)
+        self.window.on("closed", lambda _: feedback.dispose())
+        self.window.on("closed", lambda _: clock.dispose())
+
+    def open_theme(self, _event=None):
+        try:
+            path = self.window.choose_open_file(extension="json", title="Otwórz motyw SwirUI")
+            if not path:
+                return None
+            package = ThemePackage.load(path)
+            editor = Aurora(self.app, self.app.renderer, package, artwork=self.artwork)
+        except (NotImplementedError, OSError):
+            self.status.text = "Nie można otworzyć pliku motywu."
+            return None
+        except ValueError:
+            self.status.text = "Nieobsługiwany motyw. Sprawdź JSON."
+            return None
+        editor.animate()
+        return editor
 
     def show_effects(self, show):
         hidden = self.basics if show else self.effects
@@ -292,29 +351,38 @@ class Aurora:
         slider.on("changed", update)
         return title_label, value_label, slider, initial
 
-    def _accent_base(self, base: Theme) -> Theme:
-        # Material and motion edits do not change the generated contrast roles.
-        # Keep only the current accent, including its light and dark variants.
-        if self._cached_accent != self.accent:
-            self._accent_bases.clear()
-            self._cached_accent = self.accent
-        if base not in self._accent_bases:
-            self._accent_bases[base] = base.with_accent(self.accent)
-        return self._accent_bases[base]
+    def _accent_base(self, base: Theme, color: str) -> Theme:
+        # One cached color for each of the two variants and the control panel.
+        cached = self._accent_bases.get(base)
+        if cached is None or cached[0] != color:
+            cached = (color, base.with_accent(color))
+            self._accent_bases[base] = cached
+        return cached[1]
 
     def theme(self, light):
         radius, depth, tint = (s.value for _, _, s, _ in self.sliders)
         effects = {key: row[2].value for key, row in self.effect_rows.items()}
-        style = SurfaceStyle(
+        base = self.variants[light]
+        original = base.surface_style
+        glow = effects["glow_radius"] / 180
+        opacity = tint / 100
+        if original is not None:
+            if original.glow_radius == effects["glow_radius"]:
+                glow = original.glow_opacity
+            if original.kind == self.material == "solid":
+                opacity = original.tint_opacity
+        style = replace(
+            original or DEFAULT_STYLE,
             kind=self.material,
-            tint_opacity=tint / 100,
+            tint_opacity=opacity,
             depth_layers=int(depth),
-            glow_opacity=effects["glow_radius"] / 180,
-            grain_samples=64,
+            glow_opacity=glow,
             **effects,
         )
+        if self.source is None or self.colors[light] != self.initial_colors[light]:
+            base = self._accent_base(base, self.colors[light])
         return replace(
-            self._accent_base(FUTURE_LIGHT if light else FUTURE_DARK),
+            base,
             surface_style=style,
             control_radius=radius,
             reduced_motion=not self.motion.checked,
@@ -325,7 +393,10 @@ class Aurora:
             self.status.text = ""
 
     def edit_accent(self, _event):
-        if not self.valid_accent():
+        valid = self.valid_accent()
+        # Switching between independent accents must not replace an unfinished draft.
+        self.light.enabled = self.linked or valid
+        if not valid:
             self.status.text = "Wpisz sześć cyfr HEX, np. #72E7CA."
             return
         color = "#" + self.hex_input.value.strip().lstrip("#").upper()
@@ -336,6 +407,15 @@ class Aurora:
     def valid_accent(self):
         return re.fullmatch(r"#?[0-9a-fA-F]{6}", self.hex_input.value.strip()) is not None
 
+    def switch_variant(self, _event):
+        self.change(accent=None if self.linked else self.colors[self.light.checked])
+
+    def enable_slider(self, slider, enabled):
+        if not enabled and self.window.focused_component is slider:
+            tab = self.effects_button if self.effects.visible else self.appearance_button
+            self.window.focus_component(tab)
+        slider.enabled = enabled
+
     def change(self, _event=None, *, accent=None, kind=None, sync_field=True):
         with state_transaction():
             if kind is not None and kind != self.material:
@@ -345,11 +425,14 @@ class Aurora:
                 elif self.material == "solid":
                     self.tint.value = self.translucent_tint
                 self.material = kind
-                self.tint.enabled = kind != "solid"
-                self.effect_rows["blur_radius"][2].enabled = kind != "solid"
+                self.enable_slider(self.tint, kind != "solid")
+                self.enable_slider(self.effect_rows["blur_radius"][2], kind != "solid")
             if accent is not None:
                 self.accent = accent
-                self.root.theme = self._accent_base(PANEL)
+                self.colors[self.light.checked] = accent
+                if self.linked:
+                    self.colors[not self.light.checked] = accent
+                self.root.theme = self._accent_base(PANEL, accent)
                 for color, button in self.swatches.items():
                     selected = color == self.accent
                     button.text = "✓" if selected else ""
@@ -359,28 +442,46 @@ class Aurora:
             if self.valid_accent():
                 self.status.text = ""
             for key in ("tilt_x", "tilt_y", "depth_spacing"):
-                self.effect_rows[key][2].enabled = self.sliders[1][2].value > 0
+                self.enable_slider(self.effect_rows[key][2], self.sliders[1][2].value > 0)
             self.card.theme = self.theme(self.light.checked)
             for material, button in self.kinds.items():
                 selected = material == self.material
                 button.variant = ButtonVariant.PRIMARY if selected else ButtonVariant.SECONDARY
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
-    def restore(self, _event):
+    def restore(self, _event=None):
+        original = self.source.default if self.source else None
+        style = original.surface_style if original else None
         with state_transaction():
-            self.change(accent=ACCENTS["Mięta"], kind="glass")
-            for _, _, slider, initial in (*self.sliders, *self.effect_rows.values()):
-                slider.value = initial
-            self.light.checked = False
-            self.motion.checked = True
+            self.colors = list(self.initial_colors)
+            self.light.checked = bool(self.source and self.source.default_theme == "light")
+            self.motion.checked = not original.reduced_motion if original else True
+            self.change(
+                accent=self.colors[self.light.checked], kind=style.kind if style else "glass"
+            )
+            self.sliders[0][2].value = original.control_radius if original else self.sliders[0][3]
+            self.sliders[1][2].value = style.depth_layers if style else self.sliders[1][3]
+            self.translucent_tint = self.sliders[2][3]
+            if self.material != "solid":
+                self.tint.value = (
+                    round(style.tint_opacity * 100) if style else self.translucent_tint
+                )
+            for key, (_, _, slider, initial) in self.effect_rows.items():
+                slider.value = getattr(style, key) if style else initial
             self.change()
 
     def package(self):
-        return ThemePackage(
-            self.name.value.strip(),
-            {"dark": self.theme(False), "light": self.theme(True)},
-            "light" if self.light.checked else "dark",
-        )
+        name = self.name.value.strip()
+        variants = {"dark": self.theme(False), "light": self.theme(True)}
+        default = "light" if self.light.checked else "dark"
+        if self.source is not None:
+            return replace(
+                self.source,
+                name=name,
+                themes={**self.source.themes, **variants},
+                default_theme=default,
+            )
+        return ThemePackage(name, variants, default)
 
     def export(self, _event):
         if not self.valid_accent():
@@ -403,6 +504,8 @@ class Aurora:
                 self.status.text = ""
         except (NotImplementedError, OSError):
             self.status.text = "Błąd zapisu. Wybierz inny folder."
+        except ValueError:
+            self.status.text = "Motyw przekracza limit pliku JSON."
 
     def layout(self, _event=None):
         w, h = self.window.width, self.window.height
@@ -425,7 +528,8 @@ class Aurora:
         with state_transaction():
             self.root.bounds = Rect(0, 0, w, h)
             self.preview.bounds = self.sky.bounds = Rect(0, 0, left, h)
-            self.brand.bounds = Rect(inset, 12 + 15 * room, left - 2 * inset, 34)
+            self.brand.bounds = Rect(inset, 12 + 15 * room, left - 2 * inset - 110, 34)
+            self.open_button.bounds = Rect(left - inset - 100, 12 + 15 * room, 100, 34)
             self.card.bounds = Rect(cx, cy, card_width, card_height)
             self.heading.font_size = 25 + 7 * room
             self.heading.bounds = Rect(cx + inset, cy + 15 + 12 * room, inner, 36 + 12 * room)
@@ -467,16 +571,20 @@ class Aurora:
             self.reset.bounds = Rect(x + width - 100, bottom, 100, 34 + 4 * room)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Aurora · edytor motywów SwirUI")
+    parser.add_argument("theme", nargs="?", type=Path, help="Plik JSON z motywem Aurory")
+    args = parser.parse_args(argv)
     renderer = WgpuRenderer()
     app = App("Aurora", renderer=renderer)
     with ExitStack() as resources:
         resources.callback(app.stop)
-        editor = Aurora(app, renderer)
-        clock = AnimationController(app, editor.window)
-        resources.callback(clock.dispose)
-        feedback = SurfaceInteraction(clock, editor.card, tilt_degrees=12)
-        resources.callback(feedback.dispose)
+        try:
+            package = ThemePackage.load(args.theme) if args.theme else None
+            editor = Aurora(app, renderer, package)
+        except (OSError, ValueError) as error:
+            parser.error(f"Nie można otworzyć motywu. {error}")
+        editor.animate()
         return app.run()
 
 

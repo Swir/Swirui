@@ -114,6 +114,21 @@ class Window(EventEmitter):
                 self.emit("_text_metrics_changed")
                 self.root.invalidate(reason="text_editing_geometry")
 
+    def choose_open_file(self, *, extension: str = "", title: str = "Open") -> Path | None:
+        """Choose one existing file in the owned Windows dialog, or None on cancel.
+
+        Supply a bare extension such as ``json`` for an initial file filter.
+        The caller reads and validates the file. Unsupported backends raise
+        NotImplementedError.
+        """
+        if (extension and not extension.isalnum()) or "\0" in title:
+            raise ValueError("Use a bare alphanumeric extension and a title without NULs.")
+        choose = getattr(self._platform_backend, "choose_open_file", None)
+        if self.native_handle is None or not callable(choose):
+            raise NotImplementedError("This window has no native Open dialog.")
+        source: Path | None = choose(self.native_handle, extension, title)
+        return source
+
     def choose_save_file(self, suggested_name: str, *, title: str = "Save As") -> Path | None:
         """Choose a destination in the owned Windows dialog. Cancel returns None.
 
