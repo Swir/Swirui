@@ -19,6 +19,39 @@ def _node(scene: Scene, key: str) -> SceneNode:
     return next(node for node in scene.walk() if node.key == key)
 
 
+def test_scene_hooks_follow_each_component_instance_without_reusing_bound_methods():
+    viewport = Rect(0, 0, 640, 360)
+    root = Component("root")
+    views = [Component(key=key) for key in ("left", "right")]
+    calls = []
+    for view in views:
+        root.add(view)
+        view.add(Label("Preview", key=view.key + "-text", bounds=viewport))
+
+    def attach(view):
+        def build():
+            calls.append(("build", view.key))
+            return SceneNode(view.key, SceneNodeKind.GROUP, viewport)
+
+        def prepare(children):
+            calls.append(("children", children[0].key))
+            return children
+
+        view.prepare_layout = lambda bounds: calls.append(("layout", bounds))
+        view.build_scene_node = build
+        view.prepare_scene_children = prepare
+
+    for view in views:
+        attach(view)
+        scene = compile_component_scene(root, width=640, height=360)
+        assert _node(scene, view.key).bounds == viewport
+        assert calls == [
+            ("layout", viewport), ("build", view.key), ("children", view.key + "-text")
+        ]
+        view.prepare_layout = view.build_scene_node = view.prepare_scene_children = None
+        calls.clear()
+
+
 def test_label_compiles_to_native_text_scene_and_invalidates_root() -> None:
     root = Component("root", key="root")
     label = Label(

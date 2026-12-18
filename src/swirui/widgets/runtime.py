@@ -85,16 +85,18 @@ def _compile_component(
         return None
 
     effective_enabled = ancestors_enabled and component.enabled
-    if isinstance(component, SceneLayoutPreparer):
-        prepare_layout = not isinstance(component, Widget) or component._layout_preparation_needed(
-            viewport
-        )
-        if prepare_layout:
-            component.prepare_layout(viewport)
-            if isinstance(component, Widget):
-                component._mark_layout_prepared(viewport)
+    # Resolve each optional hook once. Protocol checks repeatedly inspect
+    # attributes on every node, including leaves without any layout hooks.
+    prepare_layout = getattr(component, "prepare_layout", None)
+    if callable(prepare_layout) and (
+        not isinstance(component, Widget) or component._layout_preparation_needed(viewport)
+    ):
+        prepare_layout(viewport)
+        if isinstance(component, Widget):
+            component._mark_layout_prepared(viewport)
 
-    visual_node = component.build_scene_node() if isinstance(component, SceneRenderable) else None
+    build = getattr(component, "build_scene_node", None)
+    visual_node: SceneNode | None = build() if callable(build) else None
     descendant_viewport = visual_node.bounds if visual_node is not None else viewport
 
     child_nodes = tuple(
@@ -114,8 +116,9 @@ def _compile_component(
         if not effective_enabled:
             for part in visual_node.walk():
                 part.hit_testable = False
-        if isinstance(component, SceneChildPreparer):
-            child_nodes = component.prepare_scene_children(child_nodes)
+        prepare_children = getattr(component, "prepare_scene_children", None)
+        if callable(prepare_children):
+            child_nodes = prepare_children(child_nodes)
         visual_node.add(*child_nodes)
         if isinstance(component, Widget):
             scale = component.visual_scale
