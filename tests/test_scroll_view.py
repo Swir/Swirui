@@ -326,6 +326,60 @@ def test_nested_scroll_view_routes_local_pointer_coordinates():
     assert positions == [(45, 70), (65, 180), (135, 90)]
 
 
+@pytest.mark.parametrize("interval", [False, True])
+@pytest.mark.parametrize("scale", [1.0, 0.75])
+def test_slider_drag_inside_transformed_scroll_view(interval, scale):
+    window = Window(width=480, height=320)
+    window.scale = 2.0
+    outer = ScrollView(bounds=Rect(60, 40, 300, 200), content_width=400,
+                       content_height=400, scroll_x=30, scroll_y=80)
+    inner = ScrollView(bounds=Rect(50, 100, 250, 100), content_width=320,
+                       content_height=220, scroll_x=20, scroll_y=50)
+    outer.visual_scale = scale
+    outer.visual_offset = Point(12, 8)
+    inner.visual_scale = scale
+    inner.visual_offset = Point(-6, 4)
+    bounds = Rect(30, 60, 218, 40)
+    slider = (RangeSlider(bounds=bounds, lower_value=25, upper_value=75) if interval
+              else Slider(bounds=bounds, value=25))
+    inner.add(slider)
+    outer.add(inner)
+    mount(window, outer)
+    changes = []
+    slider.on("changed", changes.append)
+    track = _node(window.scene, f"{slider.key}:track").bounds
+
+    def pointer(kind, value):
+        window._apply_platform_event(PlatformEvent(
+            kind, NativeWindowHandle(1), x=(track.x + track.width * value / 100) * 2,
+            y=(track.y + track.height / 2) * 2, button=PointerButton.LEFT,
+        ))
+
+    def value():
+        return slider.lower_value if isinstance(slider, RangeSlider) else slider.value
+
+    pointer(PlatformEventKind.POINTER_DOWN, 25)
+    assert window.pointer_capture_component is slider
+    assert value() == 25 and not changes
+    pointer(PlatformEventKind.POINTER_MOVE, 45)
+    assert value() == 45
+    pointer(PlatformEventKind.POINTER_UP, 55)
+    assert value() == 55 and len(changes) == 2
+    assert window.pointer_capture_component is None
+    if isinstance(slider, RangeSlider):
+        assert slider.upper_value == 75
+
+    # A viewport may collapse while it owns a drag. Its release must still
+    # end capture, without guessing a coordinate from non-invertible geometry.
+    pointer(PlatformEventKind.POINTER_DOWN, 55)
+    assert window.pointer_capture_component is slider
+    inner.visual_scale = 0.0
+    pointer(PlatformEventKind.POINTER_MOVE, 65)
+    pointer(PlatformEventKind.POINTER_UP, 65)
+    assert value() == 55 and len(changes) == 2
+    assert window.pointer_capture_component is None
+
+
 def test_scroll_view_keyboard_navigation_rebuilds_scene_and_exposes_semantics() -> None:
     window = Window(width=420, height=280)
     root = Component("root")

@@ -248,11 +248,29 @@ class ScrollView(Widget):
         return children
 
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
-        # Invert the same translation applied during scene compilation.
+        # Undo the viewport's visual offset and scale before its content translation.
+        # The runtime scales around the viewport center, after translating its children.
+        scale = self.visual_scale
+        if scale == 0.0:
+            # A collapsed viewport has no invertible geometry, even during capture.
+            return replace(event, x=None, y=None)
+        offset = self.visual_offset
+        bounds = self.bounds
+        x, y = event.x, event.y
+        if x is not None:
+            x = x - offset.x - bounds.x
+            if scale != 1.0:
+                half_width = bounds.width / 2
+                x = (x - half_width) / scale + half_width
+        if y is not None:
+            y = y - offset.y - bounds.y
+            if scale != 1.0:
+                half_height = bounds.height / 2
+                y = (y - half_height) / scale + half_height
         return replace(
             event,
-            x=None if event.x is None else event.x - self.bounds.x + self._scroll_x,
-            y=None if event.y is None else event.y - self.bounds.y + self._scroll_y,
+            x=None if x is None else x + self._scroll_x,
+            y=None if y is None else y + self._scroll_y,
         )
 
     def _on_key_down(self, event: Event) -> None:
