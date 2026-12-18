@@ -7,6 +7,7 @@ import pytest
 from swirui import Calendar, DatePicker, TimePicker
 from swirui.core import AccessibilityRole
 from swirui.rendering import Rect
+from swirui.widgets.measurement import measure_line_width
 
 
 def test_calendar_visible_grid_selection_and_month_navigation() -> None:
@@ -87,6 +88,57 @@ def test_calendar_range_validation_and_clamping() -> None:
         calendar.date_at_cell(6, 0)
 
 
+@pytest.mark.parametrize(("width", "month", "year"), [
+    (336, "September 2026", None),
+    (168, "Sep 2026", None),
+    (100, "Sep", "2026"),
+])
+def test_calendar_keeps_the_year_between_month_navigation_buttons(width, month, year):
+    calendar = Calendar(
+        bounds=Rect(11, 17, width, 246), selected_date=date(2026, 9, 21), key="date",
+    )
+    nodes = {node.key: node for node in calendar.build_scene_node().walk()}
+    title = nodes["date:month-title"]
+    assert title.text == month
+    labels = [title]
+    if year is None:
+        assert "date:month-year" not in nodes
+    else:
+        year_label = nodes["date:month-year"]
+        assert year_label.text == year and title.bounds.bottom <= year_label.bounds.y
+        labels.append(year_label)
+    for label in labels:
+        assert nodes["date:prev"].bounds.right <= label.bounds.x
+        assert label.bounds.right <= nodes["date:next"].bounds.x
+        assert label.bounds.x + label.bounds.width / 2 == pytest.approx(11 + width / 2)
+        assert measure_line_width(label.text, label.font_size, label.font_family, 1, None) <= (
+            label.bounds.width
+        )
+
+
+@pytest.mark.parametrize("width", [196, 392])
+def test_calendar_centers_grid_labels_in_their_own_columns(width: int) -> None:
+    calendar = Calendar(
+        bounds=Rect(13, 17, width, 246), selected_date=date(2026, 10, 28),
+        first_weekday=6, key="month",
+    )
+    nodes = {node.key: node for node in calendar.build_scene_node().walk()}
+    for index, day in enumerate(calendar.visible_dates()):
+        row, column = divmod(index, 7)
+        cell = calendar.cell_bounds(row, column)
+        label = nodes[f"month:cell:{index}:label"]
+        assert label.text == str(day.day)
+        assert label.bounds.x + label.bounds.width / 2 == pytest.approx(cell.x + cell.width / 2)
+        assert label.bounds.y + label.bounds.height / 2 == pytest.approx(cell.y + cell.height / 2)
+        assert cell.x <= label.bounds.x and label.bounds.right <= cell.right
+    for column, weekday in enumerate(("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")):
+        label = nodes[f"month:weekday:{column}"]
+        cell = calendar.cell_bounds(0, column)
+        assert label.text == weekday
+        assert label.bounds.x + label.bounds.width / 2 == pytest.approx(cell.x + cell.width / 2)
+        assert label.bounds.bottom <= cell.y
+
+
 def test_date_picker_adjustment_scene_and_accessibility() -> None:
     picker = DatePicker(
         bounds=Rect(0.0, 0.0, 300.0, 62.0),
@@ -136,6 +188,36 @@ def test_time_picker_steps_wraps_and_accessibility() -> None:
     assert snapshot.value_text == "00:00:58"
     assert snapshot.column_count == 3
     assert snapshot.children[1].selected is True
+
+
+@pytest.mark.parametrize(("control", "kwargs"), [
+    (DatePicker, {"value": date(2026, 10, 16)}),
+    (TimePicker, {"value": time(10, 30, 58), "show_seconds": True}),
+    (TimePicker, {"value": time(10, 30)}),
+])
+def test_segment_text_fits_a_compact_row_after_resize(control, kwargs):
+    picker = control(bounds=Rect(12, 8, 360, 64), **kwargs)
+    original = picker.accessibility_snapshot()
+    count = len(original.children)
+    for width, height in ((360, 32), (count * 41, 28), (360, 64)):
+        picker.bounds = Rect(12, 8, width, height)
+        nodes = {node.key: node for node in picker.build_scene_node().walk()}
+        for i, segment in enumerate(original.children):
+            value = nodes[f"{picker.key}:segment:{i}:value"]
+            label = nodes.get(f"{picker.key}:segment:{i}:label")
+            assert value.text == segment.value_text
+            assert value.bounds.y >= picker.bounds.y and value.bounds.bottom <= picker.bounds.bottom
+            assert picker.bounds.x + i * width / count <= value.bounds.x
+            assert value.bounds.right <= picker.bounds.x + (i + 1) * width / count
+            if height == 64:
+                assert label.bounds.bottom <= value.bounds.y
+            elif width == 360:
+                assert label.text == segment.name.upper()
+                assert label.bounds.x >= value.bounds.right
+                assert label.bounds.y < value.bounds.bottom
+            else:
+                assert label is None
+        assert picker.accessibility_snapshot() == original
 
 
 def test_time_picker_validates_steps() -> None:
