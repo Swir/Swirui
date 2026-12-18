@@ -30,13 +30,15 @@ tile = Tile(
 mount(window, tile)
 
 controller = AnimationController(app, window)
-controller.play(
-    RotateTransition(
-        tile,
-        math.tau,
-        duration=2.0,
-        easing=linear,
+try:
+    controller.play(
+        RotateTransition(
+            tile,
+            math.tau,
+            duration=2.0,
+            easing=linear,
+        )
     )
-)
-
-app.run()
+    app.run()
+finally:
+    controller.dispose()
