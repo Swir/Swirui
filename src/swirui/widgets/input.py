@@ -649,10 +649,13 @@ class _TextInputBase(Widget):
 
     def _content_bounds(self) -> Rect:
         width = max(0.0, self.bounds.width - (2.0 * self._padding))
-        height = max(0.0, self.bounds.height - (2.0 * self._padding))
         if self._multiline:
+            height = max(0.0, self.bounds.height - (2.0 * self._padding))
             return Rect(self.bounds.x + self._padding, self.bounds.y + self._padding, width, height)
-        line_height = min(height, self._line_height())
+        # A compact field can give up vertical padding before clipping glyphs.
+        # Keep the same viewport for text, cursor, selection and hit testing.
+        inset = min(2.0, self._padding)
+        line_height = min(max(0.0, self.bounds.height - 2 * inset), self._line_height())
         y = self.bounds.y + max(0.0, (self.bounds.height - line_height) * 0.5)
         return Rect(self.bounds.x + self._padding, y, width, line_height)
 

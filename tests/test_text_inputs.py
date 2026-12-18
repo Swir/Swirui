@@ -118,6 +118,26 @@ def test_cocoa_select_all_respects_modifier_and_capture_handlers(kind):
         runtime.unmount()
 
 
+@pytest.mark.parametrize("field", [Input, PasswordInput])
+def test_compact_single_line_reserves_text_before_vertical_padding(field):
+    window = Window()
+    bounds = Rect(8, 18, 98, 26)
+    edit = field("Księżyc", key="hex", bounds=bounds, font_size=14, padding=9)
+    mount(window, edit)
+    window.focus_component(edit)
+    edit.select(1, 3)
+    viewport = _node(window.scene, "hex:text-viewport").bounds
+    assert viewport.x == 17 and viewport.width == 80
+    assert viewport.height == pytest.approx(14 * 1.3)
+    assert viewport.y + viewport.height / 2 == pytest.approx(bounds.y + bounds.height / 2)
+    for key in ("hex:text", "hex:caret", "hex:selection"):
+        item = _node(window.scene, key).bounds
+        assert (item.y, item.height) == (viewport.y, viewport.height)
+    edit.bounds = Rect(8, 18, 98, 14)
+    small = _node(window.scene, "hex:text-viewport").bounds
+    assert edit.bounds.y <= small.y < small.bottom <= edit.bounds.bottom
+
+
 def test_input_compiles_retained_textbox_placeholder_and_semantics() -> None:
     root = Component("root")
     field = Input(
