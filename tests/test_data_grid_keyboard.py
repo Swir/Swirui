@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from swirui import DataGrid, DataGridColumn, Window, mount
+from swirui import FUTURE_DARK, FUTURE_LIGHT, DataGrid, DataGridColumn, Panel, Window, mount
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Rect
 
@@ -61,6 +61,42 @@ def test_pointer_selection_establishes_cell_cursor_from_visual_column() -> None:
     assert grid.active_column_key == "name"
     assert grid.active_cell == (0, "name", "Item 0")
     runtime.unmount()
+
+
+def test_themed_focus_tracks_the_visible_cell_without_covering_the_header() -> None:
+    window = Window(width=420, height=220)
+    grid = _grid(width=220)
+    panel = Panel(bounds=Rect(0, 0, 420, 220), theme=FUTURE_DARK)
+    panel.add(grid)
+    runtime = mount(window, panel)
+
+    def focus_top() -> Rect:
+        nodes = grid.build_scene_node().walk()
+        return next(node.bounds for node in nodes if node.key == "jobs:theme-focus:0")
+
+    try:
+        window.focus_component(grid)
+        assert focus_top() == Rect(20, 20, 220, 3)
+        grid.activate_cell(0, "name", ensure_visible=False)
+        assert focus_top() == Rect(100, 60, 140, 3)
+        grid.scroll_by(12)
+        grid.scroll_horizontal_by(120)
+        assert focus_top() == Rect(20, 60, 140, 3)
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x27)
+        )
+        panel.theme = FUTURE_LIGHT
+        assert focus_top() == Rect(100, 60, 140, 3)
+        assert all(
+            node.fill == FUTURE_LIGHT.surface_color("focus") and not node.hit_testable
+            for node in grid.build_scene_node().walk() if ":theme-focus:" in node.key
+        )
+        grid.scroll_by(90)
+        assert focus_top() == Rect(20, 20, 220, 3)
+        window.focus_component(None)
+        assert not any(":theme-focus:" in node.key for node in grid.build_scene_node().walk())
+    finally:
+        runtime.unmount()
 
 
 def test_left_right_navigation_preserves_row_and_scrolls_active_column_visible() -> None:

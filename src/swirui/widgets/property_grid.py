@@ -14,6 +14,7 @@ from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
+from ._text_input import strip_key_controls
 from .base import Widget
 
 PropertyValue: TypeAlias = str | int | float | bool | None
@@ -181,21 +182,34 @@ class PropertyGrid(Widget):
 
     def set_items(self, items: Sequence[PropertyItem]) -> PropertyGrid:
         normalized = _validate_items(items)
-        if normalized == self._items:
+        # Python considers 1, 1.0 and True equal, but they use different editors.
+        if normalized == self._items and all(
+            type(old.value) is type(new.value)
+            for old, new in zip(self._items, normalized, strict=True)
+        ):
             return self
-        selected_key = None if self.selected_item is None else self.selected_item.key
-        editing_key = None if self.editing_item is None else self.editing_item.key
+        selected = self.selected_item
+        editing = self.editing_item
         self._items = normalized
-        self._selected_index = _index_for_key(normalized, selected_key)
+        self._selected_index = _index_for_key(normalized, selected.key) if selected else None
         if self._selected_index is None and normalized:
             self._selected_index = 0
-        self._editing_index = _index_for_key(normalized, editing_key)
-        if self._editing_index is not None and normalized[self._editing_index].read_only:
-            self._editing_index = None
-        if self._editing_index is None:
-            self._edit_buffer = ""
-        else:
-            self._edit_buffer = _format_value(normalized[self._editing_index].value)
+        if editing is not None:
+            self._editing_index = _index_for_key(normalized, editing.key)
+            updated = self.editing_item
+            if (
+                updated is None
+                or updated.read_only
+                or _resolved_kind(updated) is PropertyEditorKind.BOOLEAN
+            ):
+                self._editing_index = None
+                self._edit_buffer = ""
+            elif (
+                updated.value != editing.value
+                or type(updated.value) is not type(editing.value)
+                or _resolved_kind(updated) != _resolved_kind(editing)
+            ):
+                self._edit_buffer = _format_value(updated.value)
         self._sync_accessibility()
         self.invalidate(reason="items")
         return self
@@ -244,6 +258,8 @@ class PropertyGrid(Widget):
         if _resolved_kind(item) is PropertyEditorKind.BOOLEAN:
             return self.toggle_selected()
         assert self._selected_index is not None
+        if self._editing_index == self._selected_index:
+            return self
         self._editing_index = self._selected_index
         self._edit_buffer = _format_value(item.value)
         self._sync_accessibility()
@@ -592,7 +608,7 @@ class PropertyGrid(Widget):
         platform_event = _platform_event(event, PlatformEventKind.TEXT_INPUT)
         if not self.enabled or self._editing_index is None or platform_event is None:
             return
-        text = platform_event.text
+        text = strip_key_controls(platform_event.text or "")
         if not text or any(character in "\r\n\t" for character in text):
             return
         self.set_edit_buffer(self._edit_buffer + text)
@@ -723,10 +739,8 @@ def _validate_items(items: Sequence[PropertyItem]) -> tuple[PropertyItem, ...]:
 
 def _index_for_key(
     items: Sequence[PropertyItem],
-    key: Hashable | None,
+    key: Hashable,
 ) -> int | None:
-    if key is None:
-        return None
     return next((index for index, item in enumerate(items) if item.key == key), None)
 
 
