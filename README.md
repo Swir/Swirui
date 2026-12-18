@@ -705,8 +705,14 @@ or Ctrl+C to copy the current color with its opacity. [Try a brand color](https:
 In this checkout, macOS uses Command+V and Command+C. X11 uses Ctrl+V and Ctrl+C
 with the clipboard provider supplied to the window. Use Up and Down to select a
 channel, then Left and Right to adjust it before copying the color.
+
+In the development checkout after beta 7, a short bar marks the channel that the
+arrow keys adjust. Click a channel name or its numeric readout to select it
+without changing the color. Its caption stays readable even when your accent matches the
+picker surface. [See the active channel in Palette notebook](docs/development-0.2.md#find-the-active-color-channel).
 Checkerboards show transparency,
-and dragging a channel continues outside the control until release or loss of capture.
+and grabbing a channel handle keeps its exact value until you move it. You can
+drag outside the control and release there.
 
 `python examples/workbench_gallery.py` combines a docked code editor, notes, inspector
 and local command console. PropertyGrid/Inspector and DockWorkspace inherit normal
