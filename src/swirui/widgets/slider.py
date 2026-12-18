@@ -171,6 +171,19 @@ class _SliderBase(Widget):
         if self.mounted_window is not None:
             self.mounted_window._request_keyboard_focus_reveal(self)
 
+    def _keyboard_target(self, current: float, event: Event) -> float | None:
+        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
+        if (event.default_prevented or not self.enabled or native is None
+                or native.ctrl or native.alt or native.meta):
+            return None
+        # A capture handler can redirect focus or detach the original target.
+        if "window" in event.data:
+            window = self.mounted_window
+            if (window is None or event.data["window"] is not window or event.source is not self
+                    or window.focused_component is not self or not window.can_focus(self)):
+                return None
+        return self._keyboard_value(current, native.editing_key_code)
+
     def on_unmount(self, window: Window) -> None:
         window.release_pointer_capture(self)
         super().on_unmount(window)
@@ -194,6 +207,11 @@ class _SliderBase(Widget):
         path = event.data.get("component_path", ())
         if any(not item.enabled or not item.visible for item in path):
             return
+        if "window_event" in event.data and (
+            window is None or path != window._component_path_for_component(self)
+            or (self.focusable and window.focused_component is not self)
+        ):
+            return
         self._dragging = True
         if window is not None:
             window.capture_pointer(self)
@@ -209,7 +227,8 @@ class _SliderBase(Widget):
 
     def _on_pointer_move(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
-        if self._dragging and self.enabled and native is not None and native.x is not None:
+        if (self._dragging and self.enabled and not event.default_prevented
+                and native is not None and native.x is not None):
             self._update_drag(self._drag_value(native.x), event)
 
     def _on_pointer_up(self, event: Event) -> None:
@@ -218,7 +237,7 @@ class _SliderBase(Widget):
             return
         self._dragging = False
         with state_transaction():
-            if self.enabled and native.x is not None:
+            if self.enabled and not event.default_prevented and native.x is not None:
                 self._update_drag(self._drag_value(native.x), event)
             self.invalidate(reason="pointer_up")
 
@@ -463,10 +482,7 @@ class Slider(_SliderBase):
         self._set_value(value, input_event=event)
 
     def _on_key_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or native is None or native.ctrl or native.alt or native.meta:
-            return
-        target = self._keyboard_value(self._value, native.editing_key_code)
+        target = self._keyboard_target(self._value, event)
         if target is None:
             return
         self._set_value(target, input_event=event)
@@ -691,11 +707,8 @@ class RangeSlider(_SliderBase):
         self._apply_thumb_value(self._drag_thumb, snapped, event)
 
     def _on_key_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or native is None or native.ctrl or native.alt or native.meta:
-            return
         current = self._lower_value if self._active_thumb == "lower" else self._upper_value
-        target = self._keyboard_value(current, native.editing_key_code)
+        target = self._keyboard_target(current, event)
         if target is None:
             return
         self._apply_thumb_value(self._active_thumb, target, event)

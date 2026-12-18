@@ -137,16 +137,30 @@ class Component(EventEmitter):
 
     def _invalidate_availability(self, reason: str, available: bool) -> None:
         window = self._mounted_window
-        if not available and window is not None and window.focused_component is not None:
-            # A control may be restored before release. End its gesture now,
-            # walking only the focus path, without moving logical focus.
-            path = window._component_path_for_component(window.focused_component)
-            if any(node is self for node in path):
+        if not available and window is not None and (
+            window.focused_component is not None or window.pointer_capture_component is not None
+        ):
+            # Capture can belong to a non-focusable control. Cancel both gestures
+            # before a branch can be restored, without moving logical focus.
+            focused = window.focused_component
+            captured = window.pointer_capture_component
+            path = window._component_path_for_component(focused)
+            cancel_press = any(node is self for node in path)
+            if captured is focused:
+                release_capture = cancel_press
+            else:
+                release_capture = captured is not None and any(
+                    node is self for node in window._component_path_for_component(captured)
+                )
+            if cancel_press or release_capture:
                 from .state import state_transaction
 
                 with state_transaction():
-                    for node in reversed(path):
-                        node.emit("_cancel_press", window=window)
+                    if release_capture:
+                        window.release_pointer_capture(captured)
+                    if cancel_press:
+                        for node in reversed(path):
+                            node.emit("_cancel_press", window=window)
                     self.invalidate(reason=reason)
                 return
         self.invalidate(reason=reason)
