@@ -88,8 +88,23 @@ class FocusApp(ui.App):
         self.reset(25)
         self.layout()
         self.window.on("resized", self.layout)
-        self.on("started", lambda _: fit_to_desktop(self, self.window))
+        self.preferred_size = None
+        self.detach_prepare = self.on("started", self.prepare)
+        self.detach_fit = self.window.on("shown", self.first_show)
+        self.window.on("closed", lambda _: self.detach_prepare())
+        self.window.on("closed", lambda _: self.detach_fit())
         ui.mount(self.window, self.root)
+
+    def prepare(self, _event):
+        self.detach_prepare()
+        # Fit the primary display before creating the GPU surface, but retain the
+        # requested size until native placement reveals the actual display.
+        self.preferred_size = self.window.width, self.window.height
+        fit_to_desktop(self, self.window)
+
+    def first_show(self, _event):
+        self.detach_fit()
+        fit_to_desktop(self, self.window, preferred=self.preferred_size)
 
     def appearance(self, _event=None):
         key = "light" if self.light.checked else "dark"

@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from swirui import ThemePackage, Window
-from swirui.platforms import NullPlatformBackend
+from swirui.platforms import DisplayInfo, NullPlatformBackend
 from swirui.rendering import NullRenderer, Point
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -155,3 +155,41 @@ def test_timer_controls_fit_and_keep_their_hit_targets(focus, size):
         b = control.bounds
         center = Point(b.x + b.width / 2, b.y + b.height / 2)
         assert window.scene.hit_test(center).key == control.key
+
+
+@pytest.mark.parametrize("placement", ["primary", "larger", "smaller"])
+def test_timer_first_show_fits_actual_display_and_preserves_later_resize(
+    monkeypatch, placement
+):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    module = importlib.import_module("aurora_focus")
+    decoder = Mock(return_value=Mock(width=1350, height=1200))
+    monkeypatch.setattr(module, "decode_image", decoder)
+    monkeypatch.setattr("aurora_light_studio.decode_image", decoder)
+    backend = NullPlatformBackend()
+    small = DisplayInfo("laptop", 1280, 720, primary=placement != "smaller",
+                        scale=2, work_height=680)
+    large = DisplayInfo("desktop", 1920, 1080, primary=placement == "smaller")
+    target = large if placement == "larger" else small
+    monkeypatch.setattr(backend, "displays", lambda: (small, large))
+    monkeypatch.setattr(backend, "window_display", lambda _: target)
+    monkeypatch.setattr(backend, "window_scale", lambda _: target.scale)
+    renderer = NullRenderer()
+    app = module.FocusApp(platform_backend=backend, renderer=renderer)
+    try:
+        window = app.window
+        window.resize(900, 550)
+        app.start()
+        expected = (900, 550) if placement == "larger" else (608, 300)
+        assert (window.width, window.height) == expected
+        client = backend._windows[window.native_handle]
+        surface = renderer.surfaces[window.native_handle.value]
+        assert (client.width, client.height) == window.pixel_size == (surface.width, surface.height)
+        assert app.open_button.bounds.bottom <= window.height
+        assert app.time_label.text == "25:00" and app.ring.value == 100
+        window.resize(600, 300)
+        window.hide()
+        window.show()
+        assert (window.width, window.height) == (600, 300)
+    finally:
+        app.stop()
