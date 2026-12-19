@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind
+from swirui.rendering.affine import Affine2D
 from swirui.rendering.geometry import Color, Rect
-from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _compose_transform
 from swirui.theme import Theme
 
 from .base import Widget
+from .runtime import _translate_scene_subtree
 
 _VK_PAGE_UP = 0x21
 _VK_PAGE_DOWN = 0x22
@@ -33,8 +36,8 @@ class ScrollView(Widget):
     itself remains unchanged, so scrolling never mutates public widget bounds.
 
     ``content_width`` and ``content_height`` are optional minimum extents. When
-    omitted, the viewport measures the compiled child subtree and grows its
-    scrollable extent automatically.
+    omitted, the viewport measures the compiled child subtree, including retained
+    visual transforms, and grows its scrollable extent automatically.
     """
 
     def __init__(
@@ -222,10 +225,21 @@ class ScrollView(Widget):
 
         measured_width = self.bounds.width
         measured_height = self.bounds.height
-        for child in children:
-            for node in child.walk():
-                measured_width = max(measured_width, node.bounds.right)
-                measured_height = max(measured_height, node.bounds.bottom)
+        identity = Affine2D()
+        pending = [(child, identity) for child in children]
+        while pending:
+            node, parent_transform = pending.pop()
+            transform = _compose_transform(node.transform, parent_transform)
+            bounds = (
+                node.bounds
+                if transform.is_identity
+                else transform.transform_rect_bounds(node.bounds)
+            )
+            measured_width = max(measured_width, bounds.right)
+            measured_height = max(measured_height, bounds.bottom)
+            # A clipping node's frame already accounts for everything visible inside it.
+            if not node.clip_to_bounds:
+                pending.extend((child, transform) for child in node.children)
 
         self._measured_content_width = measured_width
         self._measured_content_height = measured_height
@@ -239,8 +253,44 @@ class ScrollView(Widget):
         dx = self.bounds.x - self._scroll_x
         dy = self.bounds.y - self._scroll_y
         for child in children:
-            self._translate_subtree(child, dx=dx, dy=dy)
+            _translate_scene_subtree(child, dx, dy)
         return children
+
+    def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
+        # Reverse the runtime order: rotation, visual offset, scale, content translation.
+        scale = self.visual_scale
+        if scale == 0.0:
+            # A collapsed viewport has no invertible geometry, even during capture.
+            return replace(event, x=None, y=None)
+        offset = self.visual_offset
+        bounds = self.bounds
+        x, y = event.x, event.y
+        rotation = self.visual_rotation
+        if rotation != 0.0:
+            if x is None or y is None:
+                # Inverse rotation needs both axes; never invent a missing coordinate.
+                return replace(event, x=None, y=None)
+            center_x = bounds.x + bounds.width / 2 + offset.x
+            center_y = bounds.y + bounds.height / 2 + offset.y
+            dx, dy = x - center_x, y - center_y
+            cosine, sine = math.cos(rotation), math.sin(rotation)
+            x = center_x + cosine * dx + sine * dy
+            y = center_y - sine * dx + cosine * dy
+        if x is not None:
+            x = x - offset.x - bounds.x
+            if scale != 1.0:
+                half_width = bounds.width / 2
+                x = (x - half_width) / scale + half_width
+        if y is not None:
+            y = y - offset.y - bounds.y
+            if scale != 1.0:
+                half_height = bounds.height / 2
+                y = (y - half_height) / scale + half_height
+        return replace(
+            event,
+            x=None if x is None else x + self._scroll_x,
+            y=None if y is None else y + self._scroll_y,
+        )
 
     def _on_key_down(self, event: Event) -> None:
         if event.default_prevented or not self.enabled:
@@ -254,7 +304,7 @@ class ScrollView(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key_code = platform_event.key_code
+        key_code = platform_event.editing_key_code
         page_y = max(self.line_step, self.bounds.height - self._page_overlap)
         changed = False
         if key_code == _VK_LEFT:
@@ -298,13 +348,6 @@ class ScrollView(Widget):
 
     def _clamp_y(self, value: float) -> float:
         return min(max(0.0, value), self.max_scroll_y)
-
-    @classmethod
-    def _translate_subtree(cls, node: SceneNode, *, dx: float, dy: float) -> None:
-        bounds = node.bounds
-        node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
-        for child in node.children:
-            cls._translate_subtree(child, dx=dx, dy=dy)
 
     @staticmethod
     def _validate_finite(value: float, name: str) -> float:

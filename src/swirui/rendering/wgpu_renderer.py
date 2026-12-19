@@ -16,7 +16,7 @@ from .surface import RenderSurface
 from .text_layout import NativeTextShaper
 
 ClipRect = tuple[float, float, float, float]
-RectangleInstance = tuple[
+FilledRectangle = tuple[
     float,
     float,
     float,
@@ -34,6 +34,12 @@ RectangleInstance = tuple[
     float,
     float,
 ]
+RectangleInstance = (
+    FilledRectangle
+    | tuple[*FilledRectangle, float]
+    | tuple[*FilledRectangle, float, float, float]
+    | tuple[*FilledRectangle, float, float, float, float]
+)
 PlainTextInstance = tuple[
     str,
     float,

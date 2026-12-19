@@ -20,6 +20,41 @@ from swirui.rendering import Color, Point, Rect, WgpuRenderer
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+@pytest.mark.parametrize("glow", [True, False])
+def test_wide_halos_fade_gradually_in_the_native_frame(glow, record_property):
+    renderer = WgpuRenderer()
+    app = App(platform_backend=Win32PlatformBackend(), renderer=renderer)
+    window = app.add_window(Window(width=360, height=280))
+    background = Color(0, 0, 0) if glow else Color(1, 1, 1)
+    root = Panel(bounds=Rect(0, 0, 360, 280), background=background,
+                 theme=FUTURE_DARK.with_accent("#FFFFFF"))
+    style = (SurfaceStyle(elevation=0, glow_radius=64, glow_opacity=.65)
+             if glow else SurfaceStyle(elevation=32))
+    surface = ThemeSurface(bounds=Rect(100, 60, 160, 100), style=style)
+    root.add(surface)
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        context = renderer._contexts[window.native_handle.value]
+        renderer.render(window, root)
+        width, _, pixels = context.read_scene_rgba()
+
+        # Read the flat edge, away from the face and the rounded corners.
+        profile = []
+        for distance in range(1, 68):
+            x, y = (100 - distance, 110) if glow else (180, 192 + distance)
+            i = 4 * (round(y * window.scale) * width + round(x * window.scale))
+            profile.append(pixels[i] if glow else 255 - pixels[i])
+        record_property("halo_levels", len(set(profile)))
+        assert profile[-1] == 0 and profile[0] > 20
+        assert all(a >= b for a, b in zip(profile, profile[1:], strict=False))
+        assert len(set(profile)) >= (18 if glow else 12)
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
 def test_custom_surface_package_renders_materials_depth_and_preserves_input(record_property):
     renderer = WgpuRenderer()
     app = App(platform_backend=Win32PlatformBackend(), renderer=renderer)

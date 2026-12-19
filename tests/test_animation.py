@@ -16,7 +16,7 @@ from swirui import (
     ease_in_out_cubic,
     tween_state,
 )
-from swirui.platforms import NullPlatformBackend
+from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
 from swirui.rendering import NullRenderer
 
 
@@ -202,6 +202,64 @@ def test_first_presented_delta_excludes_time_before_each_play(monkeypatch):
         assert driver.active_count == 2
         driver.tick(1)
         assert new.status is AnimationStatus.COMPLETED
+    finally:
+        driver.dispose()
+        app.stop()
+
+
+@pytest.mark.parametrize("suspension", ["hide", "minimize"])
+def test_animation_resumes_from_last_visible_frame(monkeypatch, suspension):
+    now = 100.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window())
+    sibling = app.add_window(Window())
+    driver = AnimationController(app, window)
+    tween = Tween(0, 1, 1, lambda _: None)
+    try:
+        app.start()
+        driver.play(tween)
+        now += 0.25
+        assert app.render_pending() == 1
+        assert tween.elapsed == pytest.approx(0.25)
+        stats = app._frame_schedulers[window].stats
+        frames = stats.frame_number
+        handle = window.native_handle
+        assert handle is not None
+        if suspension == "hide":
+            window.hide()
+        else:
+            app._dispatch_platform_event(
+                PlatformEvent(PlatformEventKind.RESIZE, handle, width=0, height=0, minimized=True)
+            )
+        now += 5
+        app.invalidate(sibling)
+        assert app.render_pending() == 1
+        assert stats.frame_number == frames
+        sibling_stats = app._frame_schedulers[sibling].stats
+        sibling_time = sibling_stats.last_frame_time
+
+        if suspension == "hide":
+            window.show()
+        else:
+            app._dispatch_platform_event(
+                PlatformEvent(
+                    PlatformEventKind.RESIZE, handle, width=window.width, height=window.height
+                )
+            )
+        assert app.render_pending() == 1
+        assert tween.elapsed == pytest.approx(0.25)
+        assert sibling_stats.last_frame_time == sibling_time
+        assert stats.frame_number == frames + 1
+        assert stats.last_frame_delta is None
+        assert stats.instantaneous_fps is None
+        assert stats.smoothed_fps is None
+        assert stats.pacing_error is None
+
+        now += 0.05
+        assert app.render_pending() == 1
+        assert tween.elapsed == pytest.approx(0.30)
+        assert stats.last_frame_delta == pytest.approx(0.05)
     finally:
         driver.dispose()
         app.stop()

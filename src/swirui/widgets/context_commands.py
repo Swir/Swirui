@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Sequence
 
-from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
+from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event, state_transaction
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect, Size
 from swirui.rendering.scene import SceneNode, SceneNodeKind
@@ -14,18 +14,20 @@ from swirui.theme import Theme
 from .base import Widget
 from .command_surfaces import CommandItem
 from .command_viewport import CommandViewport
-from .input import Input
-
-_VK_BACK = 0x08
-_VK_ESCAPE = 0x1B
-_VK_END = 0x23
-_VK_HOME = 0x24
-_VK_UP = 0x26
-_VK_DOWN = 0x28
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
-_VK_DELETE = 0x2E
-_PAGE_KEYS = {"win32": (0x21, 0x22), "x11": (0xFF55, 0xFF56), "cocoa": (0x74, 0x79)}
+from .input import (
+    _VK_DOWN,
+    _VK_END,
+    _VK_ESCAPE,
+    _VK_HOME,
+    _VK_PAGE_DOWN,
+    _VK_PAGE_UP,
+    _VK_RETURN,
+    _VK_SPACE,
+    _VK_UP,
+    Input,
+    _editing_key_code,
+    _keyboard_backend,
+)
 
 _BACKGROUND = Color.from_hex("#06101A")
 _ROW_BACKGROUND = Color.from_hex("#081723")
@@ -98,8 +100,9 @@ class ContextMenu(Widget):
         )
         self._enable_theme_focus_frame()
         self.on("pointer_scroll", self._on_pointer_scroll)
-        self.on("pointer_move", self._on_pointer_move)
-        self.on("pointer_up", self._on_pointer_up)
+        self.on("pointer_move", self._on_scrollbar_drag)
+        self.on("pointer_up", self._on_scrollbar_drag)
+        self.on("pointer_capture_lost", self._row_viewport.on_capture_lost)
         self.on("pointer_down", self._on_pointer_down)
         self.on("key_down", self._on_key_down)
         self._sync_accessibility()
@@ -132,10 +135,17 @@ class ContextMenu(Widget):
         return self
 
     def open_at(self, x: float, y: float) -> ContextMenu:
+        """Show the menu at the given position and reveal its active command."""
         if not math.isfinite(x) or not math.isfinite(y):
             raise ValueError("Context menu coordinates must be finite.")
-        self.bounds = Rect(float(x), float(y), self.bounds.width, self.bounds.height)
-        self.visible = True
+        with state_transaction():
+            self.bounds = Rect(float(x), float(y), self.bounds.width, self.bounds.height)
+            viewport = self._viewport()
+            previous_offset = viewport.offset
+            viewport.reveal(self._active_index)
+            if viewport.offset != previous_offset:
+                self.invalidate(reason="scroll_offset")
+            self.visible = True
         return self
 
     def close(self) -> ContextMenu:
@@ -172,11 +182,8 @@ class ContextMenu(Widget):
     def _on_pointer_scroll(self, event: Event) -> None:
         self._viewport().on_scroll(self, event)
 
-    def _on_pointer_move(self, event: Event) -> None:
-        self._viewport().on_pointer_move(self, event)
-
-    def _on_pointer_up(self, event: Event) -> None:
-        self._viewport().on_pointer_up(self, event)
+    def _on_scrollbar_drag(self, event: Event) -> None:
+        self._viewport().on_scrollbar_drag(self, event)
 
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
@@ -320,7 +327,7 @@ class ContextMenu(Widget):
             return
         if platform_event.alt or platform_event.ctrl or platform_event.meta:
             return
-        key_code = platform_event.key_code
+        key_code = _editing_key_code(_keyboard_backend(self, event), platform_event)
         if key_code == _VK_ESCAPE:
             self.close()
             event.prevent_default()
@@ -369,7 +376,8 @@ class CommandPalette(Input):
         self._dismiss_on_invoke = bool(dismiss_on_invoke)
         query = self._normalize_value(_normalize_query(query))
         self._empty_message = empty_message
-        self._filtered = _filter_items(self._items, query)
+        self._search_texts: tuple[str, ...] | None = None
+        self._filtered = self._filter_items(query)
         self._active_index = _first_enabled(self._filtered)
         super().__init__(
             query,
@@ -416,9 +424,11 @@ class CommandPalette(Input):
         )
         self._enable_theme_focus_frame()
         self.on("pointer_scroll", self._on_pointer_scroll)
-        self.on("pointer_move", self._on_pointer_move)
-        self.on("pointer_up", self._on_pointer_up)
+        self.on("pointer_move", self._on_scrollbar_drag)
+        self.on("pointer_up", self._on_scrollbar_drag)
+        self.on("pointer_capture_lost", self._row_viewport.on_capture_lost)
         self.on("changed", self._on_query_changed)
+        self.on("invalidated", self._on_visibility_change)
         self._sync_accessibility()
 
     @property
@@ -449,6 +459,7 @@ class CommandPalette(Input):
             return self
         active_key = None if self.active_item is None else self.active_item.key
         self._items = normalized
+        self._search_texts = None
         self._apply_filter(active_key=active_key, reason="items")
         return self
 
@@ -463,6 +474,14 @@ class CommandPalette(Input):
         active_key = None if self.active_item is None else self.active_item.key
         self._apply_filter(active_key=active_key, reason="query")
         self.emit("query_changed", query=self.value, result_count=len(self._filtered))
+
+    def _on_visibility_change(self, event: Event) -> None:
+        if (
+            event.data.get("reason") == "visible"
+            and event.data.get("component") is self
+            and self.visible
+        ):
+            self._viewport().reveal(self._active_index)
 
     def intrinsic_size(self, available: Size | None = None) -> Size:
         return Widget.intrinsic_size(self, available)
@@ -530,11 +549,8 @@ class CommandPalette(Input):
     def _on_pointer_scroll(self, event: Event) -> None:
         self._viewport().on_scroll(self, event)
 
-    def _on_pointer_move(self, event: Event) -> None:
-        self._viewport().on_pointer_move(self, event)
-
-    def _on_pointer_up(self, event: Event) -> None:
-        self._viewport().on_pointer_up(self, event)
+    def _on_scrollbar_drag(self, event: Event) -> None:
+        self._viewport().on_scrollbar_drag(self, event)
 
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
@@ -661,8 +677,26 @@ class CommandPalette(Input):
             self.emit("dismissed")
         return self
 
+    def _filter_items(self, query: str) -> tuple[CommandItem, ...]:
+        tokens = query.casefold().split()
+        if not tokens:
+            return self._items
+        if self._search_texts is None:
+            self._search_texts = tuple(
+                (f"{item.label} {item.shortcut}" if item.shortcut else item.label).casefold()
+                for item in self._items
+            )
+        matches = []
+        for item, text in zip(self._items, self._search_texts, strict=True):
+            for token in tokens:
+                if token not in text:
+                    break
+            else:
+                matches.append(item)
+        return tuple(matches)
+
     def _apply_filter(self, *, active_key: Hashable | None, reason: str) -> None:
-        self._filtered = _filter_items(self._items, self.value)
+        self._filtered = self._filter_items(self.value)
         self._active_index = _index_for_key(self._filtered, active_key)
         if self._active_index is None or self._filtered[self._active_index].disabled:
             self._active_index = _first_enabled(self._filtered)
@@ -717,8 +751,11 @@ class CommandPalette(Input):
         native = _platform_event(event, PlatformEventKind.KEY_DOWN)
         if not self.enabled or not self.visible or native is None:
             return
-        code = native.key_code
-        if native.alt or native.meta:
+        if native.meta:
+            super()._on_key_down(event)
+            return
+        code = _editing_key_code(_keyboard_backend(self, event), native)
+        if code is None or native.alt:
             return
         # Preserve result Home/End; Ctrl or Shift targets the query boundary.
         if code in (_VK_HOME, _VK_END) and (native.ctrl or native.shift):
@@ -726,7 +763,7 @@ class CommandPalette(Input):
             event.prevent_default()
             return
         if native.ctrl:
-            super()._on_key_down(event)
+            self._handle_editing_key(event, native, code)
             return
         if code == _VK_ESCAPE:
             self.visible = False
@@ -745,7 +782,7 @@ class CommandPalette(Input):
             self.invalidate(reason="selection")
             event.prevent_default()
             return
-        super()._on_key_down(event)
+        self._handle_editing_key(event, native, code)
 
     def _on_text_input(self, event: Event) -> None:
         if event.source is not self or event.default_prevented or not self.visible:
@@ -765,13 +802,31 @@ def _add_command_text(
     font_family: str,
     enabled: bool,
 ) -> None:
-    shortcut_width = min(102.0, max(0.0, row.width - 28.0)) if item.shortcut else 0.0
-    label_width = max(0.0, row.width - 28.0 - shortcut_width - (12.0 if item.shortcut else 0.0))
+    left = row.x + min(14.0, row.width / 2)
+    content_width = max(0.0, row.width - 28.0)
+    label_height = min(20.0, row.height)
+    label_y = row.y + (row.height - label_height) / 2
+    label_bounds = Rect(left, label_y, content_width, label_height)
+    shortcut_bounds = None
+    if item.shortcut is not None:
+        column_width = 102.0
+        gap = 12.0
+        if content_width >= 2 * column_width + gap:
+            label_bounds = Rect(left, label_y, content_width - column_width - gap, label_height)
+            hint_height = min(18.0, row.height)
+            shortcut_bounds = Rect(
+                left + content_width - column_width, row.y + (row.height - hint_height) / 2,
+                column_width, hint_height,
+            )
+        elif row.height >= 34.0:
+            top = row.y + (row.height - 34.0) / 2
+            label_bounds = Rect(left, top, content_width, 18.0)
+            shortcut_bounds = Rect(left, top + 19.0, content_width, 15.0)
     node.add(
         SceneNode(
             key=f"{root_key}:{kind}:{index}:label",
             kind=SceneNodeKind.TEXT,
-            bounds=Rect(row.x + 14.0, row.y + 9.0, label_width, 20.0),
+            bounds=label_bounds,
             fill=muted if item.disabled or not enabled else foreground,
             text=item.label,
             font_size=14.0,
@@ -780,17 +835,12 @@ def _add_command_text(
             hit_testable=False,
         )
     )
-    if item.shortcut is not None:
+    if shortcut_bounds is not None:
         node.add(
             SceneNode(
                 key=f"{root_key}:{kind}:{index}:shortcut",
                 kind=SceneNodeKind.TEXT,
-                bounds=Rect(
-                    row.x + max(14.0, row.width - 116.0),
-                    row.y + 10.0,
-                    min(102.0, max(0.0, row.width - 28.0)),
-                    18.0,
-                ),
+                bounds=shortcut_bounds,
                 fill=muted,
                 text=item.shortcut,
                 font_size=11.0,
@@ -819,25 +869,6 @@ def _add_active_accent(
             hit_testable=False,
         )
     )
-
-
-def _filter_items(
-    items: Sequence[CommandItem],
-    query: str,
-) -> tuple[CommandItem, ...]:
-    if not query:
-        return tuple(items)
-    tokens = tuple(token for token in query.casefold().split() if token)
-    if not tokens:
-        return tuple(items)
-    matches = []
-    for item in items:
-        haystack = item.label.casefold()
-        if item.shortcut is not None:
-            haystack = f"{haystack} {item.shortcut.casefold()}"
-        if all(token in haystack for token in tokens):
-            matches.append(item)
-    return tuple(matches)
 
 
 def _normalize_query(query: str) -> str:
@@ -907,12 +938,9 @@ def _navigation_target(
         return _last_enabled(items)
     if key_code in {_VK_UP, _VK_DOWN}:
         return _next_enabled(items, current, -1 if key_code == _VK_UP else 1)
-    window = surface.mounted_window
-    backend = window._platform_backend if window else None
-    up, down = _PAGE_KEYS.get(backend.name if backend else "win32", _PAGE_KEYS["win32"])
-    if key_code not in (up, down) or current is None:
+    if key_code not in (_VK_PAGE_UP, _VK_PAGE_DOWN) or current is None:
         return None
-    step = 1 if key_code == down else -1
+    step = 1 if key_code == _VK_PAGE_DOWN else -1
     viewport = surface._viewport()
     page = max(1, int(viewport.bounds.height // viewport.row_height))
     start = min(len(items) - 1, max(0, current + step * page))

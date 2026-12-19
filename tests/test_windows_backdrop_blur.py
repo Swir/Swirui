@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from swirui import App, Window
+from swirui import FUTURE_DARK, FUTURE_LIGHT, App, SurfaceStyle, Window
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import (
     Acrylic,
@@ -22,6 +22,95 @@ def _isolated_backend() -> Win32PlatformBackend:
     backend = Win32PlatformBackend()
     backend._class_name = f"SwirUI.BackdropBlurSmoke.{id(backend):x}"
     return backend
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+@pytest.mark.parametrize("material", [FrostedGlass, Acrylic])
+def test_material_rim_does_not_recolor_translucent_interior(material, record_property):
+    renderer = WgpuRenderer()
+    app = App(platform_backend=_isolated_backend(), renderer=renderer)
+    window = app.add_window(Window(width=360, height=260))
+    bounds = Rect(60, 50, 240, 140)
+    canvas = Rect(0, 0, 360, 260)
+    try:
+        app.start()
+        app.process_events()
+        context = renderer._contexts[window.native_handle.value]
+        samples = []
+        for alpha in (0.0, 1.0, 0.0):
+            root = SceneNode("root", SceneNodeKind.GROUP, canvas, fill=Color(0, 0, 0))
+            root.add(material(
+                border_width=8.25, border_color=Color(1, 0, 0, alpha),
+                tint=Color(0, 0, 1, 0.35), corner_radius=CornerRadius(0, 24, 32, 4),
+            ).to_scene_node("surface", bounds))
+            window.set_scene(Scene(360, 260, root))
+            renderer.render(window, window.root)
+            width, _, pixels = context.read_scene_rgba()
+
+            def rgb(x, y, width=width, pixels=pixels):
+                offset = 4 * (round(y * window.scale) * width + round(x * window.scale))
+                return bytes(pixels[offset:offset + 3])
+
+            samples.append((rgb(64, 110), rgb(180, 120), rgb(61, 51), rgb(298, 51)))
+        off, on, restored = samples
+        record_property("adapter", renderer.adapter_name)
+        record_property("backend", renderer.graphics_backend)
+        assert off == restored
+        assert on[0][0] > off[0][0] + 160
+        assert on[1] == off[1] and on[1][2] > 30
+        assert on[2][0] > off[2][0] + 100 and on[3] == off[3]
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+@pytest.mark.parametrize("kind", ["glass", "acrylic"])
+def test_material_reflection_moves_with_tilt_and_respects_rounded_corners(kind):
+    renderer = WgpuRenderer()
+    app = App(platform_backend=_isolated_backend(), renderer=renderer)
+    window = app.add_window(Window(width=360, height=260))
+    bounds = Rect(60, 50, 240, 140)
+    try:
+        app.start()
+        app.process_events()
+        context = renderer._contexts[window.native_handle.value]
+
+        def sample(strength, tilt, theme=FUTURE_DARK):
+            style = SurfaceStyle(
+                kind=kind, elevation=0, tilt_x=0, tilt_y=tilt, reflection=strength,
+                border_opacity=1, border_width=6, tint_opacity=0.85, grain_samples=0,
+            )
+            root = SceneNode(
+                "root", SceneNodeKind.GROUP, Rect(0, 0, 360, 260), fill=Color(0, 0, 0)
+            )
+            root.add(style.to_scene_node("lit", bounds, theme))
+            window.set_scene(Scene(360, 260, root))
+            renderer.render(window, window.root)
+            width, _, pixels = context.read_scene_rgba()
+
+            def brightness(x, y):
+                offset = 4 * (round(y * window.scale) * width + round(x * window.scale))
+                return sum(pixels[offset:offset + 3])
+
+            return (
+                brightness(110, 120), brightness(224, 120), brightness(131, 53),
+                brightness(61, 51), brightness(307, 129),
+            )
+
+        off = sample(0, -25)
+        left = sample(1, -25)
+        right = sample(1, 25)
+        assert off == sample(0, 25)
+        assert left[0] > right[0] + 15
+        assert right[1] > left[1] + 15
+        assert left[2] > off[2] + 15
+        assert off[3:] == left[3:] == right[3:]
+        day_left = sample(1, -25, FUTURE_LIGHT)
+        day_right = sample(1, 25, FUTURE_LIGHT)
+        assert day_left[0] > day_right[0] + 15
+        assert day_right[1] > day_left[1] + 15
+    finally:
+        app.stop()
 
 
 def _scene(accent_x: float, *, acrylic: bool = False) -> Scene:

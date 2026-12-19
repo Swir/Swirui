@@ -38,9 +38,10 @@ active theme.
 
 ## File format version 1
 
-Basic themes still use version 1. Themes carrying a `SurfaceStyle` use
-[version 2](custom-material-themes.md), adding validated material/depth tokens.
-Both formats are supported; older readers reject version 2 explicitly.
+Basic themes use version 1. The development build also reads and writes
+version 2 for material styles and version 3 for styles with reflections.
+See [sharing and compatibility](custom-material-themes.md#sharing-and-compatibility)
+for the fields each format accepts.
 
 The top-level object has exactly these fields:
 
@@ -89,7 +90,7 @@ is reported before a native window opens.
 Packages contain data only: no Python execution, remote resources, includes,
 embedded font binaries, automatic downloads or global installation. Font family
 names use the renderer's installed-font fallback. This feature does not introduce
-file watching or a theme store. Version 2 can carry an explicit SurfaceStyle.
+file watching or a theme store. Versions 2 and 3 can carry an explicit `SurfaceStyle`.
 To map a
 package's light/dark pair to Windows preferences, use the separate
 [ThemeController](system-appearance.md), optionally connected to the

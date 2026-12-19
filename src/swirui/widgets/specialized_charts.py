@@ -282,9 +282,12 @@ class CandlestickChart(CartesianChart):
         return low, high
 
     def set_points(self, points: Sequence[CandlestickPoint]) -> None:
+        """Replace OHLC data, clearing selection and zoom if the data changes."""
         normalized = _validate_candles(points)
         if normalized == self._points:
             return
+        old_selection = self._selection
+        old_viewport = self.viewport
         self._points = normalized
         self._series = (
             ChartSeries(
@@ -293,7 +296,23 @@ class CandlestickChart(CartesianChart):
                 tuple(ChartPoint(point.key, point.label, point.close) for point in normalized),
             ),
         )
+        self._selection = None
+        self._viewport = None
         self.invalidate(reason="candlestick_points")
+        if old_selection is not None:
+            self.emit(
+                "selection_changed",
+                old_selection=old_selection,
+                selection=None,
+                input_event=None,
+            )
+        if old_viewport != self.viewport:
+            self.emit(
+                "zoom_changed",
+                old_viewport=old_viewport,
+                viewport=self.viewport,
+                input_event=None,
+            )
 
     def add_data_nodes(self, root: SceneNode, plot: Rect, low: float, high: float) -> None:
         count = len(self.points)

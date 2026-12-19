@@ -82,7 +82,7 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
 
       - name: Create and exercise real X11 window
-        run: xvfb-run -a pytest tests/test_linux_backend.py -q
+        run: xvfb-run -a pytest tests/test_linux_backend.py tests/test_native_command_keys.py -q
 
   macos-native:
     name: macOS Cocoa native smoke / Python 3.14
@@ -101,7 +101,7 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
 
       - name: Create and exercise real Cocoa window
-        run: pytest tests/test_macos_backend.py -q
+        run: pytest tests/test_macos_backend.py tests/test_native_command_keys.py -q
 
   performance:
     name: Retained runtime performance / Python 3.11

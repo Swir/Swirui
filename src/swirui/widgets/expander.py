@@ -5,16 +5,14 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from swirui.core import AccessibilityRole, Component, Event
-from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+from swirui.core import AccessibilityRole, Component, Event, state_transaction
+from swirui.platforms import PlatformEventKind
 from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
-from .base import Widget
+from .pressable import _PressableWidget
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
 _VK_LEFT = 0x25
 _VK_UP = 0x26
 _VK_RIGHT = 0x27
@@ -29,7 +27,7 @@ _DEFAULT_FOREGROUND = Color.from_hex("#ECF9FF")
 _DEFAULT_ACCENT = Color.from_hex("#23C9FF")
 
 
-class Expander(Widget):
+class Expander(_PressableWidget):
     """Focusable disclosure header that owns one optional content component.
 
     ``bounds`` describes the retained header geometry. The content component keeps
@@ -180,13 +178,17 @@ class Expander(Widget):
         if content is self:
             raise ValueError("An expander cannot use itself as content.")
         previous = self._content
-        if previous is not None:
-            super().remove(previous)
-        self._content = content
-        if content is not None:
-            super().add(content)
-            content.visible = self._expanded
-        self.invalidate(reason="content")
+        with state_transaction():
+            # Keep the current editor mounted until the replacement can attach.
+            if content is not None:
+                super().add(content)
+            self._content = content
+            if content is not None:
+                content.visible = self._expanded
+            if previous is not None:
+                super().remove(previous)
+                self._return_focus_from(previous)
+            self.invalidate(reason="content")
         return self
 
     def add(self, *children: Component) -> Expander:
@@ -199,14 +201,10 @@ class Expander(Widget):
     def remove(self, child: Component) -> Expander:
         if child is not self._content:
             raise ValueError("Component is not the expander's managed content.")
-        super().remove(child)
-        self._content = None
-        self.invalidate(reason="content")
-        return self
+        return self.set_content(None)
 
     def clear(self) -> None:
-        if self._content is not None:
-            self.remove(self._content)
+        self.set_content(None)
 
     def set_expanded(self, expanded: bool) -> Expander:
         normalized = bool(expanded)
@@ -218,7 +216,21 @@ class Expander(Widget):
         self.accessible_value_text = self._state_text()
         self.invalidate(reason="expanded")
         self.emit("expanded_changed", expanded=normalized)
+        # An exclusive accordion can reopen the panel during expanded_changed.
+        if not self._expanded and self._content is not None:
+            self._return_focus_from(self._content)
         return self
+
+    def _return_focus_from(self, content: Component) -> None:
+        window = self.mounted_window
+        if window is None:
+            return
+        focused = window.focused_component
+        if focused is None or window._component_is_focus_candidate(focused):
+            return
+        if content._contains_component(focused):
+            target = self if window._component_is_focus_candidate(self) else None
+            window.focus_component(target, preserve_selection=True)
 
     def expand(self) -> Expander:
         return self.set_expanded(True)
@@ -328,53 +340,17 @@ class Expander(Widget):
             return self._focused_background
         return self._background
 
-    def _set_interaction_state(
-        self,
-        *,
-        hovered: bool | None = None,
-        pressed: bool | None = None,
-        focused: bool | None = None,
-        reason: str,
-    ) -> None:
-        changed = False
-        if hovered is not None and hovered != self._hovered:
-            self._hovered = hovered
-            changed = True
-        if pressed is not None and pressed != self._pressed:
-            self._pressed = pressed
-            changed = True
-        if focused is not None and focused != self._focused:
-            self._focused = focused
-            changed = True
-        if changed:
-            self.invalidate(reason=reason)
-
     def _on_pointer_enter(self, _event: Event) -> None:
         if self.enabled:
             self._set_interaction_state(hovered=True, reason="pointer_enter")
 
-    def _on_pointer_leave(self, _event: Event) -> None:
-        self._set_interaction_state(hovered=False, pressed=False, reason="pointer_leave")
-
     def _on_pointer_down(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if (
-            event.source is not self
-            or not self.enabled
-            or platform_event is None
-            or platform_event.button is not PointerButton.LEFT
-        ):
-            return
-        self._set_interaction_state(pressed=True, reason="pointer_down")
+        if event.source is self:
+            super()._on_pointer_down(event)
 
     def _on_pointer_up(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.POINTER_UP)
-        if platform_event is None or platform_event.button is not PointerButton.LEFT:
-            return
         # A release over the content can end a header press without activating it.
-        activate = event.source is self and self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="pointer_up")
-        if activate:
+        if self._finish_pointer_press(event) and event.source is self:
             self.toggle()
             self.emit("click", input_event=event)
 
@@ -384,29 +360,17 @@ class Expander(Widget):
             return
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
-        if platform_event.key_code in (_VK_RETURN, _VK_SPACE):
-            self._set_interaction_state(pressed=True, reason="key_down")
-            event.prevent_default()
-            return
         if platform_event.key_code in (_VK_RIGHT, _VK_DOWN):
             self.expand()
             event.prevent_default()
         elif platform_event.key_code in (_VK_LEFT, _VK_UP):
             self.collapse()
             event.prevent_default()
+        else:
+            super()._on_key_down(event)
 
     def _on_key_up(self, event: Event) -> None:
-        if event.source is not self:
-            return
-        platform_event = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if platform_event is None or platform_event.key_code not in (_VK_RETURN, _VK_SPACE):
-            return
-        if platform_event.ctrl or platform_event.alt or platform_event.meta:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="key_up")
-        event.prevent_default()
-        if activate:
+        if event.source is self and self._finish_key_press(event):
             self.toggle()
             self.emit("click", input_event=event)
 
@@ -416,20 +380,8 @@ class Expander(Widget):
     def _on_focus_lost(self, _event: Event) -> None:
         self._set_interaction_state(focused=False, pressed=False, reason="focus_lost")
 
-    def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
-            self._hovered = False
-            self._pressed = False
-
     def _state_text(self) -> str:
         return "Expanded" if self._expanded else "Collapsed"
-
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        platform_event = event.data.get("event")
-        if isinstance(platform_event, PlatformEvent) and platform_event.kind is kind:
-            return platform_event
-        return None
 
     @staticmethod
     def _validate_positive(value: float, name: str) -> float:

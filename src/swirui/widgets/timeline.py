@@ -11,11 +11,16 @@ from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.theme import Theme
 
 from .base import Widget
+from .measurement import measure_line_width
+from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
+_VK_PAGE_UP = 0x21
+_VK_PAGE_DOWN = 0x22
 _VK_END = 0x23
 _VK_HOME = 0x24
 _VK_LEFT = 0x25
@@ -71,35 +76,51 @@ class TimelineItem:
 class Timeline(Widget):
     """Focusable retained timeline with stable-key selection and activation."""
 
+    _background: Color
+    _item_background: Color
+    _selected_background: Color
+    _foreground: Color
+    _muted: Color
+    _axis: Color
+    _accent: Color
+    _disabled_text: Color
+    _disabled_marker: Color
+    _frame_radius: float
+    _item_radius: float
+
     def __init__(
         self,
         items: Sequence[TimelineItem],
         *,
         bounds: Rect,
         key: str | None = None,
+        theme: Theme | None = None,
         selected_key: Hashable | None = None,
         orientation: TimelineOrientation = TimelineOrientation.VERTICAL,
         item_extent: float = 78.0,
         marker_size: float = 12.0,
         line_thickness: float = 2.0,
-        font_family: str = "Segoe UI",
+        font_family: str | None = None,
         opacity: float = 1.0,
         z_index: int = 0,
         accessible_name: str = "Timeline",
         accessible_description: str | None = None,
     ) -> None:
-        self._items = self._validate_items(items)
+        self._items = tuple(items)
+        self._indices_by_key = self._index_items(self._items)
         if not isinstance(orientation, TimelineOrientation):
             raise TypeError("orientation must be TimelineOrientation.")
         self._orientation = orientation
         self._item_extent = self._positive(item_extent, "item_extent")
         self._marker_size = self._positive(marker_size, "marker_size")
         self._line_thickness = self._positive(line_thickness, "line_thickness")
-        family = str(font_family).strip()
+        family = "Segoe UI" if font_family is None else str(font_family).strip()
         if not family:
             raise ValueError("font_family must not be empty.")
         self._font_family = family
         self._selected_index = self._initial_selection(selected_key)
+        self._offset = 0.0
+        self._follow_selection = True
 
         super().__init__(
             bounds=bounds,
@@ -112,7 +133,27 @@ class Timeline(Widget):
             accessible_name=accessible_name,
             accessible_description=accessible_description,
         )
+        self._bind_theme(
+            theme,
+            {
+                "_background": ("surface", "surface", _BACKGROUND),
+                "_item_background": ("surface", "raised", _ITEM_BACKGROUND),
+                "_selected_background": ("surface", "selection", _SELECTED_BACKGROUND),
+                "_foreground": ("text", "text", _FOREGROUND),
+                "_muted": ("text", "muted", _MUTED),
+                "_axis": ("surface", "border", _AXIS),
+                "_accent": ("surface", "accent", _ACCENT),
+                "_disabled_text": ("text", "disabled_text", _DISABLED),
+                "_disabled_marker": ("surface", "disabled_text", _DISABLED),
+                "_font_family": ("token", "font_family", "Segoe UI"),
+                "_frame_radius": ("token", "control_radius", 8.0),
+                "_item_radius": ("token", "control_radius", 6.0),
+            },
+            {"_font_family": family if font_family is not None else None},
+        )
+        self._enable_theme_focus_frame()
         self.on("pointer_down", self._on_pointer_down)
+        self.on("pointer_scroll", self._on_pointer_scroll)
         self.on("key_down", self._on_key_down)
         self._sync_accessibility_value()
 
@@ -144,28 +185,54 @@ class Timeline(Widget):
         return None if item is None else item.key
 
     def set_items(self, items: Sequence[TimelineItem]) -> Timeline:
-        """Replace entries while preserving selection by stable key when possible."""
+        """Replace entries, retaining the selection and manually browsed position by key."""
 
-        normalized = self._validate_items(items)
+        normalized = tuple(items)
+        if normalized is self._items:
+            return self
+        new_indices = self._index_items(normalized)
         if normalized == self._items:
             return self
-        selected_key = self.selected_key
+        selected = self.selected_item
+        browsed_offset = self._browsed_offset_after_refresh(new_indices)
         self._items = normalized
-        self._selected_index = self._index_for_key(selected_key)
+        self._indices_by_key = new_indices
+        self._selected_index = new_indices.get(selected.key) if selected is not None else None
         if self._selected_index is None or self._items[self._selected_index].disabled:
             self._selected_index = self._first_enabled_index()
+            self._follow_selection = browsed_offset is None
+        if browsed_offset is not None:
+            self._offset = self._clamp_offset(browsed_offset)
         self._sync_accessibility_value()
         self.invalidate(reason="items")
         self.emit("items_changed", count=len(self._items))
         return self
 
+    def _browsed_offset_after_refresh(self, new_indices: dict[Hashable, int]) -> float | None:
+        if self._follow_selection or not new_indices or self._view_extent <= 0:
+            return None
+        offset = self._clamp_offset(self._offset)
+        end = offset + self._view_extent
+        first = int(offset // self._item_extent)
+        for old_index in range(first, len(self._items)):
+            if old_index * self._item_extent >= end:
+                break
+            new_index = new_indices.get(self._items[old_index].key)
+            if new_index is not None:
+                return offset + (new_index - old_index) * self._item_extent
+        return None
+
     def select_index(self, index: int) -> Timeline:
         normalized = self._normalize_index(index)
         item = self._items[normalized]
-        if item.disabled or normalized == self._selected_index:
+        if item.disabled:
+            return self
+        if normalized == self._selected_index:
+            self._resume_selection_follow()
             return self
         previous = self.selected_item
         self._selected_index = normalized
+        self._follow_selection = True
         self._sync_accessibility_value()
         self.invalidate(reason="selection")
         self.emit(
@@ -178,7 +245,7 @@ class Timeline(Widget):
         return self
 
     def select_key(self, key: Hashable) -> Timeline:
-        index = self._index_for_key(key)
+        index = self._indices_by_key.get(key)
         if index is None:
             raise KeyError(f"Unknown timeline key: {key!r}")
         return self.select_index(index)
@@ -188,20 +255,50 @@ class Timeline(Widget):
         index = self._selected_index
         if item is None or index is None or item.disabled:
             return self
+        self._resume_selection_follow()
         self.emit("item_activated", index=index, key=item.key, item=item)
         return self
 
     def item_bounds(self, index: int) -> Rect:
-        normalized = self._normalize_index(index)
+        """Return the item's displayed bounds, including the timeline's scroll offset."""
+        return self._cell_bounds(self._normalize_index(index), self._visible_offset())
+
+    def _resume_selection_follow(self) -> None:
+        if not self._follow_selection:
+            old_offset = self._offset
+            self._follow_selection = True
+            if self._visible_offset() != old_offset:
+                self.invalidate(reason="timeline_scroll")
+
+    @property
+    def _view_extent(self) -> float:
+        return (self.bounds.height if self._orientation is TimelineOrientation.VERTICAL
+                else self.bounds.width)
+
+    def _clamp_offset(self, offset: float) -> float:
+        return max(0.0, min(offset, len(self._items) * self._item_extent - self._view_extent))
+
+    def _visible_offset(self) -> float:
+        self._offset = self._clamp_offset(self._offset)
+        extent = self._view_extent
+        if self._follow_selection and self._selected_index is not None and extent > 0.0:
+            start = self._selected_index * self._item_extent
+            # Reveal the leading edge when even one whole item cannot fit.
+            minimum = start - max(0.0, extent - self._item_extent)
+            self._offset = min(start, max(minimum, self._offset))
+        return self._offset
+
+    def _cell_bounds(self, index: int, offset: float) -> Rect:
+        position = index * self._item_extent - offset
         if self._orientation is TimelineOrientation.VERTICAL:
             return Rect(
                 self.bounds.x,
-                self.bounds.y + self._item_extent * normalized,
+                self.bounds.y + position,
                 self.bounds.width,
                 self._item_extent,
             )
         return Rect(
-            self.bounds.x + self._item_extent * normalized,
+            self.bounds.x + position,
             self.bounds.y,
             self._item_extent,
             self.bounds.height,
@@ -214,23 +311,26 @@ class Timeline(Widget):
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=_BACKGROUND,
-            corner_radius=CornerRadius.uniform(8.0),
+            fill=self._background,
+            corner_radius=CornerRadius.uniform(self._frame_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
+        self._add_theme_focus_frame(root)
         if not self._items or self.bounds.width <= 0.0 or self.bounds.height <= 0.0:
             return root
 
-        root.add(self._build_axis())
-        for index, item in enumerate(self._items):
-            cell = self.item_bounds(index)
+        offset = self._visible_offset()
+        self._add_axis(root, offset)
+        first = int(offset // self._item_extent)
+        for index in range(first, len(self._items)):
+            cell = self._cell_bounds(index, offset)
             if self._orientation is TimelineOrientation.VERTICAL:
                 if cell.y >= self.bounds.bottom:
                     break
             elif cell.x >= self.bounds.right:
                 break
-            root.add(self._build_item(index, item, cell))
+            root.add(*self._build_item(index, self._items[index], cell))
         return root
 
     def accessibility_snapshot(
@@ -268,99 +368,73 @@ class Timeline(Widget):
             children=children,
         )
 
-    def _build_axis(self) -> SceneNode:
+    def _add_axis(self, root: SceneNode, offset: float) -> None:
+        start = max(0.0, self._item_extent * 0.5 - offset)
+        end = min(self._view_extent, (len(self._items) - 0.5) * self._item_extent - offset)
+        if end <= start:
+            return
         if self._orientation is TimelineOrientation.VERTICAL:
-            x = self.bounds.x + 28.0 - self._line_thickness * 0.5
-            return SceneNode(
-                key=f"{self.key}:axis",
-                kind=SceneNodeKind.RECTANGLE,
-                bounds=Rect(
-                    x,
-                    self.bounds.y + 18.0,
-                    self._line_thickness,
-                    max(0.0, self.bounds.height - 36.0),
-                ),
-                fill=_AXIS,
-                z_index=1,
-                hit_testable=False,
+            bounds = Rect(
+                self.bounds.x + 28.0 - self._line_thickness * 0.5,
+                self.bounds.y + start, self._line_thickness, end - start,
             )
-        y = self.bounds.y + 30.0 - self._line_thickness * 0.5
-        return SceneNode(
-            key=f"{self.key}:axis",
-            kind=SceneNodeKind.RECTANGLE,
-            bounds=Rect(
-                self.bounds.x + 18.0,
-                y,
-                max(0.0, self.bounds.width - 36.0),
-                self._line_thickness,
-            ),
-            fill=_AXIS,
-            z_index=1,
-            hit_testable=False,
-        )
+        else:
+            bounds = Rect(
+                self.bounds.x + start, self.bounds.y + 30.0 - self._line_thickness * 0.5,
+                end - start, self._line_thickness,
+            )
+        root.add(SceneNode(
+            key=f"{self.key}:axis", kind=SceneNodeKind.RECTANGLE, bounds=bounds,
+            fill=self._axis, z_index=1, hit_testable=False,
+        ))
 
-    def _build_item(self, index: int, item: TimelineItem, cell: Rect) -> SceneNode:
+    def _build_item(
+        self, index: int, item: TimelineItem, cell: Rect
+    ) -> tuple[SceneNode, SceneNode]:
         selected = index == self._selected_index
-        node = SceneNode(
+        disabled = item.disabled or (self._theme is not None and not self.enabled)
+        title_color = self._disabled_text if disabled else self._foreground
+        detail_color = self._disabled_text if disabled else self._muted
+        if selected and self._theme is not None:
+            detail_color = title_color
+        marker_color = self._accent if selected else self._axis
+        if disabled:
+            marker_color = self._disabled_marker
+        background = SceneNode(
             key=f"{self.key}:item:{index}",
             kind=SceneNodeKind.RECTANGLE,
             bounds=cell,
-            fill=_SELECTED_BACKGROUND if selected else _ITEM_BACKGROUND,
-            corner_radius=CornerRadius.uniform(6.0),
+            fill=self._selected_background if selected else self._item_background,
+            corner_radius=CornerRadius.uniform(self._item_radius),
+            hit_testable=False,
+        )
+        node = SceneNode(
+            key=f"{self.key}:item:{index}:content",
+            kind=SceneNodeKind.GROUP,
+            bounds=cell,
             z_index=2,
+            clip_to_bounds=self._orientation is TimelineOrientation.VERTICAL,
             hit_testable=False,
         )
         if self._orientation is TimelineOrientation.VERTICAL:
             marker_x = cell.x + 28.0 - self._marker_size * 0.5
             marker_y = cell.y + self._item_extent * 0.5 - self._marker_size * 0.5
-            text_x = cell.x + 52.0
-            text_width = max(0.0, cell.right - text_x - 12.0)
-            node.add(self._marker_node(index, item, marker_x, marker_y, selected))
-            node.add(
-                self._text_node(
-                    f"{self.key}:item:{index}:time",
-                    Rect(text_x, cell.y + 8.0, text_width, 16.0),
-                    item.timestamp,
-                    11.0,
-                    _MUTED if not item.disabled else _DISABLED,
-                    4,
-                )
-            )
-            node.add(
-                self._text_node(
-                    f"{self.key}:item:{index}:title",
-                    Rect(text_x, cell.y + 27.0, text_width, 20.0),
-                    item.title,
-                    14.0,
-                    _FOREGROUND if not item.disabled else _DISABLED,
-                    4,
-                )
-            )
-            if item.description is not None:
-                node.add(
-                    self._text_node(
-                        f"{self.key}:item:{index}:description",
-                        Rect(text_x, cell.y + 50.0, text_width, 17.0),
-                        item.description,
-                        11.0,
-                        _MUTED if not item.disabled else _DISABLED,
-                        4,
-                    )
-                )
-            return node
+            node.add(self._marker_node(index, marker_x, marker_y, marker_color))
+            self._add_vertical_labels(node, index, item, title_color, detail_color)
+            return background, node
 
         center_x = cell.x + self._item_extent * 0.5
         marker_x = center_x - self._marker_size * 0.5
         marker_y = self.bounds.y + 30.0 - self._marker_size * 0.5
         text_width = max(0.0, cell.width - 12.0)
-        node.add(self._marker_node(index, item, marker_x, marker_y, selected))
+        node.add(self._marker_node(index, marker_x, marker_y, marker_color))
         node.add(
             self._text_node(
                 f"{self.key}:item:{index}:time",
                 Rect(cell.x + 6.0, cell.y + 6.0, text_width, 15.0),
                 item.timestamp,
                 10.0,
-                _MUTED if not item.disabled else _DISABLED,
+                detail_color,
                 4,
             )
         )
@@ -370,21 +444,65 @@ class Timeline(Widget):
                 Rect(cell.x + 6.0, cell.y + 44.0, text_width, 20.0),
                 item.title,
                 12.0,
-                _FOREGROUND if not item.disabled else _DISABLED,
+                title_color,
                 4,
             )
         )
-        return node
+        return background, node
+
+    def _add_vertical_labels(
+        self, node: SceneNode, index: int, item: TimelineItem, title_color: Color,
+        detail_color: Color,
+    ) -> None:
+        cell = node.bounds
+        x = cell.x + 52.0
+        width = cell.right - x - 12.0
+        if width <= 0:
+            return
+        key = f"{self.key}:item:{index}"
+        title_height, time_height, detail_height, gap = 20.0, 16.0, 17.0, 3.0
+        two_lines = time_height + gap + title_height
+        three_lines = two_lines + gap + detail_height
+        description = item.description if cell.height >= three_lines else None
+        time_box = None
+        if cell.height >= two_lines:
+            block_height = three_lines if description is not None else two_lines
+            y = cell.y + min(8.0, (cell.height - block_height) / 2)
+            time_box = Rect(x, y, width, time_height)
+            title_box = Rect(x, time_box.bottom + gap, width, title_height)
+        else:
+            height = min(cell.height, title_height)
+            title_width = width
+            if cell.height >= time_height:
+                window = self.mounted_window
+                stamp_width = math.ceil(measure_line_width(
+                    item.timestamp, 11.0, self._font_family, window.scale if window else 1.0,
+                    window._text_shaper if window else None,
+                )) + 1
+                # Keep at least half the text area available for the event name.
+                if stamp_width <= (width - 8.0) / 2:
+                    title_width = width - stamp_width - 8.0
+                    time_box = Rect(
+                        x + width - stamp_width, cell.y + (cell.height - time_height) / 2,
+                        stamp_width, time_height,
+                    )
+            title_box = Rect(x, cell.y + (cell.height - height) / 2, title_width, height)
+        if time_box is not None:
+            node.add(self._text_node(f"{key}:time", time_box, item.timestamp,
+                                     11.0, detail_color, 4))
+        node.add(self._text_node(f"{key}:title", title_box, item.title, 14.0, title_color, 4))
+        if description is not None:
+            detail_box = Rect(x, title_box.bottom + gap, width, detail_height)
+            node.add(self._text_node(f"{key}:description", detail_box, description,
+                                     11.0, detail_color, 4))
 
     def _marker_node(
         self,
         index: int,
-        item: TimelineItem,
         x: float,
         y: float,
-        selected: bool,
+        color: Color,
     ) -> SceneNode:
-        color = _DISABLED if item.disabled else _ACCENT if selected else _AXIS
         return SceneNode(
             key=f"{self.key}:item:{index}:marker",
             kind=SceneNodeKind.RECTANGLE,
@@ -426,6 +544,26 @@ class Timeline(Widget):
             f"{item.title}, {item.timestamp}, item {index + 1} of {len(self._items)}"
         )
 
+    def _on_pointer_scroll(self, event: Event) -> None:
+        if not self.enabled or not self.visible:
+            return
+        deltas = routed_scroll_deltas(event)
+        if deltas is None:
+            return
+        dx, dy = deltas
+        vertical = self._orientation is TimelineOrientation.VERTICAL
+        before = self._visible_offset()
+        offset = self._clamp_offset(before + (dy if vertical else dx))
+        consumed = offset - before
+        if consumed:
+            self._follow_selection = False
+            self._offset = offset
+            self.invalidate(reason="timeline_scroll")
+        update_scroll_residual(
+            event, delta_x=dx if vertical else dx - consumed,
+            delta_y=dy - consumed if vertical else dy, consumed=bool(consumed),
+        )
+
     def _on_pointer_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (
@@ -441,9 +579,10 @@ class Timeline(Widget):
         ):
             return
         if self._orientation is TimelineOrientation.VERTICAL:
-            index = int((platform_event.y - self.bounds.y) // self._item_extent)
+            position = platform_event.y - self.bounds.y
         else:
-            index = int((platform_event.x - self.bounds.x) // self._item_extent)
+            position = platform_event.x - self.bounds.x
+        index = int((position + self._visible_offset()) // self._item_extent)
         if 0 <= index < len(self._items) and not self._items[index].disabled:
             self.select_index(index)
             event.prevent_default()
@@ -470,6 +609,18 @@ class Timeline(Widget):
             return self._first_enabled_index()
         if key_code == _VK_END:
             return self._last_enabled_index()
+        if key_code in (_VK_PAGE_UP, _VK_PAGE_DOWN):
+            if self._selected_index is None:
+                return None
+            direction = 1 if key_code == _VK_PAGE_DOWN else -1
+            page = max(1, int(self._view_extent // self._item_extent))
+            last = len(self._items) - 1
+            target = min(last, max(0, self._selected_index + direction * page))
+            while 0 <= target <= last:
+                if not self._items[target].disabled:
+                    return target
+                target += direction
+            return self._last_enabled_index() if direction > 0 else self._first_enabled_index()
         if self._orientation is TimelineOrientation.VERTICAL:
             if key_code not in {_VK_UP, _VK_DOWN}:
                 return None
@@ -491,7 +642,7 @@ class Timeline(Widget):
     def _initial_selection(self, selected_key: Hashable | None) -> int | None:
         if selected_key is None:
             return self._first_enabled_index()
-        index = self._index_for_key(selected_key)
+        index = self._indices_by_key.get(selected_key)
         if index is None:
             raise KeyError(f"Unknown selected timeline key: {selected_key!r}")
         if self._items[index].disabled:
@@ -510,11 +661,6 @@ class Timeline(Widget):
             ),
             None,
         )
-
-    def _index_for_key(self, key: Hashable | None) -> int | None:
-        if key is None:
-            return None
-        return next((index for index, item in enumerate(self._items) if item.key == key), None)
 
     def _normalize_index(self, index: int) -> int:
         normalized = int(index)
@@ -536,16 +682,15 @@ class Timeline(Widget):
         return None
 
     @staticmethod
-    def _validate_items(items: Sequence[TimelineItem]) -> tuple[TimelineItem, ...]:
-        normalized = tuple(items)
-        keys: set[Hashable] = set()
-        for item in normalized:
+    def _index_items(items: tuple[TimelineItem, ...]) -> dict[Hashable, int]:
+        indices: dict[Hashable, int] = {}
+        for index, item in enumerate(items):
             if not isinstance(item, TimelineItem):
                 raise TypeError("Timeline items must be TimelineItem values.")
-            if item.key in keys:
+            if item.key in indices:
                 raise ValueError(f"Duplicate timeline key: {item.key!r}")
-            keys.add(item.key)
-        return normalized
+            indices[item.key] = index
+        return indices
 
     @staticmethod
     def _positive(value: float, name: str) -> float:

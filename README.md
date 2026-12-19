@@ -62,6 +62,12 @@ their row has room. Clicking any visible line activates the control.
 Use `auto_height=True` in a layout to let the row grow as a form narrows.
 [Try a resizable settings form](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#size-settings-rows-to-their-captions).
 
+In the development checkout, Space, Return and keypad Enter activate focused
+buttons, checkboxes, radio buttons, switches and disclosure headers on macOS and X11.
+If you press a button or switch and release outside it, the next click or
+Space press works immediately. A parent can cancel activation by calling
+`prevent_default()` during capture of `pointer_down` or `pointer_up`.
+
 Project names and card headings now adjust their type size to the width of
 each appearance pane. Use `Label(..., font_size=31, min_font_size=16)` for
 the same behavior in your own app. [See a narrow preview with long names](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#fit-a-heading-to-its-panel).
@@ -84,6 +90,14 @@ to see the change with your draft and text selection still in place.
 The `SilkRibbon` behind each preview card now has a continuous satin fold.
 Its highlight and shaded reverse follow your accent when you switch themes.
 Text fields in the preview and in your own apps support mouse drag selection.
+Enter submits an `Input` or `PasswordInput`. In a `TextArea`, Enter starts
+a new line at the caret or replaces the selection with a line break. Run
+`python examples/text_inputs_demo.py` to try both.
+On macOS, Command+A selects all text in the focused field or command query.
+Use Command+C to copy, Command+X to cut and Command+V to paste. In Studio,
+choose **Copy theme JSON** and paste both theme variants into your editor.
+Custom Command shortcuts can read `event.data["event"].key_equivalent` in
+a key-down handler. Option-generated characters still enter the field as text.
 On Windows, Shift+click extends the selection from its original anchor.
 Use Ctrl+Left or Ctrl+Right to move by word in a text field. Hold Shift to
 select the same range, including across lines in a `TextArea`. Ctrl+Backspace
@@ -93,6 +107,13 @@ In your own app, use `Button("Save", bounds=bounds, text_align="center")` to
 center an action label. `IconButton` centers its glyph by default.
 Tabbing through checkboxes, radio buttons and switches outlines the focused
 control, even when its checked color matches the theme's focus color.
+In the development checkout, themed buttons and selected chips also have a
+thin gap inside the focus ring. Move the pointer over a Neon Blue button and
+press Tab to see where keyboard input will go, even when the hover and focus
+colors match.
+Press Space or Enter to activate the focused control on Windows, macOS or X11.
+A form can reserve either key for its own shortcut by calling
+`event.prevent_default()` in a capture handler for `key_down` or `key_up`.
 Tab visits each radio group once. Shift+Tab
 returns to its selected option. [Try the keyboard demo](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
 In Studio **Settings**, press Space on a switch to see its track change color
@@ -113,6 +134,8 @@ In your own apps, Tab visits both ends of a `RangeSlider`. Arrow keys edit
 the selected limit, and Shift+Tab goes back. A small arrow inside the
 focus ring identifies the limit even where the handles meet. When both
 handles meet, drag left to lower the minimum or right to raise the maximum.
+You can grab the edge of a handle without changing its value. Clicking the
+track beside it jumps to that position.
 Both slider types include the exact maximum. With a 0–100 scale and a step
 of 9, Right goes from 99 to 100 and Left returns to 99.
 [Try the range controls](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-range-with-the-keyboard).
@@ -178,12 +201,212 @@ ThemePackage("My signature", {"night": brand}, "night").save("signature.json")
 describes the generated roles and contrast boundaries. Studio keeps these settings
 for the current session; use `ThemePackage` in your own code to save/share a theme.
 
+### Focus timer with live themes (development checkout)
+
+Run `python examples/aurora_focus.py` on Windows x64 with the native build
+from this branch. [Skupienie](examples/aurora_focus.py) starts with the
+[Laguna theme](examples/themes/laguna.swirui-theme.json). Pick 5, 25 or 50
+minutes and press **Start**. Tab and Space work on the controls.
+
+![Focus timer showing 16 minutes and 34 seconds on Laguna glass](docs/screenshots/aurora-focus.png)
+
+Use **Otwórz motyw…** to load your own JSON. After saving edits in Aurora,
+press **Odśwież** to reload the file without restarting the countdown or
+losing your light or dark selection. If a file is incomplete, the previous
+theme stays on screen. You can also pass the file on the command line.
+
+```shell
+python examples/aurora_focus.py "my theme.json"
+```
+
+The Windows renderer smooths both edges and the moving tip of a solid-color
+`ProgressRing` in one GPU instance. Try `segments=128` for the dial above
+or `segments=8` for an octagon. Rings with sweep gradients, transformed
+scenes and older native modules continue to use the retained wedge paths.
+
+### Aurora theme editor (development checkout)
+
+Try [Studio światła](examples/aurora_light_studio.py) with
+`python examples/aurora_light_studio.py` on Windows x64. Compare three
+lighting styles side by side. Turn on **Wspólny kolor** to compare them
+with the same palette and illustration. Each card has its own glow slider.
+Choose **Edytuj w Aurorze** to continue editing a copy in a separate
+window. The original cards stay available for comparison. Moving a slider
+updates just the active theme, without rebuilding both palettes and validating
+a new package on every move.
+
+![Three lighting styles in SwirUI on Windows](docs/screenshots/aurora-light-studio.png)
+
+Choose **Otwórz motyw…** to try the three lights on your own JSON theme.
+The illustration takes its color from the active accent. Adjust each slider,
+switch between dark and light, then toggle **Pokaż oryginał** to compare
+with the file. Turning it off restores your adjustments for each appearance.
+**Galeria** brings back the built-in cards and their previous settings.
+
+For imported themes, **Edytuj w Aurorze** applies the selected card's
+border and glow to the **visible appearance only**. The other appearance
+keeps its original settings. Open the editor while viewing the original
+to skip the preset. The active appearance becomes the default for the copy.
+You can save it to a new file from Aurora.
+
+![Three previews using one custom accent and material](docs/screenshots/aurora-custom-light.png)
+
+On Windows x64 with the native build installed, run
+`python examples/aurora_theme_editor.py` to try the
+[Polish-language editor](examples/aurora_theme_editor.py).
+Pick a swatch or enter a six-digit hex color. Switch between glass, acrylic
+and solid finishes, then adjust the corner radius, depth and tint.
+Move the pointer over the card to try parallax, or turn off **Animacje**
+to keep the layers still.
+
+Use **Tło** to try a material against the northern lights (**Zorza**),
+sunrise on a lake (**Świt**) or fine ribbons of light (**Pryzmat**).
+The ribbons make it easy to see how much detail comes through the glass.
+The editor loads each extra background on first use and shares the texture
+between windows. Every window keeps its own selection. **Świt** adjusts
+the crop on wide and narrow screens to keep the sun in the frame.
+
+![Aurora with a glass card at sunrise](docs/screenshots/aurora-theme-editor.png)
+
+**Cofnij** and **Ponów** undo and redo design changes in the current
+window. One drag, one preset or a reset each takes one step. Aurora
+remembers up to 64 steps, including precise values for both appearances.
+The name, unfinished HEX input and preview background stay in place.
+Outside the text fields, use **Ctrl+Z** to undo and **Ctrl+Y** or
+**Ctrl+Shift+Z** to redo. A new edit clears the redo history.
+
+Open **Efekty 3D** to adjust tilt on both axes, spacing between layers,
+shadow elevation, glow radius and background blur. Set **Głębia** above zero in
+**Wygląd** to enable layer spacing. Glass and acrylic support
+blur. **Mat** always looks opaque and remembers the previous translucent
+tint for each appearance, even after saving and reopening the file.
+Aurora fits each new window to the work area of the monitor it opens on.
+If the primary monitor has less room, the editor can still use its preferred
+1110 × 706 size on a larger display. On Windows the client area and GPU
+surface use the window's actual display scale. Hiding and showing a window
+preserves your manual resize.
+Aurora and Studio światła now fit in a **600 × 280** logical client area.
+For example, a 1280 × 680 work area at 200% scale leaves room for a
+608 × 284 window and its frame. In short windows, the color swatches and
+HEX field share one row, the sliders keep their full width and the studio
+fades the glow behind its controls.
+
+![Compact Studio światła on Windows](docs/screenshots/aurora-compact.png)
+
+![Tilted lavender glass over the Pryzmat background](docs/screenshots/aurora-effects.png)
+
+In **Światło**, try **Satyna** for a fine edge, **Łuna** for a soft halo
+or **Neon** for a wide glow. Each preset sets the glow radius and strength
+plus the border width and opacity in one update. Your material, color,
+depth, reflection and acrylic grain stay intact. Selecting the active preset again
+leaves both designs alone, even with separate editing switched off.
+Adjust the sliders to customize the lighting.
+Border width moves in quarter-pixel steps. With the current Windows
+native build, the glass and acrylic border follows the rounded edge.
+Changing its opacity leaves the translucent interior unchanged.
+An **≈** beside an imported value means the handle shows the nearest
+step. Aurora keeps the full precision of the original setting until you
+edit it, even if both appearances put the handle at the same position.
+Drag back to the starting tick before releasing to keep both original
+values and your redo history. Screen readers get the same units and
+approximation mark as the visible labels.
+A solid finish can store zero blur. Switching it to glass or acrylic
+uses 1 px when no positive blur was stored.
+
+**Refleks** moves a soft highlight across the glass or acrylic as you tilt
+the card. Try the [Laguna theme](examples/themes/laguna.swirui-theme.json)
+with the native build from this checkout.
+
+```console
+python examples/aurora_theme_editor.py examples/themes/laguna.swirui-theme.json
+```
+
+Choose **Światło** and press **Tło** twice for the view below. Adjust
+**Refleks**, then move across the preview or change **Nachylenie Y** in
+**Efekty 3D**. Tilt works even with zero depth layers. **Jasny wariant**
+switches from dark glass to pale acrylic. **Mat** keeps the reflection
+setting for when you switch back.
+
+![Laguna glass with a directional reflection in Aurora on Windows](docs/screenshots/aurora-lighting.png)
+
+In your own app, use `SurfaceStyle(kind="glass", reflection=0.75)` on a
+`ThemeSurface`. See [pointer tracking and compatibility](docs/custom-material-themes.md#directional-reflections)
+for a working example. Themes using reflection require a reader with JSON
+format 3 support. Set **Refleks** to zero in every variant to save for
+older format 2 readers.
+
+Use **Tab** and **Shift+Tab** to move between controls, **Space** to
+apply a preset and the arrow keys to fine-tune a slider. Set the glow
+radius above zero to enable its strength, or choose a preset. Choose
+**Akryl** in **Wygląd** to adjust grain. SwirUI now draws wider glows
+and shadows with up to 32 layers to soften visible bands.
+
+Select **Zapisz motyw…** to save a JSON file with both appearances.
+**Jasny wariant** chooses which one opens by default. Apply the saved
+theme to a root component in your own app with
+`root.theme = ThemePackage.load("aurora.json").default`.
+Use a `ThemeSurface` for the card material and projected depth layers.
+The preview backgrounds and history stay out of the theme file.
+When your app uses `SurfaceInteraction`, updating the palette or material
+during a hover keeps the animation on its original timeline. Changing
+the motion duration or switching to reduced motion still takes effect
+immediately.
+
+**Otwórz…** opens an existing JSON theme in a separate window and leaves
+your unfinished edits in place. If creating the new window, its GPU surface or
+its interaction effects fails, Aurora keeps your existing draft and allows
+you to retry. You can also
+launch the editor with a file from the command line.
+
+```console
+python examples/aurora_theme_editor.py "my theme.json"
+```
+
+Turn on **Edytuj osobno** to design each appearance independently. For
+example, give the dark card a glass finish and a violet glow, then switch
+to **Jasny wariant** and try a solid card with motion turned off. Save both
+in one file. Aurora automatically selects separate editing when you reopen
+a pair with different material, shape, effect or motion settings.
+
+Turn **Edytuj osobno** off to share subsequent adjustments. Changing the
+corner radius updates both cards while leaving their other differences
+intact. The color picker shares edits only while the two accents match.
+If a file starts with two different accents, each stays independent.
+**Przywróć** restores both designs and keeps the name you entered.
+
+When you release **Animacje** with the pointer, SwirUI updates the switch,
+the card and its pressed appearance together. Try the same action with
+Space to compare the keyboard interaction. Hiding the window or losing
+focus during a press cancels the gesture so a later release cannot
+toggle the switch.
+
+Aurora preserves custom palette roles when the accent stays unchanged,
+along with fonts, author, version, description and any additional variants.
+Both examples accept packages with styled `dark` and `light` variants,
+one of them selected by default, opaque canvas and accent colors, and corner
+radii up to 64 px. You can adjust tint from 0 to 100%, use up to eight depth
+layers spaced 0–24 px apart and raise the shadow up to 64 px.
+If a parent panel is hidden or disabled during a drag, both `Slider`
+and `RangeSlider` release the pointer. Showing the panel again won't
+resume the drag until you press again.
+Use `ThemePackage.load(path)` directly for other package layouts.
+
+To use the Windows file picker in your own app, call
+`window.choose_open_file(extension="json")` on a running window.
+It returns a path or `None` on cancellation. The app decides how to read it.
+
+The [slider benchmark](benchmarks/aurora_sliders.py) counts scene updates
+and measures CPU time during a sweep across 100 tint values.
+
 ### Materials, depth and your own visual identity
 
 Open **Overview → Material library** and select Glass, Acrylic or Solid to try
 that finish on the current project. Studio keeps your edits, accent and depth.
 The folded ribbon takes its color from the active theme. The filled activity
 chart uses bounded sample histories and supports selection and zoom.
+In this checkout, the interactive cartesian charts zoom around the pointer.
+One upward wheel notch zooms in by 25%. Smaller trackpad movements apply a fraction
+of that step. Try it in `python examples/interactive_charts_demo.py`.
 
 Both visuals are available in your own Python applications:
 
@@ -197,6 +420,14 @@ chart = StreamingAreaChart([samples], bounds=Rect(20, 172, 480, 220))
 chart.append("load", ChartPoint(1, "Next", 41))
 # Add ribbon and chart to your application's root panel.
 ```
+
+Run `python examples/interactive_charts_demo.py` to try the interactive line
+chart. Resize the window to change the plot area while keeping the selected
+point and zoomed view.
+
+For `CandlestickChart`, `set_points(...)` replaces the OHLC dataset and resets
+selection and zoom when the data changes, just like replacing a cartesian series.
+Passing identical points keeps the current interaction state.
 
 The compact console leaves more room for your canvas. A centered material
 preview keeps useful proportions at desktop and compact window sizes.
@@ -239,6 +470,17 @@ dismisses hover-only tooltips. You can keep typing in the focused field.
 You can click and type in a field inside an `Expander`.
 Arrow keys move the caret, and clicking the header folds the section.
 [Try the editable section in the gallery](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-field-inside-an-expander).
+
+On the development branch, calling `expander.collapse()` while editing inside
+the section returns keyboard focus to its header and preserves the field's text
+selection. Press Right to reopen the section, then Tab to return to its controls.
+Replacing an open section's editor with `expander.set_content(new_editor)`
+also returns focus to the header if the old editor had focus. Press Tab to
+continue in the new editor.
+
+In a development checkout, run `python examples/expander_accordion_demo.py` to
+try a responsive accordion. Each description wraps to the window width and
+the following headers move down to make room for it.
 
 Fields in a `SplitView` follow the pointer as you resize the panes. Select
 part of a filename and use the arrow keys to edit it. Focus the divider to
@@ -474,6 +716,12 @@ ThemePackage("My appearance", {"main": my_theme}, "main").save("my-theme.json")
 
 Try `python examples/custom_theme_gallery.py` or load
 [Ocean Studio](https://github.com/Swir/Swirui/blob/v0.2.0b7/examples/themes/ocean-studio.swirui-theme.json).
+In the development gallery, use the arrow keys in the material picker to compare
+Glass, Acrylic and Solid. Toggle **Dark appearance** to see the same material in
+daylight. The selected material and the name you enter stay in place down to 400 × 560.
+Use **Save theme…** to export all three materials in the active palette. In your
+app, apply the selected material with `panel.theme = ThemePackage.load(path).default`.
+[Compare the dark and light previews](docs/custom-material-themes.md#sharing-and-compatibility).
 The [custom-material guide](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/custom-material-themes.md) covers local overrides,
 portable sharing and rendering limits. Perspective layers provide a dimensional
 UI treatment; a full 3D model viewport remains on the roadmap.
@@ -505,18 +753,31 @@ page controls and nested tabs keep their own navigation keys.
 In beta 7, press Ctrl+Page Down or Ctrl+Page Up
 from a page control to change tabs. When you return to a text field, its draft,
 caret and selection are still there. [Try the palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#switch-tabs-while-editing).
+In the development checkout, `Tabs.set_tabs()` can rename or reorder the
+active tab during a text selection. Reuse its key and content component to
+keep the drag and keyboard focus in place. Closing the active tab selects the
+next available tab to its right, or the preceding one if no tab to its right is available.
 `Toolbar`, `MenuBar`, `Ribbon`, `ContextMenu` and `CommandPalette` also inherit
 runtime colors, fonts and radii, with focus outlines. Keyboard navigation reveals
 overflow commands within bounded scene viewports; palette `max_visible_rows`
 limits the result viewport, not searchable/navigable results. Only visible rows
 (including partially clipped boundary rows) are compiled. Query text retains spaces
-during typing, while matching uses case-insensitive words. Command navigation
-respects child focus and prevented defaults. Popups reserve a separate shortcut
-column, and short command strips place shortcuts beside labels.
+during typing. Each search word can match the command label or its shortcut,
+in any order and regardless of case. Call `palette.set_items(commands)` to
+refresh the results for the current query when your command library changes. Command navigation
+respects child focus and prevented defaults. Wide popups show shortcuts in a
+separate column. In narrow popups the shortcut sits below the command name if
+the row has room for two lines. Short command strips place shortcuts beside labels.
 Context menus and palettes support fractional wheel/trackpad motion, scrollbar
-track clicks and captured thumb dragging. `scroll_by(delta)` and `scroll_offset`
+track clicks and captured thumb dragging. You can release the thumb outside the
+popup to finish scrolling. `scroll_by(delta)` and `scroll_offset`
 use logical pixels. Scrolling preserves the active command; keyboard navigation
-reveals it again. Unconsumed wheel motion can bubble to enclosing scroll surfaces.
+reveals it again. Calling `menu.open_at(x, y)` also brings the active command
+back into view. Reopening a hidden palette with `palette.visible = True`
+reveals the selected result for the current query. In both command popups,
+Up and Down select a result, Enter runs it and Escape closes the popup on
+Windows, macOS (Cocoa) and Linux (X11). Unconsumed wheel motion can bubble
+to enclosing scroll surfaces.
 In beta 6, Page Down and Page Up move the highlight by a
 page of results. Enter invokes the highlighted command. [Try paging through
 a library of themes](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#page-through-a-theme-library).
@@ -539,18 +800,75 @@ Once keyboard focus enters a `Modal`/`Dialog`, Tab and Shift+Tab wrap through
 available content instead of reaching controls behind it. The application still
 chooses initial focus when opening and restores focus when dismissing; the gallery
 demonstrates both steps. Controls that consume Tab themselves retain that behavior.
+In the development checkout, custom keyboard handlers can use `PlatformEvent.is_tab`
+to recognize Tab across platforms, including when a Mac letter key shares its numeric code.
+Mac text fields accept names such as `Clockwork` without moving the caret or
+submitting mid-word. Return submits a single-line field and starts a new line in notes.
+
+In the development checkout, `window.can_focus(control)` checks whether a saved
+control still belongs to the window and can receive keyboard focus.
 Pointer coordinates inside modal content follow its dialog-local coordinate space,
 including nested dialogs and pointer capture; the original logical window event
 remains available as `event.data["window_event"]` on routed pointer events.
 `python examples/workspace_gallery.py` demonstrates the professional controls with
 a filterable/editable sample portfolio, 2,000 virtualized assets, a retained file
 tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palette
-with page navigation, theme switching and asset bookmarks; Enter invokes and
-Escape closes, restoring focus to the command launcher. Sample data stays local in memory.
+with page navigation, theme switching and asset bookmarks. In the development
+checkout, Escape or Ctrl+K returns to the previous control with its text selection.
+When editing a project name, Ctrl+K keeps the cell draft while you use the palette.
+Press Enter back in the grid to save the name or Escape to discard the draft.
+Custom dialogs can use `window.focus_component(dialog, preserve_edit=True)` when
+temporarily moving focus away from a DataGrid editor.
+Enter on a page or asset bookmark moves focus to that destination so you can
+continue with the arrow keys. Sample data stays local in memory.
+
+In lists and expanded trees, Home and End select the first and last enabled rows.
+In the development checkout, type the start of a row's name to select it and bring
+it into view. Repeat the first letter to cycle through matches. After a one-second
+pause, typing starts a new search. Tree searches skip children of collapsed folders.
+Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
+In an open tree folder, Right selects the first enabled direct child. Left
+collapses an open folder or moves to the nearest enabled parent.
+Clicking a disabled folder's arrow preserves its expansion and the current selection.
+Hold Shift in a multi-select list or tree to extend the selection.
+When you refresh a list with `set_items()` or a tree with `set_nodes()`, selected
+rows keep their stable keys across reordering. If a selected row disappears or
+becomes disabled, `selection_changed` reports the remaining selection once.
+In the development checkout, scroll over the asset list or file tree with the mouse
+wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,
+scrolling continues in the surrounding panel when you reach the first or last row.
+Narrow lists can show an asset's name and type on two lines within the same row.
+[See the compact list example](docs/development-0.2.md#fit-asset-names-in-a-narrow-list).
 This interactive showcase is not the future visual application editor.
+
+In the development checkout after beta 7, Backspace corrections in `DataGrid`
+and `Inspector` reach your application as clean text or a parsed number.
+In the workspace table, a focus outline follows the active cell as you move
+with the arrow keys. Select a project name and press F2 or Enter to edit it.
+On read-only cells such as **Team**, both keys leave the active cell and row data
+in place. With only a row selected, either key opens its first editable column.
+You can scroll away from a draft and back to continue typing. Press Enter to save
+it before clicking a header to sort or resize a column.
+Saving one cell in a multi-row selection keeps the other selected rows, even
+when sorting moves the edited row or a filter hides it.
+Inside a `sort_changed` handler, `selected_rows` and `selected_indices` already
+reflect the new sort order. The handler can read or change that selection.
+Run `python examples/property_grid_demo.py` and click the **Opacity** value
+(`0.86`), press Backspace, type `5`, then press Enter to commit `0.85`.
+In `PropertyGrid` and `Inspector`, clicking an active value again keeps the draft.
+When refreshing properties with `set_items()`, reuse their keys so unsaved text
+follows its row through a reorder. A new backing value replaces that row's draft.
+
+In a short `Sidebar` or `NavigationRail`, Home, End and the arrow keys bring
+the selected page into view. Use the wheel or drag the scrollbar to browse
+other pages while keeping the current page open. Click a row to switch pages.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
+To try minimap scrolling in the development checkout, paste a long file into
+the Code pane. Grab the highlighted viewport to scroll from your current
+line, or click elsewhere on the minimap to jump there. You can release over
+Notes. The editor stays at the release position and keeps your text selection.
 In beta 5, Page Up and Page Down move through multiline notes.
 Hold Shift to select a passage by the page. [Try it in Compose](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#page-through-a-text-area).
 You can also click straight into a prefilled note and replace a word on the
@@ -562,14 +880,41 @@ contrast. `Theme(monospace_family="Consolas")` changes editor typography indepen
 of the normal `font_family`; an explicit editor font still takes precedence.
 `Autocomplete` inherits popup surfaces, selection colors, font and radius without
 re-running its provider or changing its query, selected suggestion or input selection.
+Static `items` have priority. If they fill `max_suggestions`, the field skips the
+provider. Otherwise it reads provider results until the popup is full or it has
+examined 1024 provider entries. A generator lets your app produce results on demand.
+In the development checkout after beta 7, **Shift+Tab** returns to the previous
+control and keeps your typed query. **Tab** or **Enter** accepts a highlighted
+suggestion. Click a popup row to accept it with the mouse, or drag off the row
+before releasing to keep your draft. When results change, the highlight follows
+the same suggestion. If it disappears, **Tab** keeps your text and moves focus.
+[Try it in Compose](docs/development-0.2.md#keep-a-partial-autocomplete-query).
 
 In beta 7, `FilePicker` and `FolderPicker`
 inherit your application’s theme. Switching appearance keeps the current
 directory, selected entry and scroll position. [Try both pickers in a light theme](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#theme-the-file-and-folder-pickers).
 
+In the development checkout, small trackpad movements scroll the file and folder
+lists by a fraction of a row. In a surrounding `ScrollView`, continuing a gesture
+past the list's edge scrolls the surrounding view by the remaining distance.
+
+In the development checkout after beta 7, press **Backspace** in either picker
+to go up one level with the folder you just left selected and in view.
+[Try keyboard folder navigation](docs/development-0.2.md#return-to-the-folder-you-just-left).
+
 `python examples/picker_gallery.py` opens Details, a synchronized calendar/date/time
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
+In the development checkout after beta 7, `Calendar` centers dates beneath their
+weekday headings even in a 196-DIP sidebar. The header shortens long month names
+and moves the year to a second line when space is tight.
+[See the compact calendar in both appearances](docs/development-0.2.md#fit-a-calendar-in-a-sidebar).
+Short `DatePicker` and `TimePicker` controls can share a toolbar row. At 32 DIP
+high, values and segment names sit side by side. [See the compact date and time fields](docs/development-0.2.md#fit-date-and-time-in-a-toolbar).
+
+In the development checkout, the time picker starts at `10:30:58` with
+five-minute and two-second steps. Tab to the time picker, press Right to
+select seconds, then Up to reach `10:35:00`. Down returns to `10:30:58`.
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
 convert to the renderer's linear RGB, preserving alpha. In beta 6,
 you can choose a hue while the swatch is gray, then raise saturation to apply it.
@@ -578,8 +923,17 @@ Short color pickers can also show the four channels in two columns, keeping
 opacity within reach. [Try the compact ink inspector](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-opacity-in-a-short-inspector).
 On Windows, focus a picker and press Ctrl+V to apply an exact HEX value,
 or Ctrl+C to copy the current color with its opacity. [Try a brand color](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
+In this checkout, macOS uses Command+V and Command+C. X11 uses Ctrl+V and Ctrl+C
+with the clipboard provider supplied to the window. Use Up and Down to select a
+channel, then Left and Right to adjust it before copying the color.
+
+In the development checkout after beta 7, a short bar marks the channel that the
+arrow keys adjust. Click a channel name or its numeric readout to select it
+without changing the color. Its caption stays readable even when your accent matches the
+picker surface. [See the active channel in Palette notebook](docs/development-0.2.md#find-the-active-color-channel).
 Checkerboards show transparency,
-and dragging a channel continues outside the control until release or loss of capture.
+and grabbing a channel handle keeps its exact value until you move it. You can
+drag outside the control and release there.
 
 `python examples/workbench_gallery.py` combines a docked code editor, notes, inspector
 and local command console. PropertyGrid/Inspector and DockWorkspace inherit normal
@@ -590,6 +944,12 @@ supported foreground codes can be overridden with `ansi_colors={31: Color(...)}`
 these colors use encoded sRGB, like text. DockWorkspace itself accepts Left/Right
 and Home/End to activate panes when it has keyboard focus. The example interprets
 only `help`, `status` and `clear` in Python and never executes shell commands.
+In the development checkout after beta 7, click inside **Console**, type `status`
+and press Enter to see the Workbench reply. Press ↑ to recall the command and ↓
+to return to your unfinished input. [See the console after a command](docs/screenshots/workbench-console-input.png).
+When handling a typed character, Backspace or Delete in a terminal `changed` listener,
+read `terminal.caret_index` for the new insertion position and `event.data["input_event"]`
+for the key or text event that caused the edit.
 
 The current native core preserves painter order between interleaved primitive
 types in ordinary scenes, including glass boundaries. Older native wheels and
@@ -624,6 +984,11 @@ At most 4096 spans per scene node and 512 visible editor spans per frame are use
 Older cores retain legacy editor overlays and reject explicitly supplied rich
 text nodes. Run `python examples/text_editing_gallery.py` for editable notes and code.
 
+In the Windows development checkout after beta 7, typing a supplementary
+Unicode character such as 🌍 inserts one Python character. In the Compose
+example, insert 🌍 inside the title string, then use Ctrl+Z and Ctrl+Y to
+undo and redo that edit. [See the native Windows capture](docs/screenshots/compose-unicode-input.png).
+
 Headless, portable and older native cores retain deterministic estimated widths.
 This is not complete IME,
 grapheme-aware keyboard navigation or bidirectional cursor-affinity support.
@@ -632,8 +997,9 @@ a 1024-byte font-family name and a physical font size of at most 16384 pixels.
 
 ### Text clipboard (this checkout)
 
-On Windows, `Input`, `PasswordInput`, `TextArea`, `Autocomplete` and `CodeEditor`
-handle Ctrl+C, Ctrl+X and Ctrl+V through the owning window. Copy and cut are
+In `Input`, `PasswordInput`, `TextArea`, `Autocomplete` and `CodeEditor`,
+use Ctrl+C, Ctrl+X and Ctrl+V on Windows or Command+C, Command+X and Command+V
+on macOS. These shortcuts use the owning window's clipboard. Copy and cut are
 disabled for password fields. Read-only controls permit copy, and a failed cut
 leaves the text and selection intact. Paste respects maximum length, preserves
 multiline indentation and participates in the code editor's undo history.
@@ -644,11 +1010,11 @@ clipboard raises `ClipboardError`; control shortcuts report a `clipboard_error`
 event with `operation` and `error` instead of interrupting the UI loop.
 
 For headless tests, supply `Window(clipboard=MemoryClipboard())` with
-`MemoryClipboard` imported from `swirui`. This explicitly uses isolated memory,
-not the system clipboard. Native Linux/macOS providers, non-text formats and
-terminal selection exchange remain unimplemented. The opt-in Windows clipboard
-test uses `SWIRUI_TEST_CLIPBOARD=1` and replaces clipboard contents with known
-test text; it does not inspect previous clipboard contents.
+`MemoryClipboard` imported from `swirui`. Each instance stores text in memory.
+On Linux, pass a clipboard provider to the window. The macOS integration test
+exchanges text with AppKit on a private named pasteboard. The opt-in Windows
+clipboard test uses `SWIRUI_TEST_CLIPBOARD=1` and replaces the clipboard contents
+with known test text.
 
 ### Python development environment
 
@@ -736,6 +1102,17 @@ counter.set(1)
 app.run()
 ```
 
+On Windows, `window.minimized` tracks whether the native window is minimized.
+SwirUI keeps its last logical size and pauses rendering that window until it is
+restored. Other windows continue rendering. Subscribe with
+`window.on("minimized_changed", callback)` and read `event.data["minimized"]`
+in the callback. This API is available on the development branch.
+
+When a window is restored, or shown again after `window.hide()`, its
+`AnimationController` resumes from the last visible animation sample. The first
+`frame_rendered` event after the pause has `frame_delta=None`. The next frame
+reports the elapsed time since presentation resumed.
+
 ### Reactive runtime
 
 ```python
@@ -796,6 +1173,13 @@ mount(window, row)
 
 Layout geometry remains in logical DIPs. The retained layout pass runs before child SceneGraph compilation, so arranged bounds are used by rendering and hit testing without recreating the native GPU context.
 
+### Radial chart values
+
+`PieChart` and `DonutChart` accept non-negative values with a finite, strictly
+positive total, including very small positive measurements. If the sum would
+overflow, scale the values to a smaller unit before creating or replacing the
+series. An invalid replacement leaves the current series unchanged.
+
 ### Bounded custom WGSL effect
 
 ```python
@@ -817,6 +1201,16 @@ renderer = WgpuRenderer(custom_shader=effect)
 ```
 
 ## GPU and Runtime Examples
+
+From this development checkout, try a timeline with a custom accent. It inherits
+the parent panel’s theme and keeps the selected event when you switch themes.
+
+```shell
+python examples/timeline_demo.py --orientation horizontal --theme light --accent "#087967"
+```
+
+For a compact vertical history with the time beside each event name, run
+`python examples/timeline_demo.py --item-extent 36`.
 
 ```text
 examples/reactive_runtime_demo.py
@@ -864,6 +1258,14 @@ examples/gpu_native_effect_frame_cache_demo.py
 examples/adaptive_quality_demo.py
 examples/high_refresh_demo.py
 ```
+
+### Advanced chart data updates
+
+With a single explicit domain endpoint, `ScatterChart` and `HeatmapChart`
+require the automatic endpoint to form a non-inverted range. Construction or
+`set_series(...)` / `set_cells(...)` raises `ValueError` for an inverted range;
+a rejected replacement leaves the previous data intact. Two explicit endpoints
+continue to allow values outside the configured range.
 
 ## Technology & Architecture
 

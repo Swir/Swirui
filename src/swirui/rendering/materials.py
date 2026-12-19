@@ -87,6 +87,14 @@ def _rectangle_layer(
     )
 
 
+@dataclass(slots=True, kw_only=True)
+class _MaterialLayer(SceneNode):
+    """Tint or inset rim, with optional reflection strength and normalized tilt."""
+
+    inset: float = 0
+    reflection: tuple[float, float, float] | None = None
+
+
 def _add_base_material_layers(
     root: SceneNode,
     *,
@@ -101,20 +109,25 @@ def _add_base_material_layers(
     inner_radius = _inset_radius(corner_radius, border_width)
     if border_width > 0.0 and border_color.a > 0.0:
         root.add(
-            _rectangle_layer(
-                f"{key}:border",
-                bounds,
-                border_color,
-                corner_radius,
+            _MaterialLayer(
+                key=f"{key}:border",
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=bounds,
+                fill=border_color,
+                corner_radius=corner_radius,
+                inset=border_width,
+                hit_testable=False,
                 z_index=_MATERIAL_BORDER_Z,
             )
         )
     root.add(
-        _rectangle_layer(
-            f"{key}:tint",
-            inner_bounds,
-            tint,
-            inner_radius,
+        _MaterialLayer(
+            key=f"{key}:tint",
+            kind=SceneNodeKind.RECTANGLE,
+            bounds=inner_bounds,
+            fill=tint,
+            corner_radius=inner_radius,
+            hit_testable=False,
             z_index=_MATERIAL_TINT_Z,
         )
     )

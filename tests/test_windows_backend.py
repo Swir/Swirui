@@ -10,6 +10,7 @@ from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import (
     Color,
     CornerRadius,
+    NullRenderer,
     Rect,
     Scene,
     SceneNode,
@@ -25,6 +26,39 @@ class _SuggestedRect(ctypes.Structure):
         ("right", ctypes.c_long),
         ("bottom", ctypes.c_long),
     ]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 minimize/restore requires Windows")
+def test_minimize_and_restore_keep_layout_and_suspend_frames() -> None:
+    app = App(platform_backend=_isolated_backend("minimize"), renderer=NullRenderer())
+    window = app.add_window(Window(width=640, height=420))
+    try:
+        app.start()
+        app.process_events()
+        handle = window.native_handle
+        assert handle is not None
+        user32 = ctypes.WinDLL("user32")
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.IsIconic.argtypes = [ctypes.c_void_p]
+        resized = []
+        window.on("resized", resized.append)
+        user32.ShowWindow(handle.value, 6)  # SW_MINIMIZE
+        app.process_events()
+        assert user32.IsIconic(handle.value)
+        assert (window.width, window.height) == (640, 420)
+        app.invalidate(window)
+        due = app._frame_schedulers[window].stats.last_frame_time + 1
+        assert app.seconds_until_next_frame(due) is None
+        assert app.render_pending(due) == 0
+        user32.ShowWindow(handle.value, 9)  # SW_RESTORE
+        rendered = app.renderer.frames_rendered
+        app.process_events()
+        app.render_pending(due + 1)
+        assert not user32.IsIconic(handle.value)
+        assert (window.width, window.height) == (640, 420) and not resized
+        assert app.renderer.frames_rendered == rendered + 1
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 requires Windows")
@@ -63,6 +97,42 @@ def _isolated_backend(label: str) -> Win32PlatformBackend:
     backend = Win32PlatformBackend()
     backend._class_name = f"SwirUI.NativeWindow.Tests.{label}.{id(backend):x}"
     return backend
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 character messages require Windows")
+def test_win32_joins_utf16_input_per_window_across_polls() -> None:
+    backend = _isolated_backend("utf16")
+    backend.initialize()
+    try:
+        first = backend.create_window(NativeWindowSpec("First", 320, 240))
+        second = backend.create_window(NativeWindowSpec("Second", 320, 240))
+        send = backend._user32.SendMessageW
+        send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        send.restype = ctypes.c_ssize_t
+        backend.poll_events()
+
+        def typed():
+            return [(e.window, e.text) for e in backend.poll_events()
+                    if e.kind is PlatformEventKind.TEXT_INPUT]
+
+        send(first.value, 0x0102, 0xD83C, 1)
+        assert typed() == []
+        send(second.value, 0x0102, ord("ł"), 1)
+        send(second.value, 0x0102, 0xD834, 1)
+        send(first.value, 0x0102, 0xDF0D, 1)
+        send(second.value, 0x0102, 0xDD1E, 1)
+        assert typed() == [(second, "ł"), (first, "🌍"), (second, "𝄞")]
+
+        # An interrupted pair must not corrupt subsequent input or cross a focus change.
+        for unit in (0xD800, 0xD83C, 0xDF0D, 0xDC00, 0xD800, ord("A")):
+            send(first.value, 0x0102, unit, 1)
+        assert "".join(text for _, text in typed()) == "\uFFFD🌍\uFFFD\uFFFDA"
+        send(first.value, 0x0102, 0xD83C, 1)
+        send(first.value, 0x0008, 0, 0)  # WM_KILLFOCUS
+        send(first.value, 0x0102, 0xDF0D, 1)
+        assert typed() == [(first, "\uFFFD")]
+    finally:
+        backend.shutdown()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 smoke test requires Windows")

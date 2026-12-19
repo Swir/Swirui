@@ -1,14 +1,18 @@
+from types import SimpleNamespace
+
 import pytest
 
 from swirui import (
     ClipboardError,
     CodeEditor,
     ColorPicker,
+    Component,
     Input,
     MemoryClipboard,
     PasswordInput,
     TextArea,
     Window,
+    mount,
 )
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import Rect
@@ -22,6 +26,85 @@ def key(window: Window, value: str, *, ctrl: bool = True) -> None:
             PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=ord(value), ctrl=ctrl
         )
     )
+
+
+def test_command_clipboard_transfers_selection_and_preserves_password_text():
+    clipboard = MemoryClipboard("prior")
+    field = TextArea("A jade finish", bounds=BOUNDS)
+    password = PasswordInput("private", bounds=BOUNDS)
+    window = Window(clipboard=clipboard)
+    runtime = mount(window, Component().add(field, password))
+
+    def command(letter):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x0C,
+            meta=True, key_equivalent=letter,
+        ))
+
+    try:
+        window._platform_backend = SimpleNamespace(name="cocoa")
+        window.focus_component(field)
+        field.select(2, 6)
+        command("c")
+        assert clipboard.read_text() == "jade" and field.value == "A jade finish"
+        command("x")
+        assert field.value == "A  finish" and clipboard.read_text() == "jade"
+        command("v")
+        assert field.value == "A jade finish"
+        window.focus_component(password)
+        password.select_all()
+        command("c")
+        command("x")
+        assert clipboard.read_text() == "jade" and password.selected_text == "private"
+        command("v")
+        assert password.value == "jade"
+    finally:
+        window._platform_backend = None
+        runtime.unmount()
+
+
+@pytest.mark.parametrize("backend,letter,up,right", [
+    ("cocoa", 0x26, 0x7E, 0x7C),  # J has the same position as Win32 Up.
+    ("x11", ord("'"), 0xFF52, 0xFF53),  # Apostrophe collides with Win32 Right.
+])
+def test_picker_pastes_adjusts_opacity_and_copies_on_native_layouts(backend, letter, up, right):
+    picker = ColorPicker(bounds=BOUNDS)
+    clipboard = MemoryClipboard("#6C43C880")
+    window = Window(clipboard=clipboard).set_root(picker)
+    window.focus_component(picker)
+
+    def press(code, equivalent=None, **modifiers):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=code,
+            key_equivalent=equivalent, **modifiers,
+        ))
+
+    try:
+        window._platform_backend = SimpleNamespace(name=backend)
+        initial = (picker.hex_value, picker.active_channel)
+        press(letter)
+        assert (picker.hex_value, picker.active_channel) == initial
+        if backend == "cocoa":
+            press(0x0C, "v", meta=True, shift=True)
+            press(0x0C, "v", meta=True, alt=True)
+            press(0x0C, "v", meta=True, ctrl=True)
+            assert picker.hex_value == initial[0]
+            press(0x0C, "v", meta=True)
+        else:
+            press(ord("v"), ctrl=True)
+        assert picker.hex_value == "#6C43C880"
+        press(up)
+        assert picker.active_channel == "alpha"
+        press(right)
+        assert picker.hex_value == "#6C43C883"
+        if backend == "cocoa":
+            press(0x0C, "c", meta=True)
+        else:
+            press(ord("c"), ctrl=True)
+        assert clipboard.read_text() == picker.hex_value
+        assert window.focused_component is picker
+    finally:
+        window._platform_backend = None
 
 
 @pytest.mark.parametrize("show_alpha,expected", [(True, "#6C43C880"), (False, "#6C43C8")])

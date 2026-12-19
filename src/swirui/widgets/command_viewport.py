@@ -47,7 +47,9 @@ class CommandViewport:
         if index is None or self.bounds.height <= 0:
             return
         top = index * self.row_height
-        if top < self.offset:
+        if self.row_height > self.bounds.height:
+            self.offset = top + (self.row_height - self.bounds.height) / 2
+        elif top < self.offset:
             self.offset = top
         elif top + self.row_height > self.offset + self.bounds.height:
             self.offset = top + self.row_height - self.bounds.height
@@ -164,7 +166,10 @@ class CommandViewport:
         event.prevent_default()
         return True
 
-    def on_pointer_move(self, owner: Widget, event: Event) -> None:
+    def on_capture_lost(self, _event: Event) -> None:
+        self._drag_anchor = None
+
+    def on_scrollbar_drag(self, owner: Widget, event: Event) -> None:
         if self._drag_anchor is None:
             return
         window = owner.mounted_window
@@ -175,6 +180,8 @@ class CommandViewport:
         geometry = self.scrollbar()
         if not isinstance(native, PlatformEvent) or native.y is None or geometry is None:
             return
+        if native.kind is PlatformEventKind.POINTER_UP and native.button is not PointerButton.LEFT:
+            return
         track, thumb = geometry
         travel = track.height - thumb.height
         target = (
@@ -183,16 +190,6 @@ class CommandViewport:
         if self.scroll_by(target - self.offset):
             owner.invalidate(reason="scroll_offset")
         event.prevent_default()
-
-    def on_pointer_up(self, owner: Widget, event: Event) -> None:
-        native = event.data.get("event")
-        if not isinstance(native, PlatformEvent) or native.kind is not PlatformEventKind.POINTER_UP:
-            return
-        if self._drag_anchor is not None:
-            self._drag_anchor = None
-            if owner.mounted_window and owner.mounted_window.pointer_capture_component is owner:
-                owner.mounted_window.release_pointer_capture()
-            event.prevent_default()
 
     @staticmethod
     def _contains(bounds: Rect, x: float | None, y: float | None) -> bool:

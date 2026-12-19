@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from swirui.animation import AnimationController, Tween, ease_in_out_cubic
 from swirui.core import AccessibilityRole, Event, state_transaction
-from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+from swirui.platforms import PlatformEventKind
 from swirui.rendering.geometry import (
     Color,
     CornerRadius,
@@ -22,17 +22,14 @@ from swirui.rendering.geometry import (
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, Theme
 
-from .base import Widget
 from .measurement import measure_line_width, measure_text_block
+from .pressable import _PressableWidget
 
 if TYPE_CHECKING:
     from swirui.window import Window
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
-# Backends report arrows as Win32 virtual keys, X11 keysyms or Cocoa hardware codes.
-_WINDOWS_RADIO_STEPS = {0x25: -1, 0x26: -1, 0x27: 1, 0x28: 1}
-_RADIO_STEPS = {
+_RADIO_ARROW_STEPS = {0x25: -1, 0x26: -1, 0x27: 1, 0x28: 1}
+_RAW_RADIO_STEPS = {
     "x11": {0xFF51: -1, 0xFF52: -1, 0xFF53: 1, 0xFF54: 1},
     "cocoa": {0x7B: -1, 0x7E: -1, 0x7C: 1, 0x7D: 1},
 }
@@ -49,7 +46,35 @@ _FOREGROUND_DISABLED = Color.from_hex("#758792")
 _MARK = Color.from_hex("#F4FAFF")
 
 
-class _ToggleControl(Widget):
+@lru_cache(maxsize=128)
+def _unchecked_outline(theme: Theme, face: Color) -> Color | None:
+    # Only compare opaque linear colors. A transparent face may intentionally
+    # expose an image or custom material beneath it.
+    surface = theme.surface_color("surface")
+    canvas = theme.surface_color("canvas")
+    if face.a != 1 or surface.a != 1 or canvas.a != 1:
+        return None
+
+    def distinct(color: Color) -> bool:
+        return (color.a == 1 and linear_contrast_ratio(color, surface) >= 3
+                and linear_contrast_ratio(color, canvas) >= 3)
+
+    border = theme.surface_color("border")
+    if distinct(face) or border.a != 1:
+        return None
+    if distinct(border):
+        return border
+    # Strengthen the author's border only as far as the palette requires.
+    for target in (theme.surface_color("muted"), theme.surface_color("text")):
+        if distinct(target):
+            for step in range(1, 9):
+                color = mix_linear_colors(border, target, step / 8)
+                if distinct(color):
+                    return color
+    return None
+
+
+class _ToggleControl(_PressableWidget):
     """Shared retained interaction and checked-state model."""
 
     indicator_width = 22.0
@@ -168,7 +193,9 @@ class _ToggleControl(Widget):
 
     @checked.setter
     def checked(self, value: bool) -> None:
-        self._set_checked(bool(value), input_event=None)
+        # Keep sibling changes and synchronous listeners in the same scene.
+        with state_transaction():
+            self._set_checked(bool(value), input_event=None)
 
     @property
     def hovered(self) -> bool:
@@ -183,7 +210,8 @@ class _ToggleControl(Widget):
         return self._focused
 
     def toggle(self) -> None:
-        self._activate(input_event=None)
+        with state_transaction():
+            self._activate(input_event=None)
 
     @property
     def auto_height(self) -> bool:
@@ -327,14 +355,20 @@ class _ToggleControl(Widget):
         raise NotImplementedError
 
     def _add_indicator_face(
-        self, root: SceneNode, bounds: Rect, radius: float, suffix: str
+        self, root: SceneNode, bounds: Rect, radius: float, suffix: str, *,
+        position: float | None = None,
     ) -> tuple[Rect, Color]:
-        def layer(name: str, fill: Color) -> None:
+        def layer(name: str, fill: Color, inset: float = 0) -> None:
+            nonlocal bounds, radius
             root.add(SceneNode(
                 key=f"{self.key}:{name}", kind=SceneNodeKind.RECTANGLE, bounds=bounds,
                 fill=fill, corner_radius=CornerRadius.uniform(radius),
                 z_index=1, hit_testable=False,
             ))
+            if inset:
+                bounds = Rect(bounds.x + inset, bounds.y + inset,
+                              bounds.width - 2 * inset, bounds.height - 2 * inset)
+                radius = max(0.0, radius - inset)
 
         if self._focused and self.enabled:
             focus = self._theme.surface_color("focus") if self._theme else _ACCENT_HOVER
@@ -342,14 +376,22 @@ class _ToggleControl(Widget):
             unit = min(1.0, min(bounds.width, bounds.height) / 8)
             # Keep the entire cue inside even a tightly clipped control. The
             # separator distinguishes focus when a theme uses its accent for both.
-            for name, color, inset in (("focus", focus, 2 * unit), ("focus-gap", gap, unit)):
-                layer(name, color)
-                bounds = Rect(bounds.x + inset, bounds.y + inset,
-                              bounds.width - 2 * inset, bounds.height - 2 * inset)
-                radius = max(0.0, radius - inset)
+            layer("focus", focus, 2 * unit)
+            layer("focus-gap", gap, unit)
         face, ink = self._indicator_paint()
         layer(suffix, face)
-        return bounds, ink
+        footprint = bounds
+        progress = float(self.checked) if position is None else position
+        if self._theme and self.enabled and not self._focused and progress < 1 and face.a == 1:
+            off = self._state_paint(False)[0] if progress else face
+            edge = _unchecked_outline(self._theme, off)
+            if edge is not None:
+                # Inset the rim without moving the thumb or changing its travel.
+                if progress:
+                    edge = mix_linear_colors(edge, self._state_paint(True)[0], progress)
+                layer("outline", edge, min(1.5, min(bounds.width, bounds.height) / 8))
+                layer("inset", face)
+        return footprint, ink
 
     def _indicator_paint(self) -> tuple[Color, Color]:
         return self._state_paint(self.checked)
@@ -386,89 +428,25 @@ class _ToggleControl(Widget):
             input_event=input_event,
         )
 
-    def _set_interaction(
-        self,
-        *,
-        hovered: bool | None = None,
-        pressed: bool | None = None,
-        focused: bool | None = None,
-        reason: str,
-    ) -> None:
-        old = (self._hovered, self._pressed, self._focused)
-        if hovered is not None:
-            self._hovered = hovered
-        if pressed is not None:
-            self._pressed = pressed
-        if focused is not None:
-            self._focused = focused
-        if old != (self._hovered, self._pressed, self._focused):
-            self.invalidate(reason=reason)
-
     def _on_pointer_enter(self, _event: Event) -> None:
         if self.enabled:
-            self._set_interaction(hovered=True, reason="pointer_enter")
-
-    def _on_pointer_leave(self, _event: Event) -> None:
-        self._set_interaction(hovered=False, pressed=False, reason="pointer_leave")
-
-    def _on_pointer_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if self.enabled and native is not None and native.button is PointerButton.LEFT:
-            self._set_interaction(pressed=True, reason="pointer_down")
+            self._set_interaction_state(hovered=True, reason="pointer_enter")
 
     def _on_pointer_up(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_UP)
-        if native is None or native.button is not PointerButton.LEFT:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction(pressed=False, reason="pointer_up")
-        if activate:
-            self._activate(input_event=event)
-
-    def _on_key_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self._activation_key(native) or not self.enabled:
-            return
-        self._set_interaction(pressed=True, reason="key_down")
-        event.prevent_default()
+        with state_transaction():
+            if self._finish_pointer_press(event):
+                self._activate(input_event=event)
 
     def _on_key_up(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if not self._activation_key(native):
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction(pressed=False, reason="key_up")
-        event.prevent_default()
-        if activate:
-            self._activate(input_event=event)
+        with state_transaction():
+            if self._finish_key_press(event):
+                self._activate(input_event=event)
 
     def _on_focus_gained(self, _event: Event) -> None:
-        self._set_interaction(focused=True, reason="focus_gained")
+        self._set_interaction_state(focused=True, reason="focus_gained")
 
     def _on_focus_lost(self, _event: Event) -> None:
-        self._set_interaction(focused=False, pressed=False, reason="focus_lost")
-
-    def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
-            self._hovered = False
-            self._pressed = False
-
-    @staticmethod
-    def _activation_key(event: PlatformEvent | None) -> bool:
-        return bool(
-            event is not None
-            and event.key_code in (_VK_RETURN, _VK_SPACE)
-            and not event.ctrl
-            and not event.alt
-            and not event.meta
-        )
-
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        native = event.data.get("event")
-        if isinstance(native, PlatformEvent) and native.kind is kind:
-            return native
-        return None
+        self._set_interaction_state(focused=False, pressed=False, reason="focus_lost")
 
 
 @lru_cache(maxsize=32)
@@ -568,9 +546,13 @@ class RadioButton(_ToggleControl):
         window = self.mounted_window
         if window is None or window.focused_component is not self:
             return
-        backend = window._platform_backend
-        steps = _RADIO_STEPS.get(backend.name if backend else "win32", _WINDOWS_RADIO_STEPS)
-        step = steps.get(key.key_code)
+        if key.editing_code is None:
+            # Older event producers supply only their backend's raw key code.
+            backend = window._platform_backend
+            steps = _RAW_RADIO_STEPS.get(backend.name if backend else "win32", _RADIO_ARROW_STEPS)
+            step = steps.get(key.key_code)
+        else:
+            step = _RADIO_ARROW_STEPS.get(key.editing_code)
         if step is None or not window._component_is_focus_candidate(self):
             return
         choices = [member for member in self._group_members()
@@ -586,6 +568,7 @@ class RadioButton(_ToggleControl):
             if (window.focused_component is target and target.parent is parent
                     and window._component_is_focus_candidate(target)):
                 target._activate(input_event=event)
+                window._request_keyboard_focus_reveal(target)
 
     def _set_checked(self, value: bool, *, input_event: Event | None) -> None:
         if value:
@@ -721,7 +704,9 @@ class Switch(_ToggleControl):
 
     def _build_indicator(self, root: SceneNode, bounds: Rect) -> None:
         original_size = min(bounds.width, bounds.height)
-        bounds, ink = self._add_indicator_face(root, bounds, bounds.height * 0.5, "track")
+        bounds, ink = self._add_indicator_face(
+            root, bounds, bounds.height * 0.5, "track", position=self._position
+        )
         size = min(bounds.width, bounds.height)
         knob_size = max(0.0, original_size - 6.0) * (size / original_size)
         if knob_size <= 0.0:

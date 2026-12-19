@@ -13,6 +13,7 @@ from swirui.core import (
     Component,
     Event,
     build_accessibility_tree,
+    state_transaction,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
@@ -90,6 +91,7 @@ class _SliderBase(Widget):
     _hovered: bool
     _focused: bool
     _dragging: bool
+    _drag_anchor: tuple[float, float] | None = None
     _focus: Color
     _step: float
     _track: Color
@@ -164,6 +166,24 @@ class _SliderBase(Widget):
         self.on("focus_lost", self._on_focus_lost)
         self.on("invalidated", self._on_invalidated)
 
+    def _finish_keyboard_adjustment(self, event: Event) -> None:
+        event.prevent_default()
+        if self.mounted_window is not None:
+            self.mounted_window._request_keyboard_focus_reveal(self)
+
+    def _keyboard_target(self, current: float, event: Event) -> float | None:
+        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
+        if (event.default_prevented or not self.enabled or native is None
+                or native.ctrl or native.alt or native.meta):
+            return None
+        # A capture handler can redirect focus or detach the original target.
+        if "window" in event.data:
+            window = self.mounted_window
+            if (window is None or event.data["window"] is not window or event.source is not self
+                    or window.focused_component is not self or not window.can_focus(self)):
+                return None
+        return self._keyboard_value(current, native.editing_key_code)
+
     def on_unmount(self, window: Window) -> None:
         window.release_pointer_capture(self)
         super().on_unmount(window)
@@ -187,30 +207,57 @@ class _SliderBase(Widget):
         path = event.data.get("component_path", ())
         if any(not item.enabled or not item.visible for item in path):
             return
+        if "window_event" in event.data and (
+            window is None or path != window._component_path_for_component(self)
+            or (self.focusable and window.focused_component is not self)
+        ):
+            return
         self._dragging = True
         if window is not None:
             window.capture_pointer(self)
         if self._dragging:
-            self._update_drag(native.x, event, initial=True)
-            self.invalidate(reason="pointer_down")
+            raw = self._value_from_x(native.x)
+            start = self._select_drag_thumb(raw)
+            thumb = self._thumb_bounds(start)
+            grabbed = native.y is not None and thumb.contains(Point(native.x, native.y))
+            self._drag_anchor = (native.x, start) if grabbed else None
+            with state_transaction():
+                self._update_drag(start if grabbed else raw, event)
+                self.invalidate(reason="pointer_down")
 
     def _on_pointer_move(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
-        if self._dragging and self.enabled and native is not None and native.x is not None:
-            self._update_drag(native.x, event)
+        if (self._dragging and self.enabled and not event.default_prevented
+                and native is not None and native.x is not None):
+            self._update_drag(self._drag_value(native.x), event)
 
     def _on_pointer_up(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_UP)
         if not self._dragging or native is None or native.button is not PointerButton.LEFT:
             return
         self._dragging = False
-        if self.enabled and native.x is not None:
-            self._update_drag(native.x, event)
-        self.invalidate(reason="pointer_up")
+        with state_transaction():
+            if self.enabled and not event.default_prevented and native.x is not None:
+                self._update_drag(self._drag_value(native.x), event)
+            self.invalidate(reason="pointer_up")
 
     @abstractmethod
-    def _update_drag(self, x: float, event: Event, *, initial: bool = False) -> None:
-        """Apply a horizontal pointer position during a captured drag."""
+    def _select_drag_thumb(self, value: float) -> float:
+        """Choose the handle for this gesture and return its starting value."""
+
+    @abstractmethod
+    def _update_drag(self, value: float, event: Event) -> None:
+        """Apply the raw value to the handle being dragged."""
+
+    def _drag_value(self, x: float) -> float:
+        if self._drag_anchor is None:
+            return self._value_from_x(x)
+        grab_x, start = self._drag_anchor
+        left, right, _ = self._track_geometry()
+        if x == grab_x or right <= left:
+            return start
+        delta = (x - grab_x) / (right - left) * (self._maximum - self._minimum)
+        return min(self._maximum, max(self._minimum, start + delta))
 
     def _on_capture_lost(self, _event: Event) -> None:
         if self._dragging:
@@ -410,8 +457,10 @@ class Slider(_SliderBase):
         old_value = self._value
         self._value = normalized
         self._sync_accessibility()
-        self.invalidate(reason="value")
-        self.emit("changed", old_value=old_value, value=normalized, input_event=input_event)
+        # Publish the new thumb and any controls updated by listeners in the same scene.
+        with state_transaction():
+            self.invalidate(reason="value")
+            self.emit("changed", old_value=old_value, value=normalized, input_event=input_event)
 
     def _sync_accessibility(self) -> None:
         self.accessible_value = self._value
@@ -426,19 +475,21 @@ class Slider(_SliderBase):
             return self._accent_hover
         return self._thumb
 
-    def _update_drag(self, x: float, event: Event, *, initial: bool = False) -> None:
-        value = self._value_from_x(x)
+    def _select_drag_thumb(self, value: float) -> float:
+        return self._value
+
+    def _update_drag(self, value: float, event: Event) -> None:
         self._set_value(value, input_event=event)
 
     def _on_key_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or native is None or native.ctrl or native.alt or native.meta:
-            return
-        target = self._keyboard_value(self._value, native.key_code)
+        target = self._keyboard_target(self._value, event)
         if target is None:
             return
         self._set_value(target, input_event=event)
-        event.prevent_default()
+        self._finish_keyboard_adjustment(event)
+
+    def _keyboard_focus_indicator_key(self) -> str:
+        return f"{self.key}:focus"
 
 
 class RangeSlider(_SliderBase):
@@ -477,7 +528,6 @@ class RangeSlider(_SliderBase):
         self._upper_value = upper
         self._active_thumb: ThumbName = "lower"
         self._drag_thumb: ThumbName | None = None
-        self._grab_offset_x = 0.0
         self._hovered = False
         self._dragging = False
         self._focused = False
@@ -560,6 +610,9 @@ class RangeSlider(_SliderBase):
         self.invalidate(reason="active_thumb")
         return True
 
+    def _keyboard_focus_indicator_key(self) -> str:
+        return f"{self.key}:{self._active_thumb}:focus"
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -607,16 +660,17 @@ class RangeSlider(_SliderBase):
                 self.invalidate(reason="active_thumb")
             return
         self._sync_accessibility()
-        self.invalidate(reason="value")
-        self.emit(
-            "changed",
-            old_lower=old_lower,
-            old_upper=old_upper,
-            lower_value=self._lower_value,
-            upper_value=self._upper_value,
-            active_thumb=thumb,
-            input_event=input_event,
-        )
+        with state_transaction():
+            self.invalidate(reason="value")
+            self.emit(
+                "changed",
+                old_lower=old_lower,
+                old_upper=old_upper,
+                lower_value=self._lower_value,
+                upper_value=self._upper_value,
+                active_thumb=thumb,
+                input_event=input_event,
+            )
 
     def _sync_accessibility(self) -> None:
         self.accessible_value = None
@@ -633,33 +687,29 @@ class RangeSlider(_SliderBase):
             return self._accent_hover
         return self._thumb
 
-    def _update_drag(self, x: float, event: Event, *, initial: bool = False) -> None:
-        if initial:
-            self._drag_thumb = None
-            self._grab_offset_x = 0.0
-            if self._lower_value == self._upper_value:
-                shared = self._thumb_bounds(self._lower_value)
-                if shared.x <= x <= shared.right:
-                    self._grab_offset_x = x - (shared.x + shared.width / 2)
+    def _select_drag_thumb(self, value: float) -> float:
+        if self._lower_value == self._upper_value:
+            self._drag_thumb = None  # Drag direction determines which end can move.
+            return self._lower_value
+        self._drag_thumb = self._nearest_thumb(value)
+        return self._lower_value if self._drag_thumb == "lower" else self._upper_value
 
-        raw = self._value_from_x(x - self._grab_offset_x)
-        value = self._snap(raw)
+    def _update_drag(self, value: float, event: Event) -> None:
+        snapped = self._snap(value)
         if self._drag_thumb is None:
             if self._lower_value != self._upper_value:
-                self._drag_thumb = self._nearest_thumb(raw)
-            elif value == self._lower_value:
+                # The application can expand the interval during a captured gesture.
+                self._drag_thumb = self._nearest_thumb(value)
+            elif snapped == self._lower_value:
                 return
             else:
-                self._drag_thumb = "lower" if value < self._lower_value else "upper"
-        self._apply_thumb_value(self._drag_thumb, value, event)
+                self._drag_thumb = "lower" if snapped < self._lower_value else "upper"
+        self._apply_thumb_value(self._drag_thumb, snapped, event)
 
     def _on_key_down(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or native is None or native.ctrl or native.alt or native.meta:
-            return
         current = self._lower_value if self._active_thumb == "lower" else self._upper_value
-        target = self._keyboard_value(current, native.key_code)
+        target = self._keyboard_target(current, event)
         if target is None:
             return
         self._apply_thumb_value(self._active_thumb, target, event)
-        event.prevent_default()
+        self._finish_keyboard_adjustment(event)

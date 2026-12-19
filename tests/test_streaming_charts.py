@@ -126,3 +126,29 @@ def test_streaming_series_rejects_invalid_capacity_and_duplicate_retained_keys()
     stream = StreamingChartSeries("dup", "Dup", (_point(0), _point(1)), capacity=4)
     with pytest.raises(ValueError, match="Duplicate streaming chart point key"):
         stream.append(_point(1))
+
+
+@pytest.mark.parametrize("batch", [(2, 2), (2, 3, 2)])
+def test_streaming_batch_rejects_duplicates_without_partial_ingestion(
+    batch: tuple[int, ...],
+) -> None:
+    stream = StreamingChartSeries("load", "Load", (_point(0), _point(1)), capacity=3)
+    before = stream.snapshot_state()
+
+    with pytest.raises(ValueError, match="Duplicate streaming chart point key"):
+        stream.extend(tuple(_point(index) for index in batch))
+
+    assert stream.snapshot_state() == before
+    assert stream.dropped_count == 0
+    assert stream.latest == _point(1)
+
+
+def test_streaming_batch_can_reuse_evicted_keys() -> None:
+    stream = StreamingChartSeries("load", "Load", (_point(0), _point(1)), capacity=2)
+
+    dropped = stream.extend((_point(0), _point(1), _point(2)))
+
+    assert dropped == (_point(0), _point(1), _point(0))
+    assert stream.snapshot().points == (_point(1), _point(2))
+    assert stream.revision == 3
+    assert stream.dropped_count == 3

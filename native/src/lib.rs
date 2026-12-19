@@ -277,6 +277,9 @@ fn backend_names(backends: wgpu::Backends) -> Vec<&'static str> {
 fn _swirui_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<text_layout::PyTextShaper>()?;
     module.add("supports_text_color_spans", true)?;
+    module.add("supports_material_borders", true)?;
+    module.add("supports_material_reflections", true)?;
+    module.add("supports_progress_rings", true)?;
     module.add_function(wrap_pyfunction!(core_version, module)?)?;
     module.add_function(wrap_pyfunction!(enabled_backends, module)?)?;
     module.add_function(wrap_pyfunction!(probe_adapter, module)?)?;

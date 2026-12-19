@@ -134,16 +134,66 @@ def test_command_navigation_respects_child_focus_and_prevented_defaults(kind):
 
 
 @pytest.mark.parametrize("kind", [CommandPalette, ContextMenu])
-@pytest.mark.parametrize("width", [80, 210, 420])
-def test_popup_shortcut_column_does_not_overlap_label(kind, width):
+@pytest.mark.parametrize("width", [80, 140, 210, 420])
+def test_popup_keeps_command_label_readable_as_shortcut_moves_below_it(kind, width):
     control = kind(
         [CommandItem("a", "A long command title", "Ctrl+Shift+A")], bounds=Rect(0, 0, width, 200)
     )
     nodes = list(control.build_scene_node().walk())
     label = next(n for n in nodes if n.text == "A long command title")
     shortcut = next(n for n in nodes if n.text == "Ctrl+Shift+A")
-    assert label.bounds.right <= shortcut.bounds.x
-    assert shortcut.bounds.right <= width
+    if width == 420:
+        assert label.bounds.right < shortcut.bounds.x
+    else:
+        assert label.bounds.width == width - 28
+        assert label.bounds.x == shortcut.bounds.x and label.bounds.bottom <= shortcut.bounds.y
+    row = control.row_bounds(0)
+    assert row.y <= label.bounds.y and shortcut.bounds.bottom <= row.bottom
+    assert shortcut.bounds.right <= row.right
+
+
+@pytest.mark.parametrize("kind", [CommandPalette, ContextMenu])
+def test_short_compact_command_rows_keep_the_name_and_expose_the_shortcut_to_accessibility(kind):
+    control = kind(
+        [CommandItem("open", "Open workspace", "Ctrl+O")], row_height=24,
+        bounds=Rect(0, 0, 140, 200),
+    )
+    command = control.accessibility_snapshot().children[0]
+    assert (command.name, command.description) == ("Open workspace", "Ctrl+O")
+    nodes = list(control.build_scene_node().walk())
+    label = next(n for n in nodes if n.text == "Open workspace")
+    assert label.bounds.width == 112
+    assert not any(n.text == "Ctrl+O" for n in nodes)
+
+
+@pytest.mark.parametrize("kind", [CommandPalette, ContextMenu])
+def test_clicking_the_shortcut_after_resize_invokes_the_visible_command(kind):
+    control = kind(
+        [CommandItem(i, f"Action {i}", f"Ctrl+{i}") for i in range(10)],
+        bounds=Rect(10, 10, 280, 180), dismiss_on_invoke=False,
+    )
+    window = Window(width=400, height=250)
+    runtime = mount(window, control)
+    invoked = []
+    control.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        control.scroll_by(control.row_bounds(0).height * 3)
+        control.bounds = Rect(10, 10, 250, 180)
+        # The scrollbar also takes space away from the command columns.
+        label = next(n for n in window.scene.walk() if n.text == "Action 4")
+        hint = next(n for n in window.scene.walk() if n.text == "Ctrl+4")
+        assert hint.bounds.y >= label.bounds.bottom
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_DOWN, NativeWindowHandle(1), button=PointerButton.LEFT,
+            x=hint.bounds.x + 2, y=hint.bounds.y + 2,
+        ))
+        assert invoked == [4] and control.active_item.key == 4
+        control.bounds = Rect(10, 10, 280, 180)
+        label = next(n for n in window.scene.walk() if n.text == "Action 4")
+        hint = next(n for n in window.scene.walk() if n.text == "Ctrl+4")
+        assert label.bounds.right < hint.bounds.x and control.active_item.key == 4
+    finally:
+        runtime.unmount()
 
 
 def test_palette_filters_keep_active_identity_beyond_first_page_and_skip_disabled_prefix():

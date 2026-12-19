@@ -4,10 +4,11 @@ from swirui import App, Button, Component, Input, Label, Panel, SplitView, Windo
 from swirui.rendering import Color, Rect
 
 
-def main() -> int:
-    app = App("SwirUI SplitView")
-    window = app.add_window(Window(title="SwirUI — SplitView", width=980, height=620))
+def build_demo() -> tuple[Window, SplitView]:
+    window = Window(title="SwirUI — SplitView", width=980, height=620)
     root = Component("SplitView demo")
+    split_bounds = Rect(48.0, 76.0, 860.0, 460.0)
+    surface_bounds = Rect(0.0, 0.0, split_bounds.width, split_bounds.height)
 
     root.add(
         Label(
@@ -21,7 +22,7 @@ def main() -> int:
 
     first = Panel(
         key="explorer",
-        bounds=Rect(0.0, 0.0, 500.0, 460.0),
+        bounds=surface_bounds,
         background=Color.from_hex("#07111C"),
         border_width=0.0,
     )
@@ -47,7 +48,7 @@ def main() -> int:
 
     second = Panel(
         key="editor",
-        bounds=Rect(0.0, 0.0, 700.0, 460.0),
+        bounds=surface_bounds,
         background=Color.from_hex("#091723"),
         border_width=0.0,
     )
@@ -76,7 +77,7 @@ def main() -> int:
 
     split = SplitView(
         key="workspace-split",
-        bounds=Rect(48.0, 76.0, 860.0, 460.0),
+        bounds=split_bounds,
         first=first,
         second=second,
         split_ratio=0.34,
@@ -87,6 +88,13 @@ def main() -> int:
     )
     root.add(split)
     mount(window, root)
+    return window, split
+
+
+def main() -> int:
+    app = App("SwirUI SplitView")
+    window, _ = build_demo()
+    app.add_window(window)
     return app.run()
 
 

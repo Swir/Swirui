@@ -55,17 +55,16 @@ def main() -> int:
     mount(window, root)
 
     controller = AnimationController(app, window)
-    controller.play(
-        PageTransition(
-            outgoing,
-            incoming,
-            duration=0.7,
-            distance=72.0,
-            direction=PageTransitionDirection.LEFT,
-        )
-    )
-
     try:
+        controller.play(
+            PageTransition(
+                outgoing,
+                incoming,
+                duration=0.7,
+                distance=72.0,
+                direction=PageTransitionDirection.LEFT,
+            )
+        )
         return app.run()
     finally:
         controller.dispose()

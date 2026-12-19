@@ -12,8 +12,10 @@ from swirui import (
     Column,
     Component,
     CrossAxisAlignment,
+    Label,
     RadioButton,
     Switch,
+    ThemeSurface,
     Window,
     build_accessibility_tree,
     mount,
@@ -26,6 +28,7 @@ from swirui.platforms import (
     PointerButton,
 )
 from swirui.rendering import Color, Point, Rect, Scene, SceneNode, SceneNodeKind, Size
+from swirui.rendering.geometry import linear_contrast_ratio
 from swirui.widgets import compile_component_scene
 
 
@@ -190,6 +193,72 @@ def test_locked_radio_dot_and_switch_thumb_follow_the_inherited_disabled_palette
     assert _node(window.scene, "quality:mark").fill == FUTURE_DARK.surface_color("on_accent")
 
 
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+def test_toggle_publishes_checked_state_and_dependent_label_together(control):
+    window = Window()
+    option = control("Light mode", bounds=Rect(0, 0, 180, 36))
+    label = Label("Dark", key="preview", bounds=Rect(0, 50, 180, 36))
+    mount(window, Component(theme=FUTURE_LIGHT).add(option, label))
+    events = []
+
+    def update(event):
+        events.append(("changed", event.data["checked"], option.accessible_checked))
+        label.text = "Light" if option.checked else "Dark"
+
+    def record(_event):
+        events.append(("scene", option.checked, _node(window.scene, "preview").text))
+
+    option.on("changed", update)
+    window.on("scene_changed", record)
+    option.checked = True
+    assert events == [("changed", True, True), ("scene", True, "Light")]
+    events.clear()
+    option.checked = True
+    assert events == []
+    option.checked = False
+    assert events == [("changed", False, False), ("scene", False, "Dark")]
+    events.clear()
+    option.toggle()
+    assert events == [("changed", True, True), ("scene", True, "Light")]
+
+
+@pytest.mark.parametrize("pointer", [False, True])
+def test_switch_release_commits_the_press_and_appearance_in_one_scene(pointer):
+    window = Window()
+    switch = Switch("Light mode", bounds=Rect(0, 0, 180, 36))
+    root = Component(theme=FUTURE_DARK).add(switch)
+    mount(window, root)
+    switch.on("changed", lambda _: setattr(root, "theme", FUTURE_LIGHT))
+    if pointer:
+        _pointer(window, PlatformEventKind.POINTER_DOWN, x=18, y=18)
+    else:
+        window.focus_component(switch)
+        _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    assert switch.pressed and not switch.checked
+    scenes = []
+    window.on("scene_changed", lambda _: scenes.append(
+        (switch.pressed, switch.checked, switch.effective_theme == FUTURE_LIGHT)
+    ))
+    if pointer:
+        _pointer(window, PlatformEventKind.POINTER_UP, x=18, y=18)
+    else:
+        _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert scenes == [(False, True, True)]
+
+
+def test_radio_selection_keeps_signal_order_without_an_empty_group_scene():
+    window = Window()
+    dark = RadioButton("Dark", bounds=Rect(0, 0, 120, 36), checked=True)
+    light = RadioButton("Light", bounds=Rect(0, 40, 120, 36))
+    mount(window, Component(theme=FUTURE_DARK).add(dark, light))
+    events = []
+    dark.on("changed", lambda e: events.append(("dark", e.data["checked"])))
+    light.on("changed", lambda e: events.append(("light", e.data["checked"])))
+    window.on("scene_changed", lambda _: events.append(("scene", dark.checked, light.checked)))
+    light.checked = True
+    assert events == [("dark", False), ("light", True), ("scene", False, True)]
+
+
 def test_checkbox_pointer_activation_emits_change_and_rebuilds_scene() -> None:
     window = Window(width=420, height=220)
     root = Component("root")
@@ -250,6 +319,62 @@ def test_switch_keyboard_activation_updates_knob_and_semantics() -> None:
     assert semantics.role is AccessibilityRole.SWITCH
     assert semantics.checked is True
     assert semantics.focused is True
+
+
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+@pytest.mark.parametrize(("backend", "keys", "ordinary_keys"), [
+    ("win32", (0x20, 0x0D), (0x55, 0x57, 0x31, 0x24)),
+    ("x11", (0x20, 0xFF0D, 0xFF8D, 0xFF80), (ord("u"), ord("w"))),
+    ("cocoa", (0x31, 0x24, 0x4C), (0x20, 0x0D)),
+])
+def test_focused_toggle_uses_its_backend_activation_keys(control, backend, keys, ordinary_keys):
+    window = Window()
+    option = control("Renderer telemetry", bounds=Rect(10, 10, 220, 40))
+    mount(window, option)
+    window._platform_backend = SimpleNamespace(name=backend)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", changes.append)
+
+    for code in ordinary_keys:
+        _key(window, PlatformEventKind.KEY_DOWN, code)
+        assert not option.pressed
+        _key(window, PlatformEventKind.KEY_UP, code)
+        assert not option.checked and not changes
+
+    for code in keys:
+        option.checked = False
+        changes.clear()
+        _key(window, PlatformEventKind.KEY_DOWN, code)
+        _key(window, PlatformEventKind.KEY_DOWN, code)
+        assert option.pressed and not option.checked
+        _key(window, PlatformEventKind.KEY_UP, code)
+        assert not option.pressed and option.checked and option.accessible_checked
+        assert len(changes) == 1 and window.focused_component is option
+
+
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+@pytest.mark.parametrize("cancel_on", ["key_down", "key_up"])
+def test_parent_can_handle_activation_without_changing_the_setting(control, cancel_on):
+    window, form = Window(), Component("settings")
+    option = control("Light appearance", bounds=Rect(10, 10, 220, 40))
+    form.add(option)
+    mount(window, form)
+    window.focus_component(option)
+    changes = []
+    option.on("changed", changes.append)
+    unsubscribe = form.on(cancel_on, lambda event: event.prevent_default(), capture=True)
+
+    _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    assert option.pressed is (cancel_on == "key_up")
+    _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert not option.pressed and not option.checked and not changes
+    assert option.accessible_checked is False and window.focused_component is option
+
+    unsubscribe()
+    _key(window, PlatformEventKind.KEY_DOWN, 0x20)
+    _key(window, PlatformEventKind.KEY_UP, 0x20)
+    assert option.checked and option.accessible_checked and len(changes) == 1
 
 
 def test_radio_group_keeps_one_checked_and_emits_both_state_changes() -> None:
@@ -335,6 +460,23 @@ def test_radio_arrows_move_selection_and_focus_within_the_current_group(
     assert window.focused_component is other
 
 
+def test_explicit_key_command_takes_precedence_over_raw_radio_arrows():
+    rect = Rect(0, 0, 120, 32)
+    first = RadioButton("Balanced", bounds=rect, checked=True)
+    second = RadioButton("Ultra", bounds=rect)
+    window = Window()
+    mount(window, Component().add(first, second))
+    window._platform_backend = SimpleNamespace(name="x11")
+    window.focus_component(first)
+
+    event = PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1),
+                          key_code=0xFF54, editing_code=0)
+    window._apply_platform_event(event)
+    assert first.checked and window.focused_component is first
+    window._apply_platform_event(replace(event, key_code=0xFF99, editing_code=0x28))
+    assert second.checked and window.focused_component is second
+
+
 def test_tab_enters_the_checked_radio_at_the_group_position_and_skips_the_other_members():
     window = Window()
     rect = Rect(0, 0, 120, 32)
@@ -418,6 +560,47 @@ def test_toggle_text_updates_automatic_accessible_name() -> None:
     checkbox.text = "New label"
 
     assert checkbox.accessible_name == "New label"
+
+
+@pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
+def test_unchecked_toggle_has_a_distinct_edge_on_themed_surfaces(control):
+    window = Window()
+    card = ThemeSurface(theme=FUTURE_LIGHT, bounds=Rect(0, 0, 240, 90))
+    widget = control("Motion", key="option", bounds=Rect(12, 14, 160, 38))
+    card.add(widget)
+    mount(window, card)
+    face_key = "option:track" if control is Switch else "option:indicator"
+    for theme in (FUTURE_LIGHT, FUTURE_DARK):
+        card.theme = theme
+        face = _node(window.scene, face_key)
+        edge = _node(window.scene, "option:outline")
+        assert not edge.hit_testable and edge.bounds == face.bounds
+        assert linear_contrast_ratio(edge.fill, theme.surface_color("surface")) >= 3
+        assert linear_contrast_ratio(edge.fill, theme.surface_color("canvas")) >= 3
+        assert _node(window.scene, "option:inset").fill == theme.surface_color("raised")
+        widget.emit("pointer_enter")
+        assert _node(window.scene, "option:inset").fill == theme.surface_color("hover")
+        widget.emit("pointer_leave")
+        widget.enabled = False
+        assert _node(window.scene, face_key).fill == theme.surface_color("disabled")
+        assert all(n.key != "option:outline" for n in window.scene.walk())
+        widget.enabled = True
+    window.focus_component(widget)
+    assert _node(window.scene, "option:focus").fill == FUTURE_DARK.surface_color("focus")
+    assert all(n.key != "option:outline" for n in window.scene.walk())
+
+
+def test_toggle_respects_local_contrast_border_and_transparent_faces():
+    palette = replace(FUTURE_LIGHT.palette, border="#31487C")
+    widget = Checkbox("", key="option", bounds=Rect(0, 0, 22, 22),
+                      theme=replace(FUTURE_LIGHT, palette=palette))
+    window = Window()
+    mount(window, Component(theme=FUTURE_DARK).add(widget))
+    assert _node(window.scene, "option:outline").fill == widget.theme.surface_color("border")
+    for raised in ("#112233", "#11223377"):
+        widget.theme = replace(FUTURE_LIGHT, palette=replace(palette, raised=raised))
+        assert _node(window.scene, "option:indicator").fill == widget.theme.surface_color("raised")
+        assert all(n.key != "option:outline" for n in window.scene.walk())
 
 
 @pytest.mark.parametrize("control", [Checkbox, RadioButton, Switch])
@@ -539,6 +722,30 @@ def test_switch_track_uses_current_theme_and_alpha_during_travel():
     assert _node(window.scene, "sync:track").fill == Color(0, 0, 1)
     assert _node(window.scene, "sync:knob").fill == Color(0, 1, 0)
     assert clock.active_count == 0 and switch.checked
+    clock.dispose()
+
+
+def test_switch_outline_moves_with_the_thumb_and_reverses_without_flashing():
+    window = Window()
+    clock = AnimationController(App(), window)
+    theme = replace(FUTURE_DARK.with_accent("#A4ECCF"), motion_duration=1)
+    switch = Switch("Sync", key="sync", bounds=Rect(0, 0, 120, 22), theme=theme,
+                    animations=clock)
+    mount(window, switch)
+    start = _node(window.scene, "sync:outline").fill
+    switch.checked = True
+    clock.tick(.5)
+    middle = _node(window.scene, "sync:outline").fill
+    switch.checked = False
+    assert _node(window.scene, "sync:outline").fill == middle
+    clock.tick(.5)
+    assert _node(window.scene, "sync:outline").fill == start
+    switch.checked = True
+    clock.tick(1)
+    assert all(n.key != "sync:outline" for n in window.scene.walk())
+    end = _node(window.scene, "sync:track").fill
+    for channel in ("r", "g", "b"):
+        assert getattr(start, channel) < getattr(middle, channel) < getattr(end, channel)
     clock.dispose()
 
 

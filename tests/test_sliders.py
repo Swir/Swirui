@@ -5,12 +5,14 @@ from swirui import (
     FUTURE_LIGHT,
     Button,
     Component,
+    Label,
     Modal,
     RangeSlider,
     Slider,
     Window,
     build_accessibility_tree,
     mount,
+    state_transaction,
 )
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import (
@@ -48,6 +50,54 @@ def _key(window: Window, key_code: int, *, shift: bool = False) -> None:
             shift=shift,
         )
     )
+
+
+@pytest.mark.parametrize("interval", [False, True])
+def test_slider_and_dependent_label_commit_one_scene_per_change(interval):
+    window = Window(width=420, height=180)
+    bounds = Rect(20, 20, 300, 44)
+    slider = RangeSlider(bounds=bounds) if interval else Slider(bounds=bounds, value=25)
+    label = Label("25", bounds=Rect(20, 80, 300, 40))
+    root = Component("root")
+    root.add(slider, label)
+    mount(window, root)
+    window.focus_component(slider)
+    _pointer(window, PlatformEventKind.POINTER_MOVE, x=90, y=42)
+
+    def value():
+        return slider.lower_value if interval else slider.value
+
+    changes = []
+    scenes = []
+
+    def update(_event):
+        changes.append(value())
+        label.text = str(int(value()))
+
+    slider.on("changed", update)
+    window.on("scene_changed", lambda _: scenes.append((value(), label.text)))
+
+    if interval:
+        slider.lower_value = 26
+    else:
+        slider.value = 26
+    assert scenes == [(26, "26")]
+    _key(window, 0x27)
+    assert scenes[-1] == (27, "27")
+    for kind, x in (
+        (PlatformEventKind.POINTER_DOWN, 60),
+        (PlatformEventKind.POINTER_MOVE, 85),
+        (PlatformEventKind.POINTER_UP, 100),
+    ):
+        _pointer(window, kind, x=x, y=42)
+    assert len(changes) == 5
+    assert scenes == [(v, str(int(v))) for v in changes]
+    with state_transaction():
+        _key(window, 0x27)
+        _key(window, 0x27)
+        assert len(changes) == 7
+        assert len(scenes) == 5
+    assert scenes[5:] == [(value(), str(int(value())))]
 
 
 def test_slider_compiles_visuals_and_numeric_accessibility() -> None:
@@ -151,6 +201,36 @@ def test_range_slider_selects_nearest_thumb_and_preserves_order() -> None:
     assert semantics.max_value == 100.0
     assert semantics.value_text == "85–90"
     assert semantics.focused is True
+
+
+@pytest.mark.parametrize("thumb", ["single", "lower", "upper"])
+@pytest.mark.parametrize("offset", [-8, 8])
+def test_grabbing_a_thumb_keeps_its_offset_until_release(thumb, offset):
+    bounds = Rect(20, 20, 218, 40)  # The track runs from 29 to 229, two pixels per step.
+    slider = (Slider(bounds=bounds, value=42) if thumb == "single" else
+              RangeSlider(bounds=bounds, lower_value=25, upper_value=75))
+    attribute = "value" if thumb == "single" else thumb + "_value"
+    initial = getattr(slider, attribute)
+    grab = 29 + 2 * initial + offset
+    window = Window(width=300, height=120)
+    mount(window, slider)
+    changes = []
+    slider.on("changed", lambda event: changes.append(getattr(slider, attribute)))
+
+    _pointer(window, PlatformEventKind.POINTER_DOWN, x=grab, y=40)
+    assert getattr(slider, attribute) == initial and not changes
+    if thumb != "single":
+        assert slider.active_thumb == thumb
+    _pointer(window, PlatformEventKind.POINTER_MOVE, x=grab + 12, y=40)
+    _pointer(window, PlatformEventKind.POINTER_UP, x=grab + 18, y=80)
+    assert changes == [initial + 6, initial + 9]
+    assert window.pointer_capture_component is None
+
+    # A new press above the handle is a track click, even within its horizontal span.
+    track_x = 29 + 2 * (initial + 9) + offset
+    _pointer(window, PlatformEventKind.POINTER_DOWN, x=track_x, y=23)
+    _pointer(window, PlatformEventKind.POINTER_UP, x=track_x, y=23)
+    assert changes == [initial + 6, initial + 9, initial + 9 + offset / 2]
 
 
 @pytest.mark.parametrize("direction", [-1, 1])

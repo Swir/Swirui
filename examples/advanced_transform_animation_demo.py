@@ -40,12 +40,14 @@ def swap_face() -> None:
 
 
 controller = AnimationController(app, window)
-controller.play(
-    AnimationSequence(
-        RevealTransition(source, from_scale=0.84, duration=0.55, easing=linear),
-        FlipTransition(source, duration=0.65, easing=linear, on_midpoint=swap_face),
-        MorphTransition(source, target, duration=0.90, easing=linear),
+try:
+    controller.play(
+        AnimationSequence(
+            RevealTransition(source, from_scale=0.84, duration=0.55, easing=linear),
+            FlipTransition(source, duration=0.65, easing=linear, on_midpoint=swap_face),
+            MorphTransition(source, target, duration=0.90, easing=linear),
+        )
     )
-)
-
-app.run()
+    app.run()
+finally:
+    controller.dispose()

@@ -1,20 +1,32 @@
 import ctypes
 import sys
 import time
-from ctypes.wintypes import POINT
 from typing import Any
 
 import pytest
 
 from swirui import App, Button, Component, Input, SplitView, Window, mount
+from swirui.platforms import PlatformEvent
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Rect, SceneNodeKind, WgpuRenderer
 
 
-def _isolated_backend() -> Win32PlatformBackend:
-    backend = Win32PlatformBackend()
-    backend._class_name = f"SwirUI.SplitView.{id(backend):x}"
-    return backend
+class _SplitViewBackend(Win32PlatformBackend):
+    """Keep synchronous HWND input separate from queued desktop pointer motion."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._class_name = f"SwirUI.SplitView.{id(self):x}"
+        self.direct_input = False
+
+    def poll_events(self) -> tuple[PlatformEvent, ...]:
+        if not self.direct_input:
+            return super().poll_events()
+        # SendMessageW already ran the real window procedure. Defer the OS
+        # message pump until capture ends, without moving the system cursor.
+        events = tuple(self._events)
+        self._events.clear()
+        return events
 
 
 def _user32() -> Any:
@@ -27,6 +39,8 @@ def _user32() -> Any:
         ctypes.c_ssize_t,
     ]
     user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.PostMessageW.argtypes = user32.SendMessageW.argtypes
+    user32.PostMessageW.restype = ctypes.c_int
     return user32
 
 
@@ -37,14 +51,13 @@ def _lparam(x: int, y: int) -> int:
 @pytest.mark.skipif(sys.platform != "win32", reason="SplitView native smoke requires Windows")
 def test_pane_editor_caret_and_selection_follow_native_pointer_after_resize() -> None:
     renderer = WgpuRenderer()
-    app = App(platform_backend=_isolated_backend(), renderer=renderer)
+    backend = _SplitViewBackend()
+    app = App(platform_backend=backend, renderer=renderer)
     window = app.add_window(Window(width=600, height=280))
     field = Input("main.py", bounds=Rect(16, 20, 160, 42))
     split = SplitView(bounds=Rect(24, 24, 530, 180), first=Component(), second=field)
     mount(window, split)
     user32 = _user32()
-    original = POINT()
-    assert user32.GetCursorPos(ctypes.byref(original))
     try:
         app.start()
         app.process_events()
@@ -53,12 +66,6 @@ def test_pane_editor_caret_and_selection_follow_native_pointer_after_resize() ->
 
         def mouse(msg, flags, x, y):
             px, py = round(x * window.scale), round(y * window.scale)
-            # A captured field also receives real desktop motion during the drag.
-            # SendMessageW alone leaves the system pointer at an unrelated position.
-            screen = POINT(px, py)
-            assert user32.ClientToScreen(ctypes.c_void_p(hwnd), ctypes.byref(screen))
-            assert user32.SetCursorPos(screen.x, screen.y)
-            app.process_events()
             user32.SendMessageW(hwnd, msg, flags, _lparam(px, py))
             app.process_events()
 
@@ -73,11 +80,14 @@ def test_pane_editor_caret_and_selection_follow_native_pointer_after_resize() ->
             split.split_ratio = ratio
             x = split.second_pane_bounds.x + field.bounds.x
             y = split.second_pane_bounds.y + field.bounds.y
+            backend.direct_input = True
             mouse(0x0201, 1, x + 3, y + 19)
             assert window.focused_component is field and field.caret_index == 0
             start = pixels(x, y)
             mouse(0x0200, 1, x + 110, y + 19)
             mouse(0x0202, 0, x + 110, y + 19)
+            backend.direct_input = False
+            app.process_events()
             assert field.selected_text == "main.py" and window.pointer_capture_component is None
             assert pixels(x, y) != start
             user32.SendMessageW(hwnd, 0x0100, 0x25, 1)  # Left
@@ -86,16 +96,13 @@ def test_pane_editor_caret_and_selection_follow_native_pointer_after_resize() ->
             assert field.caret_index == 0 and split.split_ratio == ratio
         assert renderer._contexts[hwnd] is context
     finally:
-        try:
-            app.stop()
-        finally:
-            user32.SetCursorPos(original.x, original.y)
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="SplitView native smoke requires Windows")
 def test_split_view_resizes_panes_in_real_win32_wgpu_session() -> None:
     renderer = WgpuRenderer()
-    backend = _isolated_backend()
+    backend = _SplitViewBackend()
     app = App("SwirUI SplitView smoke", platform_backend=backend, renderer=renderer)
     window = app.add_window(Window(title="SwirUI SplitView", width=720, height=420))
     root = Component("root")
@@ -132,6 +139,7 @@ def test_split_view_resizes_panes_in_real_win32_wgpu_session() -> None:
         divider = split.divider_bounds
         down_x = max(1, round((divider.x + divider.width * 0.5) * window.scale))
         down_y = max(1, round((divider.y + 70.0) * window.scale))
+        backend.direct_input = True
         user32.SendMessageW(
             ctypes.c_void_p(hwnd),
             0x0201,
@@ -141,9 +149,16 @@ def test_split_view_resizes_panes_in_real_win32_wgpu_session() -> None:
         app.process_events()
         assert window.focused_component is split
         assert split.dragging is True
+        user32.GetCapture.restype = ctypes.c_void_p
+        assert user32.GetCapture() == hwnd
 
         move_x = max(1, round(430.0 * window.scale))
         move_y = max(1, round(90.0 * window.scale))
+        # A queued desktop move can follow a synchronous drag during capture.
+        # Reproduce that ordering with a message addressed only to our own HWND.
+        assert user32.PostMessageW(
+            hwnd, 0x0200, 0, _lparam(round(348 * window.scale), move_y)
+        )
         user32.SendMessageW(
             ctypes.c_void_p(hwnd),
             0x0200,
@@ -152,16 +167,22 @@ def test_split_view_resizes_panes_in_real_win32_wgpu_session() -> None:
         )
         app.process_events()
         assert split.split_ratio > 0.6
+        assert split.divider_bounds.x == pytest.approx(425, abs=1)
         assert runtime.generation > 1
 
         user32.SendMessageW(
             ctypes.c_void_p(hwnd),
             0x0202,
             0,
-            _lparam(move_x, move_y),
+            _lparam(round(800 * window.scale), round(450 * window.scale)),
         )
         app.process_events()
         assert split.dragging is False
+        assert split.split_ratio == split.max_ratio
+        assert window.pointer_capture_component is None and user32.GetCapture() is None
+        backend.direct_input = False
+        app.process_events()
+        assert split.split_ratio == split.max_ratio
 
         app.invalidate(window)
         assert app.render_pending(time.monotonic() + 1.0) == 1

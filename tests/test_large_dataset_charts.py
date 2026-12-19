@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from swirui import BarChart, ChartPoint, ChartSeries, LineChart
+import pytest
+
+from swirui import BarChart, ChartPoint, ChartSeries, ChartViewport, LineChart
+from swirui.core import Event
 from swirui.rendering import Rect
 
 POINT_COUNT = 100_000
@@ -129,3 +132,43 @@ def test_large_dataset_limits_validate_without_changing_full_data_contract() -> 
         assert "at least 8" in str(error)
     else:
         raise AssertionError("max_render_points below the supported minimum must fail")
+
+
+@pytest.mark.parametrize("zoomed", [False, True])
+def test_replacing_series_refreshes_cached_domain_before_events(zoomed: bool) -> None:
+    original = ChartSeries(
+        "telemetry", "Telemetry", (ChartPoint(0, "A", 1), ChartPoint(1, "B", 2))
+    )
+    replacement = ChartSeries(
+        "telemetry", "Telemetry", (ChartPoint(0, "A", 100), ChartPoint(1, "B", 200))
+    )
+    chart = LineChart((original,), bounds=Rect(0.0, 0.0, 500.0, 240.0))
+    assert chart.y_domain == (1.0, 2.0)
+    if zoomed:
+        chart.zoom(2.0)
+    old_viewport = chart.viewport
+    expected = ChartViewport(0.0, 1.0, 100.0, 200.0)
+    invalidated_viewports: list[ChartViewport] = []
+    zoom_events: list[tuple[ChartViewport, ChartViewport]] = []
+
+    def on_invalidated(event: Event) -> None:
+        if event.data.get("reason") == "chart_series":
+            invalidated_viewports.append(chart.viewport)
+
+    def on_zoom(event: Event) -> None:
+        zoom_events.append((event.data["old_viewport"], event.data["viewport"]))
+
+    chart.on("invalidated", on_invalidated)
+    chart.on("zoom_changed", on_zoom)
+    chart.set_series((replacement,))
+
+    assert chart.y_domain == (100.0, 200.0)
+    assert chart.viewport == expected
+    assert chart.zoom_level == 1.0
+    assert invalidated_viewports == [expected]
+    assert zoom_events == [(old_viewport, expected)]
+
+    # Repeated replacements must not reuse a domain from an earlier series.
+    chart.set_series((original,))
+    assert chart.y_domain == (1.0, 2.0)
+    assert chart.viewport == ChartViewport(0.0, 1.0, 1.0, 2.0)

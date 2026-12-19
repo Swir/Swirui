@@ -10,6 +10,7 @@ from swirui.window import Window
 
 from .color_filters import ColorFilter
 from .geometry import Color, Rect
+from .materials import _MaterialLayer
 from .scene import Scene, SceneNode, SceneNodeKind
 from .surface import RenderSurface
 from .wgpu_renderer import ImageInstance, RectangleInstance, ShapeVertex, TextInstance
@@ -394,26 +395,34 @@ class WgpuRenderer(_BaseWgpuRenderer):
             rectangle_fill = node.fill
             radius = node.corner_radius
             clip_left, clip_top, clip_right, clip_bottom = self._clip_tuple(clip, scale)
-            rectangles.append(
-                (
-                    self._scale(node.bounds.x, scale),
-                    self._scale(node.bounds.y, scale),
-                    self._scale(node.bounds.width, scale),
-                    self._scale(node.bounds.height, scale),
-                    rectangle_fill.r,
-                    rectangle_fill.g,
-                    rectangle_fill.b,
-                    rectangle_fill.a * effective_opacity,
-                    self._scale(radius.top_left, scale),
-                    self._scale(radius.top_right, scale),
-                    self._scale(radius.bottom_right, scale),
-                    self._scale(radius.bottom_left, scale),
-                    clip_left,
-                    clip_top,
-                    clip_right,
-                    clip_bottom,
-                )
+            rect = (
+                self._scale(node.bounds.x, scale),
+                self._scale(node.bounds.y, scale),
+                self._scale(node.bounds.width, scale),
+                self._scale(node.bounds.height, scale),
+                rectangle_fill.r,
+                rectangle_fill.g,
+                rectangle_fill.b,
+                rectangle_fill.a * effective_opacity,
+                self._scale(radius.top_left, scale),
+                self._scale(radius.top_right, scale),
+                self._scale(radius.bottom_right, scale),
+                self._scale(radius.bottom_left, scale),
+                clip_left,
+                clip_top,
+                clip_right,
+                clip_bottom,
             )
+            if isinstance(node, _MaterialLayer):
+                if node.reflection is not None and getattr(
+                    self._native, "supports_material_reflections", False
+                ):
+                    rectangles.append((*rect, self._scale(node.inset, scale), *node.reflection))
+                    return
+                if node.inset and getattr(self._native, "supports_material_borders", False):
+                    rectangles.append((*rect, self._scale(node.inset, scale)))
+                    return
+            rectangles.append(rect)
             return
 
         if node.kind is SceneNodeKind.TEXT:

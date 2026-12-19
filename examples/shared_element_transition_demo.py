@@ -46,9 +46,8 @@ def main() -> int:
     mount(window, root)
 
     controller = AnimationController(app, window)
-    controller.play(SharedElementTransition(source, target, duration=0.85))
-
     try:
+        controller.play(SharedElementTransition(source, target, duration=0.85))
         return app.run()
     finally:
         controller.dispose()

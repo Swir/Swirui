@@ -12,6 +12,7 @@ from .geometry import Color, CornerRadius, Path2D, Point, Rect
 
 _MAX_BACKDROP_BLUR_RADIUS = 64.0
 _IDENTITY_TRANSFORM = Affine2D()
+_SQUARE_CORNERS = CornerRadius()
 ClipRegion = tuple[Affine2D, Rect]
 AffineCompositedNode = tuple["SceneNode", float, tuple[ClipRegion, ...], Affine2D]
 
@@ -53,7 +54,7 @@ class SceneNode:
     opacity: float = 1.0
     z_index: int = 0
     fill: Color | None = None
-    corner_radius: CornerRadius = field(default_factory=CornerRadius)
+    corner_radius: CornerRadius = _SQUARE_CORNERS
     path: Path2D | None = None
     text: str | None = None
     font_size: float = 16.0
@@ -63,8 +64,10 @@ class SceneNode:
     clip_to_bounds: bool = False
     hit_testable: bool = True
     blur_radius: float = 0.0
-    transform: Affine2D = field(default_factory=Affine2D)
+    transform: Affine2D = _IDENTITY_TRANSFORM
     text_spans: tuple[tuple[int, int, Color], ...] = ()
+    # Interactive subparts can share a component while keeping distinct scene keys.
+    pointer_target_key: str | None = None
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.opacity <= 1.0:
@@ -213,7 +216,21 @@ class SceneNode:
             )
 
     def contains(self, target: SceneNode) -> bool:
-        return any(node is target for node in self.walk())
+        # Membership and cycle checks need identity, independent of paint order.
+        if self is target:
+            return True
+        if not self.children:
+            return False
+        pending = self.children.copy()
+        expanded: set[int] = set()
+        while pending:
+            node = pending.pop()
+            if node is target:
+                return True
+            if node.children and id(node) not in expanded:
+                expanded.add(id(node))
+                pending.extend(node.children)
+        return False
 
     def hit_test(self, point: Point) -> SceneNode | None:
         """Return the visually topmost node under ``point``.
@@ -372,6 +389,15 @@ class SceneNode:
         if world_transform.is_identity:
             return point
         return world_transform.inverse_transform_point(point)
+
+
+@dataclass(slots=True)
+class _RingWedge(SceneNode):
+    """A fallback path for a solid-color ring. Only its first wedge carries paint."""
+
+    # Track, fill, thickness as a fraction of radius, progress and facet count.
+    # Relative thickness survives visual scaling of the entire subtree.
+    ring: tuple[Color, Color, float, float, int] | None = None
 
 
 @dataclass(slots=True)

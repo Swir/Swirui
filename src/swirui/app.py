@@ -240,7 +240,7 @@ class App(EventEmitter):
         frame_time = time.monotonic() if now is None else now
         waits: list[float] = []
         for window, scheduler in self._frame_schedulers.items():
-            if window.closed or not window.visible:
+            if window.closed or not window.visible or window.minimized:
                 continue
             wait = scheduler.seconds_until_due(frame_time)
             if wait is not None:
@@ -256,7 +256,7 @@ class App(EventEmitter):
         frame_time = time.monotonic() if now is None else now
         frames = 0
         for window, scheduler in tuple(self._frame_schedulers.items()):
-            if window.closed or not window.visible:
+            if window.closed or not window.visible or window.minimized:
                 continue
             if scheduler.consume(frame_time):
                 rendered_quality = self.effective_visual_quality
@@ -450,6 +450,13 @@ class App(EventEmitter):
             )
         )
         window._bind_native(self.platform_backend, handle)
+        # Placement can land on a display with a different scale. Reconcile the
+        # client before the first GPU surface, even if the DIP size is unchanged.
+        if window.scale != initial_scale:
+            set_minimum = getattr(self.platform_backend, "set_logical_min_size", None)
+            if callable(set_minimum):
+                set_minimum(handle, window.min_width, window.min_height)
+            self.platform_backend.resize_window(handle, *window.pixel_size)
         self.renderer.create_surface(window)
         self._frame_schedulers[window] = FrameScheduler(self._effective_target_fps(window))
 
@@ -473,6 +480,11 @@ class App(EventEmitter):
         def invalidate_window(_event: Event) -> None:
             self.invalidate(window)
 
+        def resume_window(_event: Event) -> None:
+            scheduler = self._frame_schedulers.get(window)
+            if scheduler is not None and window.visible and not window.minimized:
+                scheduler.resume()
+
         def resize_surface(_event: Event) -> None:
             if self.running and window.native_handle is not None:
                 self.renderer.resize_surface(window, window.pixel_width, window.pixel_height)
@@ -490,7 +502,8 @@ class App(EventEmitter):
         self._window_unsubscribers[window] = [
             window.on("root_changed", invalidate_window),
             window.on("scene_changed", invalidate_window),
-            window.on("shown", invalidate_window),
+            window.on("shown", resume_window),
+            window.on("minimized_changed", resume_window),
             window.on("resized", resize_surface),
             window.on("scale_changed", resize_surface),
             window.on("display_changed", display_changed),

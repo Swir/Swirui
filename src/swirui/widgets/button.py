@@ -6,21 +6,19 @@ import math
 from typing import TYPE_CHECKING, Any, Literal
 
 from swirui.core import AccessibilityRole, Event
-from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect, Size
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, ButtonVariant, Theme
 
-from .base import ThemeStyle, Widget
+from .base import ThemeStyle
 from .measurement import measure_text_block
+from .pressable import _PressableWidget
 
 if TYPE_CHECKING:
     from swirui.window import Window
 
 ButtonTextAlign = Literal["auto", "left", "center", "right"]
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
 _DEFAULT_BACKGROUND = Color.from_hex("#087FCE")
 _DEFAULT_HOVER_BACKGROUND = Color.from_hex("#0A98F0")
 _DEFAULT_PRESSED_BACKGROUND = Color.from_hex("#0567A8")
@@ -29,7 +27,7 @@ _DEFAULT_DISABLED_BACKGROUND = Color.from_hex("#33424C")
 _DEFAULT_FOREGROUND = Color.from_hex("#F4FAFF")
 
 
-class Button(Widget):
+class Button(_PressableWidget):
     """Focusable button built on retained rectangles and native shaped text."""
 
     def __init__(
@@ -247,13 +245,14 @@ class Button(Widget):
         )
 
     def build_scene_node(self) -> SceneNode:
+        background = self._current_background()
         node = SceneNode(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=self._current_background(),
+            fill=background,
             corner_radius=CornerRadius.uniform(self._corner_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
@@ -266,22 +265,29 @@ class Button(Widget):
             and min(self.bounds.width, self.bounds.height) > 4
         ):
             node.fill = self._theme.surface_color("focus")
-            node.add(
-                SceneNode(
-                    key=f"{self.key}:focus-surface",
-                    kind=SceneNodeKind.RECTANGLE,
-                    bounds=Rect(
-                        self.bounds.x + 2,
-                        self.bounds.y + 2,
-                        self.bounds.width - 4,
-                        self.bounds.height - 4,
-                    ),
-                    fill=self._current_background(),
-                    corner_radius=CornerRadius.uniform(max(0, self._corner_radius - 2)),
-                    hit_testable=False,
-                    z_index=-1,
+            # Several palettes share a color for focus and hover. Separate
+            # the ring from the face even when the pointer is over the button.
+            unit = min(1.0, min(self.bounds.width, self.bounds.height) / 8)
+            for suffix, fill, inset, z_index in (
+                ("focus-gap", self._theme.surface_color("canvas"), 2 * unit, -2),
+                ("focus-surface", background, 3 * unit, -1),
+            ):
+                node.add(
+                    SceneNode(
+                        key=f"{self.key}:{suffix}",
+                        kind=SceneNodeKind.RECTANGLE,
+                        bounds=Rect(
+                            self.bounds.x + inset,
+                            self.bounds.y + inset,
+                            self.bounds.width - 2 * inset,
+                            self.bounds.height - 2 * inset,
+                        ),
+                        fill=fill,
+                        corner_radius=CornerRadius.uniform(max(0, self._corner_radius - inset)),
+                        hit_testable=False,
+                        z_index=z_index,
+                    )
                 )
-            )
         if self.text and content_bounds.width > 0.0 and content_bounds.height > 0.0:
             node.add(
                 SceneNode(
@@ -351,74 +357,16 @@ class Button(Widget):
             return self._focused_background
         return self._background
 
-    def _set_interaction_state(
-        self,
-        *,
-        hovered: bool | None = None,
-        pressed: bool | None = None,
-        focused: bool | None = None,
-        reason: str,
-    ) -> None:
-        changed = False
-        if hovered is not None and hovered != self._hovered:
-            self._hovered = hovered
-            changed = True
-        if pressed is not None and pressed != self._pressed:
-            self._pressed = pressed
-            changed = True
-        if focused is not None and focused != self._focused:
-            self._focused = focused
-            changed = True
-        if changed:
-            self.invalidate(reason=reason)
-
     def _on_pointer_enter(self, _event: Event) -> None:
         if self.enabled:
             self._set_interaction_state(hovered=True, reason="pointer_enter")
 
-    def _on_pointer_leave(self, _event: Event) -> None:
-        self._set_interaction_state(hovered=False, pressed=False, reason="pointer_leave")
-
-    def _on_pointer_down(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if (
-            not self.enabled
-            or platform_event is None
-            or platform_event.button is not PointerButton.LEFT
-        ):
-            return
-        self._set_interaction_state(pressed=True, reason="pointer_down")
-
     def _on_pointer_up(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.POINTER_UP)
-        if platform_event is None or platform_event.button is not PointerButton.LEFT:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="pointer_up")
-        if activate:
+        if self._finish_pointer_press(event):
             self.emit("click", input_event=event)
 
-    def _on_key_down(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None:
-            return
-        if platform_event.key_code not in (_VK_RETURN, _VK_SPACE):
-            return
-        if platform_event.ctrl or platform_event.alt or platform_event.meta:
-            return
-        self._set_interaction_state(pressed=True, reason="key_down")
-        event.prevent_default()
-
     def _on_key_up(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if platform_event is None or platform_event.key_code not in (_VK_RETURN, _VK_SPACE):
-            return
-        if platform_event.ctrl or platform_event.alt or platform_event.meta:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="key_up")
-        event.prevent_default()
-        if activate:
+        if self._finish_key_press(event):
             self.emit("click", input_event=event)
 
     def _on_focus_gained(self, _event: Event) -> None:
@@ -426,18 +374,6 @@ class Button(Widget):
 
     def _on_focus_lost(self, _event: Event) -> None:
         self._set_interaction_state(focused=False, pressed=False, reason="focus_lost")
-
-    def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
-            self._hovered = False
-            self._pressed = False
-
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        platform_event = event.data.get("event")
-        if isinstance(platform_event, PlatformEvent) and platform_event.kind is kind:
-            return platform_event
-        return None
 
     @staticmethod
     def _validate_positive(value: float, name: str) -> float:

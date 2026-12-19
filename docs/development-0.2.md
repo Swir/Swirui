@@ -58,6 +58,53 @@ Set `save.text_align` to `"left"`, `"center"` or `"right"` to position the
 caption inside the button's padding. The default `"auto"` on regular buttons
 uses the renderer's paragraph alignment. Icon buttons default to `"center"`.
 
+## Fit a calendar in a sidebar
+
+In the development checkout after beta 7, a 196-DIP calendar gives each weekday
+a 28-DIP column. Day numbers and weekday captions are centered using the active
+font. Two-digit dates use the available column width as the panel narrows.
+The header measures the month and year in that font. For example, September 2026
+can shorten to **Sep 2026** and then to **Sep** above **2026**. Clicking the
+title keeps the current month. Use the arrows at either side to browse.
+
+```python
+from datetime import date
+
+from swirui import Calendar
+from swirui.rendering import Rect
+
+calendar = Calendar(bounds=Rect(12, 12, 196, 246), selected_date=date(2026, 10, 28))
+```
+
+Add the calendar to a themed panel to inherit its font and palette. Both calendars
+below show Wednesday, October 28 selected in a native Windows/wgpu frame.
+
+![October 2026 at 196 DIP in dark and light themes, with 28 centered under Wed](screenshots/compact-calendar.png)
+
+## Fit date and time in a toolbar
+
+In the development checkout, set the height of a `DatePicker` or `TimePicker`
+below 48 DIP to place values and segment names on one line. As the width
+decreases, names shorten to units such as **YR** or **MIN**. When only the
+numbers fit, the accessibility tree still exposes each segment's full name.
+
+```python
+from datetime import date, time
+
+from swirui import DatePicker, TimePicker
+from swirui.rendering import Rect
+
+day = DatePicker(bounds=Rect(32, 574, 214, 32), value=date(2026, 10, 16))
+clock = TimePicker(bounds=Rect(254, 574, 214, 32), value=time(10, 30), show_seconds=True)
+```
+
+Click the upper half of a segment to increase it or the lower half to decrease
+it. With keyboard focus, use Left and Right to choose the segment and Up and
+Down to change it. The two rows below show the same fields in dark and light
+appearance in the Details gallery on Windows.
+
+![A 32-DIP toolbar with date and time fields in dark and light appearances](screenshots/compact-date-time.png)
+
 ## Theme the file and folder pickers
 
 From the beta 7 source checkout, run `python examples/file_picker_demo.py`.
@@ -94,6 +141,17 @@ a file returns the original `Path`. The accessibility tree also keeps the
 full names.
 
 ![The two dark pickers show Approved palettes and distinguish Midnight.py from Sunrise.py in a 700-pixel window](screenshots/compact-picker-paths.png)
+
+### Return to the folder you just left
+
+In the development checkout after beta 7, run `python examples/file_picker_demo.py`.
+Focus either list, select a folder and press **Enter** to open it. Press
+**Backspace** to go up one level. The picker selects the folder you just left
+and scrolls it into view. Press **Enter** to reopen it or use the arrow keys
+to choose a neighboring folder. The same behavior applies to `navigate_parent()`
+in your own app.
+
+![The right picker has returned to Design library with Winter collection selected, while the left picker shows the files inside Winter collection](screenshots/picker-parent-selection.png)
 
 ## Preview a signature color before applying it
 
@@ -172,6 +230,31 @@ highlight moves from `future_dark` to `oled`. Page Up takes you back.
 Applications using `CommandPalette` or `ContextMenu` get the same keys.
 Paging skips disabled commands and stops at either end of the list.
 
+### Read commands in a narrow popup
+
+The screenshots show the four commands from `examples/context_commands_demo.py`
+in 140-DIP-wide popups with the default row heights. Each shortcut sits below
+its command name. Widening the popup to 280 DIPs puts the shortcuts back in
+a column on the right. For compact rows shorter than 34 DIPs, the name uses
+the available line and the shortcut remains in the accessibility description.
+
+| Context menu with the dark theme | Command palette with the light theme |
+| --- | --- |
+| ![Dark context menu with Ctrl+O below Open workspace](screenshots/compact-command-menu.png) | ![Light command palette with four command names and their shortcuts](screenshots/compact-command-palette.png) |
+
+Run `python examples/context_commands_demo.py`. In either window, Escape
+closes the popup and focuses its launcher. Enter reopens it. In the menu,
+press End to select **Export image**. Scroll back to the first row, close the
+menu and reopen it. **Export image** is visible again.
+
+![A two-row context menu reopened with Export image selected beneath Toggle Grid](screenshots/command-menu-reopen.png)
+
+A palette also reveals the active result when you show it again. In this
+two-row view, typing `ctrl` matches all four shortcuts. After reopening,
+Enter runs **Export image** and you can still edit the selected query text.
+
+![Reopened palette showing the query ctrl and the highlighted Export image command](screenshots/command-palette-reopen.png)
+
 ## Keep long tab captions readable
 
 Run `python examples/responsive_tabs.py` from the beta 6 source checkout.
@@ -202,6 +285,21 @@ skip disabled tabs and operate the innermost tab strip. Page Up and Page
 Down on their own still page through a multiline field. A child control can
 handle a shortcut itself by calling `event.prevent_default()`.
 
+In the development checkout, try the same sequence with the keyboard in
+**Accent color adjustments**. Press Tab from the header to focus the hue
+control. Right increases the hue by one degree and Page Up increases it by
+ten. Ctrl+Page Down opens **Notes** and preserves the edited accent.
+
+In the development checkout, reuse a page's content component when updating
+its `TabItem` with `tabs.set_tabs(...)`. Keeping the same key and component
+lets your app rename or reorder the active tab while someone is editing or
+dragging to select text. A new component under the same key replaces the page.
+When you remove or disable the active tab, the next available tab to its right
+becomes active. If none remain to its right, the preceding available tab takes
+its place. The search follows the old tab order even if the update also moves
+pages. If all previous pages are gone or disabled, the first enabled new tab
+becomes active.
+
 ### Choose a hue while the swatch is gray
 
 In beta 6, open the palette notebook and click
@@ -220,6 +318,25 @@ also remembers its saturation when you raise **Value** again.
 In an application, `color_changed` fires when the output RGBA color changes.
 Assigning gray through `picker.value` or `picker.set_hex()` preserves the
 chosen hue. Assigning black preserves both hue and saturation.
+
+### Find the active color channel
+
+From the development checkout after beta 7, run `python examples/responsive_tabs.py`
+on Windows. Copy `#15171F`, click the HEX readout in **Accent color adjustments**
+and press Ctrl+V. This sets the accent to the same color as the dark picker surface.
+Press Down or click **Saturation** to select that channel. You can also click
+its numeric readout. The swatch keeps its current color while the short bar
+moves to the selected channel. Left and Right then adjust that channel.
+Click the colored track to set its value directly. To fine-tune an existing
+color, grab the handle and drag. Pressing and releasing on the handle without
+moving leaves the exact HEX value intact.
+
+![The dark Palette notebook with accent #15171F and a bright bar beside Saturation](screenshots/notebook-active-channel.png)
+
+On an opaque picker surface, the active caption uses your accent when its
+contrast ratio reaches 4.5:1. Otherwise it tries the theme's text color and
+then black or white. Translucent picker surfaces use the theme's text color.
+The swatch and HEX readout keep the exact color you chose.
 
 ### Edit opacity in a short inspector
 
@@ -251,6 +368,31 @@ Paste accepts six RGB digits or eight RGBA digits, with an optional leading
 configured with `show_alpha=False` use and copy only RGB. Other clipboard
 text leaves the current color in place. A valid change goes through the
 usual `color_changed` event.
+
+## Fit asset names in a narrow list
+
+In the development checkout after beta 7, a `ListItem` can show its secondary
+text underneath its name when a panel gets narrow. Give the row enough height
+for both lines. This 248-DIP panel uses the same row height as the Workspace
+asset library.
+
+```python
+from swirui import ListItem, ListView
+from swirui.rendering import Rect
+
+assets = ListView(
+    [ListItem("horizon-004", "Horizon — visual exploration 004", "Illustration")],
+    bounds=Rect(0, 0, 248, 184),
+    item_height=46,
+)
+```
+
+![Four asset rows in the dark and light Workspace themes, with the names and their numbers above the asset types](screenshots/compact-asset-list.png)
+
+Widen the panel to return to two columns. The rows keep their height, selection
+and scroll position. In a row too short for two lines and too narrow for a
+readable second column, the name gets the available width. The full secondary
+text is still available in the accessibility description.
 
 ## Fit a heading to its panel
 
@@ -347,6 +489,16 @@ above come directly from the Windows/wgpu demo on AMD Radeon graphics.
 In the same demo, press Tab to focus **Balanced**. Down selects **Ultra**
 and moves the focus ring with the dot. Down again wraps to **Balanced**.
 Up and Left go backward. Down and Right go forward.
+
+On Linux/X11 with Num Lock off, the keypad arrows also select a quality
+option. Turn Num Lock on and the same keys leave the selection in place.
+
+When the group is inside a `ScrollView`, the arrow keys bring the selected
+option into view. In the compact panel below, Down selects **Ultra** and
+scrolls just far enough to show its full focus indicator. Up brings
+**Balanced** back into view.
+
+![Ultra selected in a short scrollable Render quality panel on Windows](screenshots/radio-arrow-scroll.png)
 
 In beta 4, each group is one Tab stop.
 Press Tab from either quality option to reach **Renderer telemetry**.
@@ -476,8 +628,10 @@ inputs and material cards in logical pixels. Drag from 0 for square corners
 to 24 for a rounded finish. Keep the mouse button down and move above or
 below the track. Moving horizontally still adjusts the corners. On Windows
 you can drag beyond the window edge and release there. Your app's `Slider`
-and `RangeSlider` use the same gesture. A range drag keeps the handle you
-started with, even when you move across the other handle.
+and `RangeSlider` use the same gesture. Grab either edge of a handle and its
+value stays put until you move it. Click the track beside the handle to
+jump directly to a value. A range drag keeps the handle you started with,
+even when you move across the other handle.
 
 With keyboard focus on the slider, the arrow keys
 change the value by one. Home and End jump to the two extremes.
@@ -558,6 +712,29 @@ In your own window, the hovered control receives `pointer_leave`. Use
 client area. The exit event carries no coordinates. A control with pointer
 capture continues receiving drag events through button release.
 
+If a layout change moves the hovered control away from the pointer or
+another control covers it, the original control receives `pointer_leave`
+even when the mouse stays still. Its keyboard focus is preserved.
+
+In `examples/interaction_animation_demo.py`, hold the left mouse button
+to see the pressed opacity. A right or middle click keeps the hover
+appearance. If the left button is held, its pressed appearance lasts
+until the left button is released or the pointer leaves the control.
+To try the same effect from the keyboard, move the pointer away from
+the button, press Tab to focus it, then hold Space or Enter. The button
+uses its configured `pressed_opacity` while held. Releasing the key
+activates the button once and restores its focused appearance.
+To cancel that press, hold Ctrl, Alt or Meta while releasing the same
+activation key. Focus stays on the control, ready for the next action.
+While Space or Enter is held, you can move the mouse off the control
+or click it with the left button. Releasing the key performs the
+action once while the control has focus.
+
+In the development checkout, open `python examples/responsive_export_settings.py`
+and Tab to the copyright option. On macOS or X11, Space, Return and keypad Enter
+change the focused option on release. On a US Mac keyboard, pressing W or U
+leaves the setting untouched.
+
 ### Show more than one line in a tooltip
 
 Give the tooltip a box tall enough for your hint. Insert a line break before
@@ -611,7 +788,21 @@ across `main` in `main.py` and type `draft`. Left and Right now move the
 caret within `draft.py`. Click the divider, press Right three times to widen
 the project pane, then select `draft` at its new position.
 
+You can also drag the divider, move below the panes and release there. The
+final horizontal pointer position sets the pane width, within the configured
+limits. In a vertical split, the release height sets the pane height.
+
 ![The filename changes from main.py to draft.py, then the divider moves and the new filename stem is selected](screenshots/split-pane-editor.png)
+
+With the divider focused, Home sets the first pane to its minimum size
+and End sets it to its maximum (20% and 75% in this example). For panes
+stacked vertically, use Up and Down to move the divider one step.
+[View the project pane at 75% on Windows.](screenshots/split-divider-end.png)
+
+If the split is wider or taller than its scroll panel, tabbing to the
+divider brings it into view. The panel follows the divider as you resize
+with the keyboard. Pressing End again at the maximum keeps the view steady.
+[See the focused divider in a 520-DIP-wide panel.](screenshots/split-scroll-focus.png)
 
 Place controls relative to the top-left corner of their pane. A nested
 `SplitView` uses the same convention. A control that captures the pointer
@@ -627,7 +818,18 @@ once more for the upper limit. Press Left to move the upper limit from 80%
 to 75%. Tab continues to the next control, and Shift+Tab retraces the stops.
 The same sequence works inside a modal dialog.
 
+For a larger adjustment, Page Up and Page Down move the focused handle by
+ten steps. In the default example, Page Up takes the progress slider from
+42% to 52%. The bar and ring follow the new value.
+
 ![The range from 20 to 75 percent with keyboard focus on the upper handle](screenshots/range-keyboard.png)
+
+In a narrow scroll panel, Tab and Shift+Tab bring the selected handle into
+view. The panel also follows the handle when you change its value with the
+keyboard. Here the range from the example is inside a 285 DIP panel. Tabbing
+to the upper limit reveals its focus ring and keeps the range at 20–80%.
+
+![Upper handle at 80 percent, fully visible at the right edge of a narrow scroll panel](screenshots/range-thumb-scroll.png)
 
 The arrow inside the focused handle points left for the lower limit and right
 for the upper limit, including when both have the same value. Changing focus
@@ -935,11 +1137,78 @@ keeps its horizontal position when the destination line is long enough.
 The same shortcuts work in an editable or read-only `TextArea`. Tab out of
 Notes and the passage stays in view. Click a visible line to resume there.
 
+In the same example, Tab from **Notes** into **Code**. Tab indents code and
+Shift+Tab removes indentation. To leave the editor, press Escape, release it,
+then press Tab for **Ideas** or Shift+Tab for **Notes**. When you return to
+**Code**, Tab indents again. A read-only `CodeEditor` lets you move directly
+to either neighboring control with Tab or Shift+Tab.
+Inside a dialog, Escape then Tab stays within the dialog. Press Escape twice
+to dismiss a dialog that supports Escape while editing code.
+
 ![A passage selected in Compose Notes with Shift+Page Down, ending just before the first color suggestion](screenshots/compose-page-selection.png)
+
+### Scroll a list of controls with the keyboard
+
+Run `python examples/core_scroll_view_demo.py` and click the empty space
+beside a button. Down and Up scroll one step. Page Down and Page Up move
+by a viewport with a little overlap so you can follow the list. Use End
+to reach the last item and Home to return to the first.
+
+Tab through the buttons to reach **Retained GPU item 10**. The viewport
+scrolls just far enough to show each focused button. Shift+Tab brings
+earlier buttons back into view as you move up the list.
+
+![The tenth button fully visible at the bottom of the ScrollView after keyboard traversal on Windows](screenshots/scroll-tab-focus.png)
+
+You can also place this list inside a shorter `ScrollView`. The outer
+panel measures the list's frame and stops at its bottom edge. Focus the
+list itself and press End to reach item 10. Scrolling through the list
+keeps the outer panel's scroll range stable.
+
+![Items 8 through 10 visible after pressing End in each of the nested scroll views](screenshots/nested-scroll-end.png)
+
+### Keep a partial autocomplete query
+
+From the development checkout after beta 7, run `python examples/text_editing_gallery.py`.
+In **Find an idea…**, type `Des` and press **Down** to highlight **Design a
+calmer canvas**. Press **Shift+Tab** to return to the code editor. The popup
+closes and the field keeps `Des`. Focus the field again and press **Down**,
+then **Tab** or **Enter**, to accept the full suggestion.
+
+With the field empty, press **Down** to highlight **Build a new workspace**,
+then type `D`. The list shows **Design a calmer canvas** with no selection.
+Press **Tab** to reach the appearance button with `D` still in the field.
+If a provider reorders its results, the highlight follows the exact text you chose.
+
+![Compose on Windows after Shift+Tab, with Des in the ideas field and keyboard focus on the code editor](screenshots/compose-autocomplete-backtab.png)
+
+You can also press a suggestion anywhere across its row. Releasing the left mouse
+button on the same suggestion inserts it and keeps focus in the field. Drag outside
+the row before releasing to keep your draft.
+
+![Pressing the second suggestion in Compose with the dark and light themes](screenshots/compose-autocomplete-click.png)
+
+### Undo an indentation change in the code editor
+
+In the same gallery, select just `violet` in the **Code** pane. Press Tab
+to indent its line, then Ctrl+Z. Only `violet` is selected again, so typing
+`indigo` replaces just that color. Ctrl+Z also restores the caret or selection
+after Shift+Tab. If your `CodeEditor` sets `max_length`, a selected block
+must have room for every new indent before Tab changes the source.
 
 ### Edit a prefilled note on the first click
 
 Run `python examples/text_inputs_demo.py` from the development checkout.
+On macOS, type `vV` in **Display name**. Both characters stay in the field.
+Press Tab to reach **Password** and Shift+Tab to return to the name.
+Try typing `Clockwork` in **Display name**. Use the arrow keys and Delete to
+edit it, then press Return to submit. In **Notes**, Return and keypad Enter
+insert a line break at the caret.
+
+On Linux/X11, enter `coverpng` in **Display name**, move the caret before
+the `p`, and type a period to make `cover.png`. Return submits the name.
+In **Notes**, either Return or keypad Enter starts a new line.
+
 In **Project handoff**, drag across **ivory** on the third line of the notes
 and type a replacement. You can start this edit while another field has
 focus. The first click uses the row and character that were visible when
@@ -969,3 +1238,57 @@ with a single variant fills the window. A preview opened with one explicit
 If a save is incomplete or the file is missing, the last valid preview stays
 on screen. The title shows **F5 to retry** and the terminal shows the reason.
 Save the corrected file and press **F5** again.
+
+## Keep the selected timeline event in view
+
+Run `python examples/timeline_demo.py` from the development checkout.
+Select **Merge** and shorten the window. The timeline keeps that event in
+view as the number of visible rows changes. Click **Verify** in the
+smaller window to select it.
+
+Focus the timeline with Tab and use **Page Down** or **Page Up** to move by the
+number of whole events that fit in the window. For example, when two rows fit,
+Page Down moves from **Idea** to **Verify**. Paging skips disabled events and
+stops at the first or last available event. On a horizontal timeline the page
+size follows the available width.
+
+Use the wheel or a trackpad over the timeline to browse other events.
+The selection stays on the same event until you choose another one.
+Click a visible row to select it. On a horizontal timeline, scroll
+sideways or use Shift+wheel. When the timeline reaches its edge, the
+surrounding scroll panel takes up the remaining movement.
+
+When your app refreshes the history with `timeline.set_items(events)`, reuse
+each event's `TimelineItem.key`. If earlier entries arrive while someone is
+browsing with the wheel, the first visible event stays in place. If that event
+was removed, the timeline keeps the next surviving visible event in position
+as far as the new scroll limits allow.
+
+![Verify selected between Build and Merge after scrolling the Windows timeline](screenshots/timeline-compact.png)
+
+For a dense event list, use `Timeline(..., item_extent=36)`. Short rows place
+the timestamp beside the title when both have room. Taller rows stack the
+labels and show the description when it fits. The accessibility tree retains
+the full title, timestamp and description at every row size.
+
+```shell
+python examples/timeline_demo.py --item-extent 36 --accent "#76D9BE"
+```
+
+![Four short rows with event names on the left, times on the right and Verify selected](screenshots/timeline-dense.png)
+
+To see the same events from left to right, run the demo with a light background
+and a teal marker. The line connects the first and last markers. Use the Left
+and Right arrow keys to move along it.
+
+```shell
+python examples/timeline_demo.py --orientation horizontal --theme light --accent "#087967"
+```
+
+In your app, set the parent panel's `theme` to update the timeline's rows,
+markers, text and keyboard focus outline together. Changing the theme keeps
+the selected event in place. To give one timeline its own appearance, pass
+`theme=` to `Timeline`. An explicit `font_family=` keeps your chosen typeface
+when the theme changes.
+
+![Horizontal Windows timeline connecting Idea, Build, Verify and Merge, with Verify selected in teal](screenshots/timeline-light.png)

@@ -11,6 +11,63 @@ def send(window, kind, **kwargs):
     window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), **kwargs))
 
 
+@pytest.mark.parametrize("close_first", [True, False])
+def test_open_at_reveals_the_selected_command_after_manual_scrolling(close_first):
+    menu = ContextMenu(
+        [CommandItem(i, f"Action {i}") for i in range(20)], bounds=Rect(10, 10, 220, 76),
+        key="menu", dismiss_on_invoke=False,
+    )
+    window = Window(width=400, height=240)
+    runtime = mount(window, menu)
+    invoked = []
+    menu.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        window.focus_component(menu)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x23)
+        menu.scroll_by(-10_000)
+        assert menu.active_item.key == 19 and menu.row_bounds(19).y >= menu.bounds.bottom
+        if close_first:
+            menu.close()
+        menu.open_at(10, 10)
+        accent = next(n for n in window.scene.walk() if n.key == "menu:item:19:accent")
+        assert menu.bounds.y <= accent.bounds.y < accent.bounds.bottom <= menu.bounds.bottom
+        assert menu.row_bounds(19).bottom == menu.bounds.bottom and not invoked
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x0D)
+        assert invoked == [19]
+    finally:
+        runtime.unmount()
+
+
+def test_reopened_palette_shows_the_filtered_result_enter_will_invoke():
+    palette = CommandPalette(
+        [CommandItem(i, f"Action {i}") for i in range(30)],
+        bounds=Rect(10, 10, 220, 128), key="palette", query="2", dismiss_on_invoke=False,
+    )
+    window = Window(width=400, height=240)
+    runtime = mount(window, palette)
+    invoked = []
+    palette.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        window.focus_component(palette)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x23)
+        send(window, PlatformEventKind.POINTER_SCROLL, x=80, y=100, delta_y=-1000)
+        palette.visible = True
+        assert palette.scroll_offset == 0 and palette.active_item.key == 29
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x1B)
+        assert not palette.visible
+        palette.set_visible(True)
+        index = palette.active_index
+        assert palette.query == "2" and palette.active_item.key == 29
+        assert f"palette:result:{index}:accent" in {node.key for node in window.scene.walk()}
+        assert palette.row_bounds(index).bottom == palette.bounds.bottom
+        assert not invoked
+        window.focus_component(palette)
+        send(window, PlatformEventKind.KEY_DOWN, key_code=0x0D)
+        assert invoked == [29]
+    finally:
+        runtime.unmount()
+
+
 @pytest.mark.parametrize("kind", [ContextMenu, CommandPalette])
 def test_wheel_scroll_reveals_later_commands_without_changing_selection(kind):
     control = kind(
@@ -72,6 +129,56 @@ def test_modal_scrollbar_drag_pages_and_clicks_exact_result(kind):
         )
         assert invoked == [999] and control.active_item.key == 999 and modal.is_open
         assert len(list(control.build_scene_node().walk())) < 80
+    finally:
+        runtime.unmount()
+
+
+@pytest.mark.parametrize("kind", [ContextMenu, CommandPalette])
+def test_scrollbar_drag_finishes_at_release_outside_the_popup(kind):
+    control = kind(
+        [CommandItem(i, f"Action {i}") for i in range(20)], bounds=Rect(10, 10, 280, 160)
+    )
+    window = Window(width=440, height=300)
+    runtime = mount(window, control)
+    invoked = []
+    control.on("command_invoked", lambda e: invoked.append(e.data["key"]))
+    try:
+        thumb = next(n.bounds for n in window.scene.walk() if n.key.endswith(":scrollbar:thumb"))
+        send(
+            window, PlatformEventKind.POINTER_DOWN, x=thumb.x + 1, y=thumb.y + 4,
+            button=PointerButton.LEFT,
+        )
+        assert window.pointer_capture_component is control
+        # The release can carry the last position even without an intervening move.
+        send(window, PlatformEventKind.POINTER_UP, x=320, y=250, button=PointerButton.LEFT)
+        assert control.row_bounds(19).bottom == control.bounds.bottom
+        assert control.active_item.key == 0 and not invoked
+        assert window.pointer_capture_component is None
+    finally:
+        runtime.unmount()
+
+
+def test_cancelled_scrollbar_drag_does_not_scroll_during_query_selection():
+    palette = CommandPalette(
+        [CommandItem(i, f"Action {i}") for i in range(20)], bounds=Rect(0, 0, 300, 170),
+        query="Action",
+    )
+    window = Window(width=400, height=300)
+    runtime = mount(window, palette)
+    try:
+        palette.scroll_by(200)
+        thumb = next(n.bounds for n in window.scene.walk() if n.key.endswith(":scrollbar:thumb"))
+        send(
+            window, PlatformEventKind.POINTER_DOWN, x=thumb.x + 1, y=thumb.y + 4,
+            button=PointerButton.LEFT,
+        )
+        assert window.pointer_capture_component is palette
+        window.release_pointer_capture(palette)
+        send(window, PlatformEventKind.POINTER_DOWN, x=12, y=20, button=PointerButton.LEFT)
+        send(window, PlatformEventKind.POINTER_MOVE, x=170, y=20)
+        send(window, PlatformEventKind.POINTER_UP, x=170, y=20, button=PointerButton.LEFT)
+        assert palette.selected_text == "Action"
+        assert palette.scroll_offset == 200
     finally:
         runtime.unmount()
 
