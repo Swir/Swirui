@@ -193,3 +193,27 @@ def test_timer_first_show_fits_actual_display_and_preserves_later_resize(
         assert (window.width, window.height) == (600, 300)
     finally:
         app.stop()
+
+
+def test_timer_transitions_publish_one_consistent_scene(focus, clock):
+    scenes = []
+    focus.window.on(
+        "scene_changed",
+        lambda _: scenes.append((focus.play.text, focus.state.text, focus.time_label.text)),
+    )
+
+    focus.play.emit("click")
+    assert scenes == [("Pauza", "Sesja trwa", "25:00")]
+    scenes.clear()
+    clock.return_value += 61.25
+    focus.play.emit("click")
+    assert scenes == [("Wznów", "Pauza", "23:59")]
+    scenes.clear()
+    focus.play.emit("click")
+    assert scenes == [("Pauza", "Sesja trwa", "23:59")]
+    clock.return_value = focus.deadline
+    focus.process_events()
+    assert focus.deadline is None
+    scenes.clear()
+    focus.play.emit("click")
+    assert scenes == [("Pauza", "Sesja trwa", "25:00")]

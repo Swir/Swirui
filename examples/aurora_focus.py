@@ -146,18 +146,19 @@ class FocusApp(ui.App):
             self.update_time()
 
     def toggle(self, _event):
-        if self.deadline is None:
-            if self.left <= 0:
-                self.reset(self.minutes)
-            self.deadline = monotonic() + self.left
-            self.play.text = "Pauza"
-            self.state.text = "Sesja trwa"
-        else:
-            self.update_time()
-            if self.left > 0:
-                self.deadline = None
-                self.play.text = "Wznów"
-                self.state.text = "Pauza"
+        with ui.state_transaction():
+            if self.deadline is None:
+                if self.left <= 0:
+                    self.reset(self.minutes)
+                self.deadline = monotonic() + self.left
+                self.play.text = "Pauza"
+                self.state.text = "Sesja trwa"
+            else:
+                self.update_time()
+                if self.left > 0:
+                    self.deadline = None
+                    self.play.text = "Wznów"
+                    self.state.text = "Pauza"
 
     def update_time(self):
         if self.deadline is not None:
