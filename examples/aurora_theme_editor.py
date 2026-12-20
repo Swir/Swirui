@@ -690,7 +690,8 @@ class Aurora:
     def end_drag(self, _):
         before, self.drag_start = self.drag_start, None
         self.drag_origin = None
-        if before is not None:
+        # Switching the displayed variant alone is not an authored slider edit.
+        if before is not None and (before.designs != self.designs or before.colors != self.colors):
             self.remember(before)
 
     def update_history_buttons(self):
@@ -896,7 +897,11 @@ class Aurora:
 
     def switch_variant(self, _event=None):
         if not self._loading:
-            self.load_controls(reset=False)
+            with state_transaction():
+                # A captured slider still has the old variant's drag anchor.
+                if self.drag_start is not None:
+                    self.window.release_pointer_capture()
+                self.load_controls(reset=False)
 
     @contextmanager
     def syncing_controls(self):

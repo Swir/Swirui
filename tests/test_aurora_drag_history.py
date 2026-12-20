@@ -114,3 +114,43 @@ def test_continued_drag_commits_only_last_tick_then_keyboard_starts_a_new_edit(o
     assert editor.package() == after
     editor.undo_button.emit("click")
     assert editor.package() == editor.source and not editor.undo_button.enabled
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_switching_variant_finishes_drag_without_editing_new_variant(open_editor, edited):
+    editor = open_editor(0.827, 0.61)
+    slider = editor.tint
+    window = editor.window
+    initial = editor.package()
+    # Keep a redo entry to catch a spurious history record for a no-op drag.
+    editor.motion.toggle()
+    editor.undo_button.emit("click")
+    assert editor.redo_button.enabled
+    pointer(editor, slider, PlatformEventKind.POINTER_DOWN, slider.value)
+    if edited:
+        pointer(editor, slider, PlatformEventKind.POINTER_MOVE, 70)
+    dark = editor.package().themes["dark"]
+    editor.light.checked = True
+    assert window.pointer_capture_component is None
+    assert editor.drag_start is None
+    assert slider.value == 61
+    # A late move/up from the old gesture must not touch the newly loaded value.
+    bounds = slider.bounds
+    for kind in (PlatformEventKind.POINTER_MOVE, PlatformEventKind.POINTER_UP):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=bounds.right * window.scale,
+            y=(bounds.y + bounds.height / 2) * window.scale, button=PointerButton.LEFT,
+        ))
+    assert editor.package().themes == {**initial.themes, "dark": dark}
+    assert editor.undo_button.enabled is edited
+    assert editor.redo_button.enabled is not edited
+    # The next gesture edits just the light design, with its own undo entry.
+    pointer(editor, slider, PlatformEventKind.POINTER_DOWN, 61)
+    pointer(editor, slider, PlatformEventKind.POINTER_UP, 55)
+    assert editor.package().default.surface_style.tint_opacity == 0.55
+    assert editor.package().themes["dark"] == dark
+    editor.undo_button.emit("click")
+    assert editor.light.checked and slider.value == 61
+    if edited:
+        editor.undo_button.emit("click")
+        assert editor.package() == initial
