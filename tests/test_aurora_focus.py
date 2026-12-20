@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from swirui import ThemePackage, Window
-from swirui.platforms import DisplayInfo, NullPlatformBackend
+from swirui.platforms import DisplayInfo, NullPlatformBackend, PlatformEvent, PlatformEventKind
 from swirui.rendering import NullRenderer, Point
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -134,6 +134,42 @@ def test_refresh_keeps_the_selected_material_and_respects_a_custom_default(focus
     replace(focus.package, themes=variants, default_theme="custom").save(path)
     focus.refresh.emit("click")
     assert not focus.light.enabled and focus.root.theme == variants["custom"]
+
+
+@pytest.mark.parametrize("refresh", [True, False])
+def test_single_variant_moves_focus_to_reload_without_interrupting_timer(
+    focus, clock, tmp_path, refresh
+):
+    path = tmp_path / "motyw.json"
+    pair = focus.package
+    pair.save(path)
+    focus.load_theme(path)
+    focus.play.emit("click")
+    deadline = focus.deadline
+    focus.window.focus_component(focus.light)
+    single = replace(pair, themes={"dark": pair.themes["dark"]}, default_theme="dark")
+    single.save(path)
+    focus.load_theme(path, refresh=refresh)
+    assert not focus.light.enabled
+    assert focus.window.focused_component is focus.refresh
+    assert focus.deadline == deadline
+
+    # The fallback can immediately reload with Space after an external edit.
+    pair.save(path)
+    for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+        focus.window._apply_platform_event(
+            PlatformEvent(kind, focus.window.native_handle, key_code=32)
+        )
+    assert focus.package == pair and focus.light.enabled
+    assert focus.window.focused_component is focus.refresh
+    assert focus.deadline == deadline
+
+    # Do not steal focus from a different, still usable control.
+    focus.window.focus_component(focus.play)
+    single.save(path)
+    focus.load_theme(path, refresh=refresh)
+    assert focus.window.focused_component is focus.play
+    assert focus.deadline == deadline
 
 
 @pytest.mark.parametrize("size", [(600, 300), (840, 520)])

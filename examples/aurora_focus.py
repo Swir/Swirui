@@ -108,8 +108,11 @@ class FocusApp(ui.App):
 
     def appearance(self, _event=None):
         key = "light" if self.light.checked else "dark"
-        self.light.enabled = has_pair(self.package)
-        self.root.theme = self.package.themes[key] if self.light.enabled else self.package.default
+        paired = has_pair(self.package)
+        if not paired and self.window.focused_component is self.light:
+            self.window.focus_component(self.refresh)
+        self.light.enabled = paired
+        self.root.theme = self.package.themes[key] if paired else self.package.default
 
     def open_theme(self, _event):
         try:
