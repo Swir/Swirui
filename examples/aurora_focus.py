@@ -143,7 +143,9 @@ class FocusApp(ui.App):
             self.left = minutes * 60
             self.deadline = self.previous = None
             for length, preset in self.presets.items():
-                preset.variant = ui.ButtonVariant.PRIMARY if length == minutes else SECONDARY
+                selected = length == minutes
+                preset.variant = ui.ButtonVariant.PRIMARY if selected else SECONDARY
+                preset.accessible_description = "Wybrano" if selected else "Nie wybrano"
             self.state.text = "Czas na skupienie"
             self.play.text = "Start"
             self.update_time()

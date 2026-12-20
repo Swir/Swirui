@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from swirui import ThemePackage, Window
+from swirui import ThemePackage, Window, build_accessibility_tree
 from swirui.platforms import DisplayInfo, NullPlatformBackend, PlatformEvent, PlatformEventKind
 from swirui.rendering import NullRenderer, Point
 
@@ -253,3 +253,29 @@ def test_timer_transitions_publish_one_consistent_scene(focus, clock):
     scenes.clear()
     focus.play.emit("click")
     assert scenes == [("Pauza", "Sesja trwa", "25:00")]
+
+
+def test_duration_preset_accessibility_tracks_selection(focus, tmp_path):
+    def assert_selection(minutes):
+        tree = build_accessibility_tree(focus.root)
+        for length, preset in focus.presets.items():
+            node = tree.find(preset.key)
+            assert node.name == f"{length} min"
+            assert node.description == ("Wybrano" if length == minutes else "Nie wybrano")
+
+    assert_selection(25)
+    for minutes in (5, 50):
+        focus.window.focus_component(focus.presets[minutes])
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            focus.window._apply_platform_event(
+                PlatformEvent(kind, focus.window.native_handle, key_code=32)
+            )
+        assert focus.minutes == minutes
+        assert_selection(minutes)
+    focus.play.emit("click")
+    focus.clear.emit("click")
+    assert_selection(50)
+    path = tmp_path / "theme.json"
+    focus.package.save(path)
+    focus.load_theme(path)
+    assert_selection(50)
