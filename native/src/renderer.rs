@@ -1004,9 +1004,9 @@ impl PersistentGpuContext {
             });
         let blurred_view = self
             .postprocess_blur
-            .as_ref()
+            .as_mut()
             .expect("blur pipeline must exist")
-            .encode(&self.queue, &mut encoder, backdrop[4]);
+            .encode(&self.device, &self.queue, &mut encoder, backdrop[4]);
         if self.backdrop_compositor.is_none() {
             self.backdrop_compositor = Some(BackdropCompositor::new(
                 &self.device,
@@ -1063,9 +1063,9 @@ impl PersistentGpuContext {
         let blur_enabled = self.postprocess_blur_radius > 0.0 && self.postprocess_blur.is_some();
         let mut source = if blur_enabled {
             self.postprocess_blur
-                .as_ref()
+                .as_mut()
                 .expect("blur pipeline must exist")
-                .encode(&self.queue, encoder, self.postprocess_blur_radius)
+                .encode(&self.device, &self.queue, encoder, self.postprocess_blur_radius)
                 .clone()
         } else {
             self.offscreen_target.view().clone()

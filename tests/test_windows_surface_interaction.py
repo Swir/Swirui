@@ -20,7 +20,58 @@ from swirui import (
     mount,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind
-from swirui.rendering import Rect, WgpuRenderer
+from swirui.rendering import Color, Rect, WgpuRenderer
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_glass_blurs_a_thin_line_without_replicas_and_keeps_foreground_sharp(monkeypatch):
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    monkeypatch.setattr(app.platform_backend, "show_window", lambda handle: None)
+    window = app.add_window(Window(width=321, height=241))
+    root = Panel(bounds=Rect(0, 0, 321, 241), background=Color(0, 0, 0))
+    white = Color(1, 1, 1)
+    glass = ThemeSurface(
+        bounds=Rect(40, 60, 240, 140),
+        style=SurfaceStyle(kind="glass", blur_radius=24, elevation=0, tint_opacity=0,
+                           border_width=0),
+    )
+    glass.add(Panel(bounds=Rect(207, 80, 2, 100), background=white))
+    root.add(Panel(bounds=Rect(159, 0, 2, 240), background=white), glass)
+    mount(window, root)
+    try:
+        app.start()
+        context = renderer._contexts[window.native_handle.value]
+        width, height, pixels = context.read_scene_rgba()
+        scale = window.scale
+
+        def red(x, y=120):
+            return pixels[4 * (int(y * scale) * width + int(x * scale))]
+
+        # A stretched five-tap kernel left black gaps and bright copies at ±10.
+        for side in (-1, 1):
+            profile = [red(160 + side * d) for d in range(16)]
+            assert 0 < profile[15] < profile[10] < profile[0] < 190
+            assert all(a + 1 >= b for a, b in zip(profile, profile[1:], strict=False))
+        assert red(160, 30) > 190 and red(164, 30) == 0  # Outside the glass.
+        assert red(208) > 190 and red(212) == 0  # Painted above the glass.
+
+        # Switching levels must keep the compositor bound to the same full-size output.
+        first = pixels
+        generation = context.blur_generation
+        for radius in (48, 4, 24):
+            glass.style = replace(glass.style, blur_radius=radius)
+            renderer.render(window, root)
+            _, _, pixels = context.read_scene_rgba()
+            assert context.blur_generation == generation
+            assert context.blur_target_size == (width, height)
+            if radius == 48:
+                assert red(128) > 0 and red(192) > 0
+            elif radius == 4:
+                assert red(150) == 0 and red(170) == 0
+        assert pixels == first
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")

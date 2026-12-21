@@ -54,6 +54,31 @@ def test_silk_studio_reverses_from_current_position_and_respects_reduced_motion(
     assert clock.disposed
 
 
+def test_lens_keeps_its_settings_without_interrupting_the_sweep(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    lens, blur, clock = demo["lens"], demo["blur"], demo["clock"]
+    with demo["app"]:
+        assert lens.visible and blur.visible and not demo["fold"].visible
+        assert lens.style.kind == "glass" and lens.style.blur_radius == 28
+        demo["sweep"].emit("click")
+        clock.tick(.7)
+        blur.value = 64
+        demo["acrylic"].checked = True
+        demo["light"].checked = True
+        assert clock.active_count == 1
+        assert lens.style.kind == "acrylic" and lens.style.blur_radius == 64
+        assert demo["radius"].text == "64"
+        demo["show_lens"].checked = False
+        assert not lens.visible and not blur.visible and demo["fold"].visible
+        assert not any(node.key.startswith("lens:") for node in demo["window"].scene.walk())
+        demo["show_lens"].checked = True
+        assert lens.style.kind == "acrylic" and lens.style.blur_radius == 64
+        blur.value = 0
+        assert lens.style.blur_radius == 1
+        clock.tick(.7)
+        assert demo["position"].value == 100
+
+
 def test_grabbing_the_current_slider_position_cancels_an_active_sweep(monkeypatch):
     demo = load_studio(monkeypatch)
     window, clock = demo["window"], demo["clock"]

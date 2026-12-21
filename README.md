@@ -508,13 +508,24 @@ Grab the handle to stop a sweep, or press the button again to reverse it.
 **Reduce motion** finishes the current sweep and makes subsequent changes
 instant. The color buttons and **Light theme** leave the highlight in place.
 
-![Silk studio with a blue satin fold, a glass control panel and adjustable highlight](docs/screenshots/silk-studio.png)
+Turn on **Show lens** or start with `python examples/silk_studio.py --lens`.
+Move **Blur** from 1 to 64 logical pixels and switch **Acrylic** on and off
+over the same fold. The lens remembers the radius and material when hidden.
+Try moving the highlight with the lens on. Its edges should soften inside the
+lens while the controls stay sharp.
+
+![Silk studio with an adjustable frosted glass lens over a blue satin fold](docs/screenshots/silk-studio.png)
 
 In your app, set `ribbon.glint_position` to a number between 0 (upper edge)
 and 1 (fold). The default is 0.27. This changes only the lighting on the front
 face. The Windows wgpu renderer computes both faces and their smooth edges
 per pixel. Older native builds and scenes with affine transforms keep the
 portable path representation.
+
+On Windows, `SurfaceStyle(kind="glass", blur_radius=28)`, acrylic and
+whole-scene blur use the same wgpu filter. Broad blurs first combine adjacent
+pixels at a lower resolution so thin details fade into one soft edge. The
+renderer reuses these intermediate textures until the window is resized.
 
 Open **Overview → Material library** and select Glass, Acrylic or Solid to try
 that finish on the current project. Studio keeps your edits, accent and depth.
