@@ -504,15 +504,15 @@ and measures CPU time during a sweep across 100 tint values.
 
 Run [`python examples/silk_studio.py --accent 3CC9EE`](examples/silk_studio.py)
 from this checkout. Drag **Highlight position** or press **Sweep light**.
-Grab the handle to stop a sweep, or press the button again to reverse it.
-**Reduce motion** finishes the current sweep and makes subsequent changes
-instant. The color buttons and **Light theme** leave the highlight in place.
+The color buttons and **Light theme** leave the highlight in place.
 
 Turn on **Show lens** or start with `python examples/silk_studio.py --lens`.
-Move **Blur** from 1 to 64 logical pixels and switch **Acrylic** on and off
-over the same fold. The lens remembers the radius and material when hidden.
-Try moving the highlight with the lens on. Its edges should soften inside the
-lens while the controls stay sharp.
+Press **Sweep blur** to change the focus over two seconds. You can run both
+sweeps together, reverse either by pressing its button again, or take over
+one slider with the pointer or arrow keys. **Blur** moves in 0.1 increments
+from 1 to 64 logical pixels. Switch **Acrylic** on and off to compare the
+materials. Hiding the lens stops its sweep and retains the current radius.
+**Reduce motion** finishes both sweeps and makes subsequent changes instant.
 
 ![Silk studio with an adjustable frosted glass lens over a blue satin fold](docs/screenshots/silk-studio.png)
 
@@ -525,7 +525,8 @@ portable path representation.
 On Windows, `SurfaceStyle(kind="glass", blur_radius=28)`, acrylic and
 whole-scene blur use the same wgpu filter. Broad blurs first combine adjacent
 pixels at a lower resolution so thin details fade into one soft edge. The
-renderer reuses these intermediate textures until the window is resized.
+renderer blends adjacent resolutions as the radius changes and reuses the
+intermediate textures until the window is resized.
 
 Open **Overview → Material library** and select Glass, Acrylic or Solid to try
 that finish on the current project. Studio keeps your edits, accent and depth.

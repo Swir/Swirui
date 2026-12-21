@@ -75,6 +75,51 @@ def test_glass_blurs_a_thin_line_without_replicas_and_keeps_foreground_sharp(mon
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_glass_blur_stays_continuous_across_resolution_changes(monkeypatch):
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    monkeypatch.setattr(app.platform_backend, "show_window", lambda handle: None)
+    window = app.add_window(Window(width=321, height=241))
+    root = Panel(bounds=Rect(0, 0, 321, 241), background=Color(0, 0, 0))
+    glass = ThemeSurface(
+        bounds=Rect(40, 40, 240, 160),
+        style=SurfaceStyle(kind="glass", elevation=0, tint_opacity=0, border_width=0),
+    )
+    root.add(Panel(bounds=Rect(160, 0, 161, 241), background=Color(1, 1, 1)), glass)
+    mount(window, root)
+    try:
+        app.start()
+        context = renderer._contexts[window.native_handle.value]
+        scale = window.scale
+
+        def profile(physical_radius):
+            glass.style = replace(glass.style, blur_radius=physical_radius / scale)
+            renderer.render(window, root)
+            width, _, pixels = context.read_scene_rgba()
+            center = int(120 * scale) * width + int(160 * scale)
+            return pixels[4 * (center - 64):4 * (center + 64):4]
+
+        def peak_change(a, b):
+            return max(abs(x - y) for x, y in zip(a, b, strict=True))
+
+        # A hundredth of a physical pixel used to switch the entire blur kernel.
+        for boundary in (12, 24, 48):
+            before = profile(boundary - .005)
+            after = profile(boundary + .005)
+            assert peak_change(before, after) <= 2, boundary
+            # Check the entire transition too. A stale frame or a switch at an
+            # earlier radius could pass the boundary check alone.
+            first = previous = profile(boundary * .75)
+            for step in range(61, 81):
+                current = profile(boundary * step / 80)
+                assert peak_change(previous, current) <= 12, (boundary, step)
+                previous = current
+            assert peak_change(first, after) > 10, boundary
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
 def test_satin_fold_is_continuous_across_dark_and_light_gpu_frames():
     renderer = WgpuRenderer()
     app = App(renderer=renderer)

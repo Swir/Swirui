@@ -98,6 +98,9 @@ struct BlurLevel {
     ping_target: OffscreenRenderTarget,
     horizontal_bind_group: wgpu::BindGroup,
     vertical_bind_group: wgpu::BindGroup,
+    // Adjacent levels can be filtered in a single queue submission.
+    horizontal_params: wgpu::Buffer,
+    vertical_params: wgpu::Buffer,
 }
 
 pub(crate) struct SeparableBlur {
@@ -108,8 +111,7 @@ pub(crate) struct SeparableBlur {
     pipeline: wgpu::RenderPipeline,
     downsample: wgpu::RenderPipeline,
     upsample: wgpu::RenderPipeline,
-    horizontal_params: wgpu::Buffer,
-    vertical_params: wgpu::Buffer,
+    blend_upsample: wgpu::RenderPipeline,
 }
 
 impl SeparableBlur {
@@ -173,7 +175,7 @@ impl SeparableBlur {
             label: Some("SwirUI separable Gaussian blur shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("postprocess_blur.wgsl").into()),
         });
-        let make_pipeline = |entry| {
+        let make_pipeline = |entry, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
@@ -192,7 +194,7 @@ impl SeparableBlur {
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -200,16 +202,26 @@ impl SeparableBlur {
                 cache: None,
             })
         };
+        let mix = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Constant,
+            dst_factor: wgpu::BlendFactor::OneMinusConstant,
+            operation: wgpu::BlendOperation::Add,
+        };
         let mut blur = Self {
             levels: Vec::new(),
             output_target,
             sampler,
             bind_group_layout,
-            pipeline: make_pipeline("fs_main"),
-            downsample: make_pipeline("fs_downsample"),
-            upsample: make_pipeline("fs_upsample"),
-            horizontal_params: create_blur_params_buffer(device, "horizontal"),
-            vertical_params: create_blur_params_buffer(device, "vertical"),
+            pipeline: make_pipeline("fs_main", None),
+            downsample: make_pipeline("fs_downsample", None),
+            upsample: make_pipeline("fs_upsample", None),
+            blend_upsample: make_pipeline(
+                "fs_upsample",
+                Some(wgpu::BlendState {
+                    color: mix,
+                    alpha: mix,
+                }),
+            ),
         };
         blur.add_level(device, (width, height), Some(source_view));
         blur
@@ -237,12 +249,14 @@ impl SeparableBlur {
         let source = scene
             .or_else(|| reduced.as_ref().map(OffscreenRenderTarget::view))
             .expect("each blur level reads the scene or a reduced target");
+        let horizontal_params = create_blur_params_buffer(device, "horizontal");
+        let vertical_params = create_blur_params_buffer(device, "vertical");
         let horizontal_bind_group = create_blur_bind_group(
             device,
             &self.bind_group_layout,
             source,
             &self.sampler,
-            &self.horizontal_params,
+            &horizontal_params,
             "SwirUI horizontal blur bind group",
         );
         let vertical_bind_group = create_blur_bind_group(
@@ -250,7 +264,7 @@ impl SeparableBlur {
             &self.bind_group_layout,
             ping_target.view(),
             &self.sampler,
-            &self.vertical_params,
+            &vertical_params,
             "SwirUI vertical blur bind group",
         );
         self.levels.push(BlurLevel {
@@ -258,6 +272,8 @@ impl SeparableBlur {
             ping_target,
             horizontal_bind_group,
             vertical_bind_group,
+            horizontal_params,
+            vertical_params,
         });
     }
 
@@ -285,13 +301,15 @@ impl SeparableBlur {
         radius_pixels: f32,
     ) -> &wgpu::TextureView {
         let mut size = self.output_target.size();
-        let depth = blur_depth(radius_pixels);
-        for index in 0..depth {
+        let (depth, mix) = blur_plan(radius_pixels);
+        let coarsest = depth + usize::from(mix > 0.0);
+        // Prefilter before either vertical pass overwrites its reduced input.
+        for index in 0..coarsest {
             size = (size.0.div_ceil(2), size.1.div_ceil(2));
             if self.levels.len() == index + 1 {
                 self.add_level(device, size, None);
             }
-            Self::encode_pass(
+            self.encode_pass(
                 &self.downsample,
                 encoder,
                 self.levels[index + 1]
@@ -301,37 +319,46 @@ impl SeparableBlur {
                     .view(),
                 &self.levels[index].horizontal_bind_group,
                 "SwirUI blur prefilter",
+                None,
             );
         }
-        let level = &self.levels[depth];
-        let mut params = blur_params(radius_pixels, depth);
-        queue.write_buffer(&self.horizontal_params, 0, &floats_to_bytes(&params));
-        params[0] = 1.0; // Vertical axis, same kernel.
-        queue.write_buffer(&self.vertical_params, 0, &floats_to_bytes(&params));
 
-        Self::encode_pass(
-            &self.pipeline,
-            encoder,
-            level.ping_target.view(),
-            &level.horizontal_bind_group,
-            "SwirUI horizontal blur pass",
-        );
-        Self::encode_pass(
-            &self.pipeline,
-            encoder,
-            level.reduced.as_ref().unwrap_or(&self.output_target).view(),
-            &level.vertical_bind_group,
-            "SwirUI vertical blur pass",
-        );
-        // Keep a stable full-size view for cached backdrop and color-filter bindings.
-        if level.reduced.is_some() {
-            Self::encode_pass(
-                &self.upsample,
+        let mut overlay = None;
+        for index in (depth..=coarsest).rev() {
+            let level = &self.levels[index];
+            let mut params = blur_params(radius_pixels, index);
+            queue.write_buffer(&level.horizontal_params, 0, &floats_to_bytes(&params));
+            params[0] = 1.0; // Vertical axis, same kernel.
+            queue.write_buffer(&level.vertical_params, 0, &floats_to_bytes(&params));
+            self.encode_pass(
+                &self.pipeline,
                 encoder,
-                self.output_target.view(),
+                level.ping_target.view(),
                 &level.horizontal_bind_group,
-                "SwirUI blur reconstruction",
+                "SwirUI horizontal blur pass",
+                None,
             );
+            self.encode_pass(
+                &self.pipeline,
+                encoder,
+                level.reduced.as_ref().unwrap_or(&self.output_target).view(),
+                &level.vertical_bind_group,
+                "SwirUI vertical blur pass",
+                if index == 0 { overlay } else { None },
+            );
+            if index > depth {
+                // The horizontal binding now reads the completed coarser image.
+                overlay = Some((&level.horizontal_bind_group, mix));
+            } else if index > 0 {
+                self.encode_pass(
+                    &self.upsample,
+                    encoder,
+                    self.output_target.view(),
+                    &level.horizontal_bind_group,
+                    "SwirUI blur reconstruction",
+                    overlay,
+                );
+            }
         }
         self.output_target.view()
     }
@@ -345,11 +372,13 @@ impl SeparableBlur {
     }
 
     fn encode_pass(
+        &self,
         pipeline: &wgpu::RenderPipeline,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         bind_group: &wgpu::BindGroup,
         label: &'static str,
+        overlay: Option<(&wgpu::BindGroup, f32)>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
@@ -370,6 +399,19 @@ impl SeparableBlur {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, bind_group, &[]);
         pass.draw(0..3, 0..1);
+        if let Some((coarse, mix)) = overlay {
+            // Blend in the final full-resolution pass, with no third render target.
+            let t = f64::from(mix);
+            pass.set_pipeline(&self.blend_upsample);
+            pass.set_blend_constant(wgpu::Color {
+                r: t,
+                g: t,
+                b: t,
+                a: t,
+            });
+            pass.set_bind_group(0, coarse, &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
 }
 
@@ -463,13 +505,8 @@ impl BackdropCompositor {
             contents: &floats_to_bytes(&[0.0; 12]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let bind_group = create_backdrop_bind_group(
-            device,
-            &bind_group_layout,
-            source_view,
-            &sampler,
-            &params,
-        );
+        let bind_group =
+            create_backdrop_bind_group(device, &bind_group_layout, source_view, &sampler, &params);
         Self {
             sampler,
             bind_group_layout,
@@ -479,11 +516,7 @@ impl BackdropCompositor {
         }
     }
 
-    pub(crate) fn rebind_source(
-        &mut self,
-        device: &wgpu::Device,
-        source_view: &wgpu::TextureView,
-    ) {
+    pub(crate) fn rebind_source(&mut self, device: &wgpu::Device, source_view: &wgpu::TextureView) {
         self.bind_group = create_backdrop_bind_group(
             device,
             &self.bind_group_layout,
@@ -537,13 +570,17 @@ pub(crate) fn validate_blur_radius(radius_pixels: f32) -> Result<(), &'static st
     Ok(())
 }
 
-fn blur_depth(mut radius: f32) -> usize {
+/// Use the last quarter of the kernel's range to ease into the next resolution.
+/// At the boundary the old level contributes nothing and can be skipped entirely.
+fn blur_plan(mut radius: f32) -> (usize, f32) {
+    let limit = (2 * BLUR_PAIRS) as f32;
     let mut depth = 0;
-    while radius > (2 * BLUR_PAIRS) as f32 {
+    while radius >= limit {
         radius *= 0.5;
         depth += 1;
     }
-    depth
+    let t = (4.0 * radius / limit - 3.0).max(0.0);
+    (depth, t * t * (3.0 - 2.0 * t))
 }
 
 fn blur_params(radius: f32, depth: usize) -> [f32; BLUR_PARAM_FLOATS] {
@@ -764,17 +801,30 @@ mod tests {
     fn blur_preserves_physical_radius_with_a_bounded_number_of_samples() {
         for (radius, depth) in [
             (1.0, 0),
-            (12.0, 0),
+            (12.0, 1),
             (12.25, 1),
-            (24.0, 1),
+            (24.0, 2),
             (64.0, 3),
             (512.0, 6),
         ] {
-            assert_eq!(blur_depth(radius), depth);
+            assert_eq!(blur_plan(radius), (depth, 0.0));
             let params = blur_params(radius, depth);
             assert_eq!(params[1], (1_u32 << depth) as f32);
             assert_eq!(params[3], (radius / params[1] / 2.0).ceil());
             assert!(params[3] <= BLUR_PAIRS as f32);
+        }
+    }
+
+    #[test]
+    fn blur_crossfades_only_adjacent_levels_without_a_step_at_the_boundary() {
+        for depth in 0..6 {
+            let scale = (1_u32 << depth) as f32;
+            assert_eq!(blur_plan(9.0 * scale), (depth, 0.0));
+            assert_eq!(blur_plan(10.5 * scale), (depth, 0.5));
+            let (fine, weight) = blur_plan(11.999 * scale);
+            assert_eq!(fine, depth);
+            assert!((0.99999..=1.0).contains(&weight));
+            assert_eq!(blur_plan(12.0 * scale), (depth + 1, 0.0));
         }
     }
 
