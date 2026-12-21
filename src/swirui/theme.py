@@ -75,14 +75,7 @@ class Palette:
 
 @lru_cache(maxsize=256)
 def _swatch(value: str, linear: bool) -> Color:
-    color = Color.from_hex(value)
-    if not linear:
-        return color
-
-    def channel(value: float) -> float:
-        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-
-    return Color(channel(color.r), channel(color.g), channel(color.b), color.a)
+    return Color.from_srgb_hex(value) if linear else Color.from_hex(value)
 
 
 def _hex(color: Color) -> str:

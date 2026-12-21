@@ -179,6 +179,40 @@ A magnetic button follows the pointer with a spring. Repeated mouse messages
 at the same position let the motion finish smoothly. Try the glass preview
 and switch its accent with a click. [Magnetic hover example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#add-magnetic-hover-to-a-button).
 
+**Design a gradient button on this branch.** Run
+[`python examples/gradient_studio.py`](examples/gradient_studio.py). Enter three
+hex colors, move the middle stop and rotate the gradient. Choose **Python**
+to get the code for your current design. **Edit** returns to the same settings.
+
+![Gradient studio with editable hex colors and two live buttons over frosted glass](docs/screenshots/gradient-studio.png)
+
+```python
+from swirui import Button
+from swirui.rendering import LinearGradient, Rect
+
+face = LinearGradient.from_srgb_hex(
+    "#53F1CD", "#61C8FF", "#BC95FF", angle=18, offsets=(0, .45, 1),
+)
+button = Button("Continue", bounds=Rect(24, 24, 304, 58),
+                text_align="center", fill_gradient=face)
+```
+
+`from_srgb_hex` converts RRGGBB or RRGGBBAA swatches to linear light.
+Omit `offsets` for even spacing. Angles run clockwise in the unit square
+from left to right at 0° to top to bottom at 90°. Assign another gradient
+to `button.fill_gradient` at runtime or set it to `None` for a solid face.
+
+`Button` and `IconButton` choose black or white text for opaque gradients
+using the weakest contrast across all stops. A ramp spanning light and dark
+can still have low contrast. Studio flags ratios below 4.5 on the resting
+face. For translucent stops, the button keeps its usual text color. An
+explicit `foreground` always wins.
+
+Pass `animations=clock` with the window's `AnimationController` for smooth
+hover and press feedback. Reduced motion applies the change immediately.
+Explicit state colors such as `pressed_background` take precedence in that
+state. A disabled button uses its solid disabled style.
+
 Pass a `LinearGradient` to `ProgressBar(fill_gradient=...)`
 to give the bar a fixed color scale. As the value rises, it reveals the
 next color while each previous stop stays in place.

@@ -53,15 +53,18 @@ _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
 def _gradient_track_fill(
     gradient: LinearGradient, key: str, track: Rect, visible: Rect, radius: CornerRadius,
 ) -> SceneNode:
-    """Clip a fixed color scale to the selected part of a track."""
+    """Clip a fixed gradient to a control face or a selected part of a track."""
     if _supports_track_palette(gradient):
         paint = SceneNode(key, SceneNodeKind.GROUP, visible, z_index=1,
                           clip_to_bounds=True, hit_testable=False)
         for color, path in _track_bands(gradient, track.width, track.height, radius):
-            paint.children.append(_TrackBand(
-                key, SceneNodeKind.PATH, track, fill=color, path=path,
-                hit_testable=False, gradient=gradient if not paint.children else None,
-            ))
+            band = _TrackBand(key, SceneNodeKind.PATH, track, fill=color, path=path,
+                              hit_testable=False)
+            if not paint.children:
+                # Only the first band describes the full native gradient.
+                band.gradient = gradient
+                band.corner_radius = radius
+            paint.children.append(band)
         return paint
     paint = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)
     paint.bounds = visible

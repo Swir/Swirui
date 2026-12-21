@@ -17,7 +17,7 @@ axes or focal centers beyond the painted rectangle.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -70,6 +70,34 @@ class LinearGradient:
         ):
             raise ValueError("Linear gradient start and end points must differ.")
         _validate_stops(self.stops)
+
+    @classmethod
+    def from_srgb_hex(
+        cls, *colors: str, angle: float = 0.0, offsets: Sequence[float] | None = None,
+    ) -> LinearGradient:
+        """Build a linear-light ramp from RRGGBB or RRGGBBAA swatches.
+
+        The axis crosses the center of the unit square. Degrees run clockwise
+        from left-to-right. Stops are evenly spaced unless offsets are supplied.
+        """
+        if len(colors) < 2:
+            raise ValueError("Gradients require at least two color stops.")
+        if not math.isfinite(angle):
+            raise ValueError("Gradient angle must be finite.")
+        if offsets is None:
+            offsets = tuple(i / (len(colors) - 1) for i in range(len(colors)))
+        if len(offsets) != len(colors):
+            raise ValueError("Provide one offset per gradient color.")
+        stops = tuple(
+            GradientStop(offset, Color.from_srgb_hex(code))
+            for offset, code in zip(offsets, colors, strict=True)
+        )
+        radians = math.radians(angle % 360)
+        dx, dy = math.cos(radians), math.sin(radians)
+        span = 2 * max(abs(dx), abs(dy))
+        # Snap cardinal and diagonal axes to exact normalized boundaries.
+        x, y = round(dx / span, 15), round(dy / span, 15)
+        return cls(Point(.5 - x, .5 - y), Point(.5 + x, .5 + y), stops)
 
     @classmethod
     def two_color(

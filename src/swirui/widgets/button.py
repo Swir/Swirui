@@ -5,12 +5,21 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
-from swirui.core import AccessibilityRole, Event
-from swirui.rendering.geometry import Color, CornerRadius, Rect, Size
+from swirui.animation import AnimationController, _SettlingTween, ease_out_cubic
+from swirui.core import AccessibilityRole, Event, state_transaction
+from swirui.rendering.geometry import (
+    Color,
+    CornerRadius,
+    Rect,
+    Size,
+    linear_contrast_ratio,
+    mix_linear_colors,
+)
+from swirui.rendering.gradients import GradientStop, LinearGradient
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, ButtonVariant, Theme
 
-from .base import ThemeStyle
+from .base import ThemeStyle, _gradient_track_fill
 from .measurement import TextAlign, measure_text_block, validate_text_align
 from .pressable import _PressableWidget
 
@@ -25,6 +34,36 @@ _DEFAULT_PRESSED_BACKGROUND = Color.from_hex("#0567A8")
 _DEFAULT_FOCUSED_BACKGROUND = Color.from_hex("#149FEF")
 _DEFAULT_DISABLED_BACKGROUND = Color.from_hex("#33424C")
 _DEFAULT_FOREGROUND = Color.from_hex("#F4FAFF")
+_BLACK = Color(0, 0, 0)
+_WHITE = Color(1, 1, 1)
+
+
+def _gradient_ink(gradient: LinearGradient) -> Color | None:
+    """Choose one stable ink for the whole ramp, including interior stops."""
+    if any(stop.color.a < 1 for stop in gradient.stops):
+        return None  # The backdrop is unknown.
+    return max(
+        (_BLACK, _WHITE),
+        key=lambda ink: min(linear_contrast_ratio(ink, s.color) for s in gradient.stops),
+    )
+
+
+def _lit_gradient(gradient: LinearGradient, light: float, ink: Color | None) -> LinearGradient:
+    if light == 0:
+        return gradient
+    # Keep the same ink throughout a gesture. Limit how far a legible ramp
+    # can move towards its ink before the weakest stop reaches 4.5:1.
+    tint = _WHITE if light > 0 else _BLACK
+    amount = abs(light) * (0.16 if light > 0 else 0.24)
+    if tint == ink:
+        contrast = min(linear_contrast_ratio(tint, s.color) for s in gradient.stops)
+        if contrast >= 4.5:
+            limit = (contrast - 4.5) / (contrast - 1)
+            amount = min(amount, limit / 4.5 if light > 0 else limit)
+    return LinearGradient(gradient.start, gradient.end, tuple(
+        GradientStop(s.offset, mix_linear_colors(s.color, tint.with_alpha(s.color.a), amount))
+        for s in gradient.stops
+    ))
 
 
 class Button(_PressableWidget):
@@ -39,6 +78,8 @@ class Button(_PressableWidget):
         theme: Theme | None = None,
         variant: ButtonVariant | None = None,
         background: Color | None = None,
+        fill_gradient: LinearGradient | None = None,
+        animations: AnimationController | None = None,
         hover_background: Color | None = None,
         pressed_background: Color | None = None,
         focused_background: Color | None = None,
@@ -54,6 +95,11 @@ class Button(_PressableWidget):
         accessible_name: str | None = None,
         accessible_description: str | None = None,
     ) -> None:
+        self._fill_gradient: LinearGradient | None = None
+        self._gradient_foreground: Color | None = None
+        self._animations = animations
+        self._lighting: _SettlingTween | None = None
+        self._light = 0.0
         overrides = {
             "_background": background,
             "_hover_background": hover_background,
@@ -135,6 +181,77 @@ class Button(_PressableWidget):
             overrides,
             fallback=DEFAULT_THEME if variant is not None else None,
         )
+        self.fill_gradient = fill_gradient
+
+    @property
+    def fill_gradient(self) -> LinearGradient | None:
+        """Optional face in linear light. Assign None to restore the solid button."""
+        return self._fill_gradient
+
+    @fill_gradient.setter
+    def fill_gradient(self, value: LinearGradient | None) -> None:
+        if value is not None and not isinstance(value, LinearGradient):
+            raise TypeError("fill_gradient must be a LinearGradient or None.")
+        if value != self._fill_gradient:
+            changing_mode = value is None or self._fill_gradient is None
+            self._fill_gradient = value
+            self._gradient_foreground = (
+                _gradient_ink(value)
+                if value and "_foreground" not in self._theme_overrides else None
+            )
+            if changing_mode:
+                self._settle_light()
+            self.invalidate(reason="fill_gradient")
+
+    def _has_solid_override(self) -> bool:
+        if self._pressed:
+            return "_pressed_background" in self._theme_overrides
+        if self._hovered:
+            return "_hover_background" in self._theme_overrides
+        return self._focused and "_focused_background" in self._theme_overrides
+
+    def _target_light(self) -> float:
+        return -1.0 if self._pressed else float(self._hovered)
+
+    def _settle_light(self) -> None:
+        previous, self._lighting = self._lighting, None
+        if previous is not None and self._animations is not None:
+            self._animations.cancel(previous)
+        self._light = self._target_light()
+
+    def _set_light(self, light: float) -> None:
+        if self._lighting is not None and light != self._light:
+            self._light = light
+            self.invalidate(reason="fill_gradient")
+
+    def _on_invalidated(self, event: Event) -> None:
+        super()._on_invalidated(event)
+        if self._fill_gradient is None or event.data.get("component") is not self:
+            return
+        if not self.enabled or not self.visible:
+            self._settle_light()
+            return
+        end = self._target_light()
+        if end == (self._lighting.to_value if self._lighting else self._light):
+            return
+        start = self._light
+        controller = self._animations
+        theme = self._theme or DEFAULT_THEME
+        with state_transaction():
+            self._settle_light()
+            if (controller and not controller.disposed and self.mounted_window is controller.window
+                    and not theme.reduced_motion and theme.motion_duration and start != end
+                    and not self._has_solid_override()):
+                self._light = start
+                duration = theme.motion_duration * (0.5 if self._pressed else 1.0)
+                self._lighting = _SettlingTween(start, end, duration, self._set_light,
+                                                easing=ease_out_cubic)
+                controller.play(self._lighting)
+
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if current and (current.reduced_motion or not current.motion_duration):
+            self._settle_light()
 
     def _button_theme_styles(self) -> dict[str, ThemeStyle]:
         primary = self._variant is ButtonVariant.PRIMARY
@@ -211,6 +328,7 @@ class Button(_PressableWidget):
     def on_unmount(self, window: Window) -> None:
         self._label_width_key = None
         super().on_unmount(window)
+        self._settle_light()
 
     @property
     def hovered(self) -> bool:
@@ -240,61 +358,74 @@ class Button(_PressableWidget):
 
     def build_scene_node(self) -> SceneNode:
         background = self._current_background()
+        gradient = self._fill_gradient
+        if gradient is not None:
+            gradient = (
+                _lit_gradient(gradient, self._light, self._gradient_foreground)
+                if self.enabled and not self._has_solid_override() else None
+            )
         node = SceneNode(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=background,
+            fill=None if gradient else background,
             corner_radius=CornerRadius.uniform(self._corner_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
         content_bounds = self._content_bounds()
+        theme = self._theme or (DEFAULT_THEME if self._fill_gradient else None)
+        face = self.bounds
+        radius = self._corner_radius
+        suffix = "face"
         if (
-            self._theme
+            theme
             and self.focused
             and self.enabled
             and min(self.bounds.width, self.bounds.height) > 4
         ):
-            node.fill = self._theme.surface_color("focus")
+            node.fill = theme.surface_color("focus")
             # Several palettes share a color for focus and hover. Separate
             # the ring from the face even when the pointer is over the button.
             unit = min(1.0, min(self.bounds.width, self.bounds.height) / 8)
-            for suffix, fill, inset, z_index in (
-                ("focus-gap", self._theme.surface_color("canvas"), 2 * unit, -2),
-                ("focus-surface", background, 3 * unit, -1),
-            ):
-                node.add(
-                    SceneNode(
-                        key=f"{self.key}:{suffix}",
-                        kind=SceneNodeKind.RECTANGLE,
-                        bounds=Rect(
-                            self.bounds.x + inset,
-                            self.bounds.y + inset,
-                            self.bounds.width - 2 * inset,
-                            self.bounds.height - 2 * inset,
-                        ),
-                        fill=fill,
-                        corner_radius=CornerRadius.uniform(max(0, self._corner_radius - inset)),
-                        hit_testable=False,
-                        z_index=z_index,
-                    )
-                )
+            def inset(distance: float) -> Rect:
+                return Rect(self.bounds.x + distance, self.bounds.y + distance,
+                            self.bounds.width - 2 * distance, self.bounds.height - 2 * distance)
+
+            node.add(SceneNode(
+                f"{self.key}:focus-gap", SceneNodeKind.RECTANGLE, inset(2 * unit),
+                fill=theme.surface_color("canvas"), hit_testable=False, z_index=-2,
+                corner_radius=CornerRadius.uniform(max(0, radius - 2 * unit)),
+            ))
+            face = inset(3 * unit)
+            radius = max(0, radius - 3 * unit)
+            suffix = "focus-surface"
+            if gradient is None:
+                node.add(SceneNode(
+                    f"{self.key}:{suffix}", SceneNodeKind.RECTANGLE, face,
+                    fill=background, hit_testable=False, z_index=-1,
+                    corner_radius=CornerRadius.uniform(radius),
+                ))
+        if gradient and face.width > 0 and face.height > 0:
+            paint = _gradient_track_fill(
+                gradient, f"{self.key}:{suffix}", face, face, CornerRadius.uniform(radius)
+            )
+            paint.z_index = -1
+            node.add(paint)
         if self.text and content_bounds.width > 0.0 and content_bounds.height > 0.0:
+            ink = self._foreground
+            if self._theme and not self.enabled and "_foreground" not in self._theme_overrides:
+                ink = self._theme.text_color("disabled_text")
+            elif gradient and self._gradient_foreground:
+                ink = self._gradient_foreground
             node.add(
                 SceneNode(
                     key=f"{self.key}:content",
                     kind=SceneNodeKind.TEXT,
                     bounds=content_bounds,
-                    fill=(
-                        self._theme.text_color("disabled_text")
-                        if self._theme
-                        and not self.enabled
-                        and "_foreground" not in self._theme_overrides
-                        else self._foreground
-                    ),
+                    fill=ink,
                     text=self.text,
                     font_size=self._font_size,
                     font_family=self._font_family,

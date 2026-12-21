@@ -20,7 +20,67 @@ from swirui import (
     mount,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind
-from swirui.rendering import Color, Rect, WgpuRenderer
+from swirui.rendering import Color, LinearGradient, Rect, WgpuRenderer
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_gradient_button_preserves_radius_focus_gap_and_disabled_face(monkeypatch):
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    monkeypatch.setattr(app.platform_backend, "show_window", lambda handle: None)
+    window = app.add_window(Window(width=320, height=240))
+    root = Panel(bounds=Rect(0, 0, 320, 240), background=Color(0, 0, 0))
+    button = Button(
+        "", bounds=Rect(32, 32, 240, 64), corner_radius=5, theme=FUTURE_DARK,
+        fill_gradient=LinearGradient.two_color(Color(1, 0, 0), Color(0, 0, 1)),
+    )
+    root.add(button)
+    mount(window, root)
+    try:
+        app.start()
+        context = renderer._contexts[window.native_handle.value]
+        scale = window.scale
+
+        def frame():
+            renderer.render(window, root)
+            assert renderer.last_path_count == 0
+            width, _, pixels = context.read_scene_rgba()
+
+            def rgb(x, y):
+                offset = 4 * (int(y * scale) * width + int(x * scale))
+                return tuple(pixels[offset:offset + 3])
+
+            return rgb
+
+        window.focus_component(None)
+        idle = frame()
+        # The first pixel is clipped, but a five-DIP corner fills well before a pill.
+        assert idle(32, 32)[0] < 60
+        assert idle(35, 35)[0] > 220
+        row = [idle(x, 64) for x in range(44, 261)]
+        assert row[0][0] > 230 and row[-1][2] > 230
+        assert len(set(row)) > 100
+        for left, right in zip(row, row[1:], strict=False):
+            assert 0 <= left[0] - right[0] <= 8
+            assert 0 <= right[2] - left[2] <= 8
+
+        window.focus_component(button)
+        focused = frame()
+        assert focused(48, 64)[0] > focused(48, 64)[2] + 80
+        assert focused(256, 64)[2] > focused(256, 64)[0] + 80
+        # Allow for antialiasing on both edges of the one-DIP canvas gap.
+        ring = focused(152, 33)
+        gap = focused(152, 34.5)
+        face = focused(152, 38)
+        assert ring[1] > gap[1] + 30
+        assert gap[0] + gap[2] + 30 < face[0] + face[2]
+
+        button.enabled = False
+        disabled = frame()
+        assert len({disabled(x, 64) for x in range(44, 261)}) == 1
+        assert disabled(152, 64) != (0, 0, 0)
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")

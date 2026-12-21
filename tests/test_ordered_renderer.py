@@ -15,6 +15,7 @@ from swirui import (
 from swirui.rendering import (
     BackdropBlur,
     Color,
+    CornerRadius,
     GradientStop,
     LinearGradient,
     Path2D,
@@ -25,7 +26,8 @@ from swirui.rendering import (
     SceneNodeKind,
 )
 from swirui.rendering.ordered_wgpu_renderer import WgpuRenderer
-from swirui.widgets import compile_component_scene
+from swirui.widgets import Widget, compile_component_scene
+from swirui.widgets.base import _gradient_track_fill
 
 
 def _scene() -> Scene:
@@ -265,6 +267,40 @@ def test_gradient_bar_keeps_full_axis_and_combines_scale_clip_opacity_and_order(
         .1, 0, 0, 0, 1, 0, 0, .0625,
         .4, 0, 0, 0, 0, 1, 0, .125,
         .9, 0, 0, 0, 0, 0, 1, .03125,
+    ))
+
+
+@pytest.mark.parametrize(("radius", "physical"), [
+    (CornerRadius(), (0, 0, 0, 0)),
+    (CornerRadius(2, 4, 8, 0), (3.75, 7.5, 15, 0)),
+])
+def test_gradient_face_preserves_authored_corners_clip_opacity_and_order(radius, physical):
+    gradient = LinearGradient.two_color(Color(1, 0, 0, .5), Color(0, 0, 1))
+
+    class GradientFace(Widget):
+        def build_scene_node(self) -> SceneNode:
+            return _gradient_track_fill(gradient, self.key, self.bounds, self.bounds, radius)
+
+    face = GradientFace(bounds=Rect(24, 21, 80, 40))
+    face.visual_scale = 1.5
+    clip = SceneNode("clip", SceneNodeKind.GROUP, Rect(10, 15, 105, 45),
+                     opacity=.25, clip_to_bounds=True)
+    clip.add(compile_component_scene(face, width=200, height=120).root)
+    scene = _scene()
+    scene.root.children[1] = clip
+    window = Window(width=200, height=120)
+    window._set_scale(1.25)
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))
+    rectangles, texts, _, paths, boundaries = renderer._ordered_payload(window, scene).payload
+    assert [len(batch) for batch in paths] == [3, 0, 0]
+    assert [len(batch) for batch in rectangles] == [0, 1, 1]
+    assert [len(batch) for batch in texts] == [0, 1, 0]
+    assert boundaries == [None, None]
+    assert rectangles[1][0] == pytest.approx((
+        5, 13.75, 150, 75, 0, .5, 1, .5, *physical,
+        12.5, 18.75, 143.75, 75, 0, 0, 2, 2,
+        0, 0, 0, 0, 1, 0, 0, .125,
+        1, 0, 0, 0, 0, 0, 1, .25,
     ))
 
 

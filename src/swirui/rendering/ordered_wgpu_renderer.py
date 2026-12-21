@@ -197,11 +197,13 @@ class WgpuRenderer(_AffineTextRenderer):
                 left, top, right, bottom = (pack("f", v) for v in edges)
                 if left == right or top == bottom:
                     continue
-                radius = min(b.width, b.height) * scale * .5
+                radius = node.corner_radius
                 start, end = gradient.start, gradient.end
                 track_header: TrackHeader = (
                     b.x * scale, b.y * scale, b.width * scale, b.height * scale,
-                    start.x, start.y, end.x, end.y, radius, radius, radius, radius,
+                    start.x, start.y, end.x, end.y,
+                    radius.top_left * scale, radius.top_right * scale,
+                    radius.bottom_right * scale, radius.bottom_left * scale,
                     *edges, 0., 0., float(len(gradient.stops)), 2.,
                 )
                 stops = tuple(
