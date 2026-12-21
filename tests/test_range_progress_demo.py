@@ -56,6 +56,21 @@ def test_range_demo_centers_fractional_progress_and_anchors_interval_values(monk
             assert line.bounds.right == pytest.approx(interval.bounds.right)
 
 
+def test_range_demo_tips_format_both_sliders_and_fit_inside_the_card(monkeypatch):
+    demo = load_demo(monkeypatch, "--tips", "--step", "0.01")
+    window = demo["window"]
+    with demo["app"]:
+        demo["volume"].value = 88.88
+        for name, text in (("volume", "88.88%"), ("allowed", "20%")):
+            control = demo[name]
+            window.focus_component(control)
+            assert [node.text for node in window.scene.walk()
+                    if node.key.endswith(":tip:text")] == [text]
+            assert control.bounds.bottom <= demo["card"].bounds.bottom
+        assert demo["volume"].bounds.bottom < demo["progress"].bounds.y
+        assert demo["range_value"].bounds.bottom <= demo["allowed"].bounds.y
+
+
 def test_range_demo_eases_jumps_and_tracks_repeating_keys(monkeypatch):
     demo = load_demo(monkeypatch)
     clock, window, volume = demo["clock"], demo["window"], demo["volume"]

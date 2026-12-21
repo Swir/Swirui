@@ -140,6 +140,35 @@ Both slider types include the exact maximum. With a 0–100 scale and a step
 of 9, Right goes from 99 to 100 and Left returns to 99.
 [Try the range controls](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-range-with-the-keyboard).
 
+**Preview a value on this branch.** Point at either end of a range to
+highlight the handle that would move. Hover leaves the keyboard selection
+alone. The small arrow in the focus ring still shows which limit the keys
+control. While dragging, the highlight follows the handle you grabbed.
+
+Pass a single-line formatter as `value_tip` to `Slider` or `RangeSlider`
+to see the value above the handle. Try
+[`python examples/range_progress_demo.py --tips --step 0.01`](examples/range_progress_demo.py).
+
+```python
+from swirui import RangeSlider
+from swirui.rendering import Rect
+
+levels = RangeSlider(
+    bounds=Rect(24, 36, 320, 66),
+    minimum=-60, maximum=0, lower_value=-36, upper_value=-6, step=0.5,
+    value_tip=lambda db: f"{db:g} dB",
+)
+```
+
+The tip follows hover, dragging and keyboard adjustments. It uses the
+theme's accent and text-on-accent colors. Controls at least 56 logical
+pixels high and 32 wide reserve a 26-pixel row, keeping the track still
+as the tip appears. Smaller controls keep their compact layout. Empty,
+multiline and oversized readings stay hidden so a number never loses
+its sign or unit. Set `value_tip = None` to reclaim the row.
+
+![The upper handle previews 80% while the lower handle retains keyboard focus](docs/screenshots/range-value-tip.png)
+
 Give a `Slider` or `RangeSlider` a color scale with `fill_gradient`. When
 someone narrows a selection from 20–80% to 40–60%, the color at 50% stays
 the same. [See the running Python example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#color-a-selected-range).

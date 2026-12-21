@@ -27,6 +27,7 @@ from swirui.rendering import Color, GradientStop, LinearGradient, Point, Rect
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--step", type=float, default=1, help="Step size for the progress slider.")
+parser.add_argument("--tips", action="store_true", help="Show each handle's percentage above it.")
 parser.add_argument(
     "--colors", nargs="+", type=Color.from_hex, metavar="HEX",
     help="Share 2 to 32 evenly spaced colors (RRGGBB or RRGGBBAA) across the four controls.",
@@ -35,16 +36,18 @@ args = parser.parse_args()
 if args.colors and not 2 <= len(args.colors) <= 32:
     parser.error("--colors requires 2 to 32 colors")
 
+extra = 26 if args.tips else 0
+height = 420 + 2 * extra
 app = App("SwirUI range and progress controls")
-window = app.add_window(Window(title="SwirUI — Range and progress", width=700, height=420,
-                               min_width=700, min_height=420))
+window = app.add_window(Window(title="SwirUI — Range and progress", width=700, height=height,
+                               min_width=700, min_height=height))
 clock = AnimationController(app, window)
 window.on("closed", lambda _: clock.dispose())
 theme = replace(NEON_BLUE.with_accent("#83E6C2"), control_radius=16,
                 motion_duration=.32,
                 surface_style=SurfaceStyle(kind="glass", tint_opacity=.83, elevation=6))
-root = Panel(bounds=Rect(0, 0, 700, 420), theme=theme)
-card = ThemeSurface(bounds=Rect(30, 88, 640, 250))
+root = Panel(bounds=Rect(0, 0, 700, height), theme=theme)
+card = ThemeSurface(bounds=Rect(30, 88, 640, 250 + 2 * extra))
 stops = (
     GradientStop(0, Color.from_hex("#9234ED")),
     GradientStop(.48, Color.from_hex("#187BD8")),
@@ -55,9 +58,15 @@ if args.colors:
     stops = tuple(GradientStop(i / last, color) for i, color in enumerate(args.colors))
 scale = LinearGradient(Point(0, .5), Point(1, .5), stops)
 
+
+def percentage(value: float) -> str:
+    return f"{value:g}%"
+
+
 volume = Slider(
     key="volume",
-    bounds=Rect(54, 148, 398, 40),
+    bounds=Rect(54, 148, 398, 40 + extra),
+    value_tip=percentage if args.tips else None,
     value=42.0,
     step=args.step,
     fill_gradient=scale,
@@ -65,7 +74,7 @@ volume = Slider(
 )
 progress = ProgressBar(
     key="progress",
-    bounds=Rect(54, 198, 398, 6),
+    bounds=Rect(54, 198 + extra, 398, 6),
     value=volume.value,
     fill_gradient=scale,
     animations=clock,
@@ -73,7 +82,7 @@ progress = ProgressBar(
 )
 ring = ProgressRing(
     key="ring",
-    bounds=Rect(512, 105, 108, 108),
+    bounds=Rect(512, 105 + extra / 2, 108, 108),
     value=volume.value,
     thickness=9.0,
     segments=64,
@@ -83,7 +92,8 @@ ring = ProgressRing(
 )
 allowed = RangeSlider(
     key="allowed-range",
-    bounds=Rect(54, 274, 570, 44),
+    bounds=Rect(54, 274 + extra, 570, 44 + extra),
+    value_tip=percentage if args.tips else None,
     lower_value=20.0,
     upper_value=80.0,
     step=5.0,
@@ -94,19 +104,20 @@ progress_value = Label(
     "", bounds=Rect(ring.bounds.x + 15, ring.bounds.y, ring.bounds.width - 30, ring.bounds.height),
     font_size=20, min_font_size=12, text_align="center", vertical_align="center",
 )
-range_value = Label("", bounds=Rect(495, 239, 120, 32), font_size=18, text_align="right")
-disable_indicators = Checkbox("Disable indicators", bounds=Rect(475, 353, 200, 44))
-lock_sliders = Checkbox("Lock sliders", bounds=Rect(301, 353, 156, 44))
+range_value = Label("", bounds=Rect(495, 239 + extra, 120, 32), font_size=18, text_align="right")
+disable_indicators = Checkbox("Disable indicators", bounds=Rect(475, height - 67, 200, 44))
+lock_sliders = Checkbox("Lock sliders", bounds=Rect(301, height - 67, 156, 44))
 reduced = Switch("Reduce motion", bounds=Rect(286, 106, 166, 38), font_size=15)
 card.add(Label("Preview progress", bounds=Rect(54, 112, 223, 34), font_size=21),
          volume, progress, ring, progress_value,
-         Label("Allowed range", bounds=Rect(54, 237, 350, 34), font_size=21), range_value, allowed,
+         Label("Allowed range", bounds=Rect(54, 237 + extra, 350, 34), font_size=21),
+         range_value, allowed,
          reduced)
 root.add(SilkRibbon(bounds=Rect(298, 0, 383, 186)),
          Label("Range and progress", bounds=Rect(30, 22, 390, 52), font_size=32),
          card,
          Label("Home / End to jump. Drag to scrub.",
-               bounds=Rect(32, 360, 263, 36), font_size=15),
+               bounds=Rect(32, height - 60, 263, 36), font_size=15),
          lock_sliders, disable_indicators)
 mount(window, root)
 
@@ -119,7 +130,7 @@ def update_progress(event: Event | None = None) -> None:
     )
     progress.set_value(volume.value, animate=animate)
     ring.set_value(volume.value, animate=animate)
-    progress_value.text = f"{volume.value:g}%"
+    progress_value.text = percentage(volume.value)
 
 
 def update_range(*_args: object) -> None:

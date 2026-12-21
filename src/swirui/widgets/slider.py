@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from abc import abstractmethod
+from collections.abc import Callable
 from fractions import Fraction
 from typing import TYPE_CHECKING, Literal
 
@@ -22,6 +23,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import ThemeStyle, Widget, _gradient_track_fill
+from .measurement import measure_line_width
 
 if TYPE_CHECKING:
     from swirui.window import Window
@@ -48,6 +50,9 @@ _ACCENT_HOVER = Color.from_hex("#28B2FF")
 _THUMB = Color.from_hex("#F4FAFF")
 _THUMB_DISABLED = Color.from_hex("#7A8992")
 _FOCUS = Color.from_hex("#62E5FF")
+_TIP_ROW = 26.0
+_TIP_HEIGHT = 24.0
+_TIP_FONT = 14.0
 _THUMB_MARKS = {
     "lower": Path2D.polygon(Point(0, 3), Point(5, 0), Point(5, 6)),
     "upper": Path2D.polygon(Point(0, 0), Point(5, 3), Point(0, 6)),
@@ -89,6 +94,8 @@ class _SliderBase(Widget):
     _minimum: float
     _maximum: float
     _hovered: bool
+    _hover_event: PlatformEvent | None = None
+    _tip_from_keys = False
     _focused: bool
     _dragging: bool
     _drag_anchor: tuple[float, float] | None = None
@@ -96,9 +103,25 @@ class _SliderBase(Widget):
     _step: float
     _track: Color
     _accent: Color
+    _accent_hover: Color
+    _thumb: Color
     _track_disabled: Color
     _thumb_disabled: Color
     _fill_gradient: LinearGradient | None = None
+    _value_tip: Callable[[float], str] | None = None
+
+    @property
+    def value_tip(self) -> Callable[[float], str] | None:
+        """Format the hovered, dragged or focused handle's value in an optional top row."""
+        return self._value_tip
+
+    @value_tip.setter
+    def value_tip(self, formatter: Callable[[float], str] | None) -> None:
+        if formatter is not None and not callable(formatter):
+            raise TypeError("value_tip must be a callable or None.")
+        if formatter is not self._value_tip:
+            self._value_tip = formatter
+            self.invalidate(reason="effect")
 
     @property
     def fill_gradient(self) -> LinearGradient | None:
@@ -188,14 +211,18 @@ class _SliderBase(Widget):
         window.release_pointer_capture(self)
         super().on_unmount(window)
 
-    def _on_pointer_enter(self, _event: Event) -> None:
+    def _on_pointer_enter(self, event: Event) -> None:
         if self.enabled and not self._hovered:
+            point = event.data.get("window_event", event.data.get("event"))
+            self._hover_event = point if isinstance(point, PlatformEvent) else None
+            self._tip_from_keys = False
             self._hovered = True
             self.invalidate(reason="pointer_enter")
 
     def _on_pointer_leave(self, _event: Event) -> None:
         if self._hovered:
             self._hovered = False
+            self._hover_event = None
             self.invalidate(reason="pointer_leave")
 
     def _on_pointer_down(self, event: Event) -> None:
@@ -212,6 +239,7 @@ class _SliderBase(Widget):
             or (self.focusable and window.focused_component is not self)
         ):
             return
+        self._tip_from_keys = False
         self._dragging = True
         if window is not None:
             window.capture_pointer(self)
@@ -237,6 +265,8 @@ class _SliderBase(Widget):
             return
         self._dragging = False
         with state_transaction():
+            if self._hovered and native.x is not None:
+                self._hover_event = event.data.get("window_event", native)
             if self.enabled and not event.default_prevented and native.x is not None:
                 self._update_drag(self._drag_value(native.x), event)
             self.invalidate(reason="pointer_up")
@@ -281,6 +311,7 @@ class _SliderBase(Widget):
         if (event.data.get("reason") in ("enabled", "visible")
                 and not (self.enabled and self.visible)):
             self._hovered = self._dragging = False
+            self._hover_event = None
             if self.mounted_window is not None:
                 self.mounted_window.release_pointer_capture(self)
 
@@ -291,12 +322,18 @@ class _SliderBase(Widget):
             return native
         return None
 
+    def _tip_row(self) -> float:
+        # Reserve the space even while idle so entering a slider cannot move its handles.
+        if self._value_tip is not None and self.bounds.height >= 56 and self.bounds.width >= 32:
+            return _TIP_ROW
+        return 0.0
+
     def _track_geometry(self) -> tuple[float, float, float]:
         inset = min(self.thumb_size / 2.0, self.bounds.width / 2.0)
         return (
             self.bounds.x + inset,
             self.bounds.right - inset,
-            self.bounds.y + self.bounds.height / 2.0,
+            self.bounds.y + (self.bounds.height + self._tip_row()) / 2.0,
         )
 
     def _add_track(self, root: SceneNode, lower: float, upper: float) -> None:
@@ -335,10 +372,63 @@ class _SliderBase(Widget):
     def _ratio(self, value: float) -> float:
         return (value - self._minimum) / (self._maximum - self._minimum)
 
-    def _add_thumb(self, root: SceneNode, key: str, value: float, fill: Color,
-                   *, active: bool, direction: ThumbName | None = None) -> None:
+    def _add_value_tip(self, root: SceneNode, key: str, value: float, center: float) -> None:
+        if self._value_tip is None or not self._tip_row():
+            return
+        text = self._value_tip(value)
+        if not text or text.splitlines() != [text]:
+            return
+        theme, window = self._theme, self.mounted_window
+        family = theme.font_family if theme else "Segoe UI"
+        width = measure_line_width(text, _TIP_FONT, family, window.scale if window else 1.0,
+                                   window._text_shaper if window else None)
+        # Never show a truncated number or unit.
+        if not 0 < width <= self.bounds.width - 16:
+            return
+        size = min(self.bounds.width, max(48.0, width + 16))
+        x = min(max(self.bounds.x, center - size / 2), self.bounds.right - size)
+        y = self.bounds.y
+        bubble = SceneNode(
+            f"{key}:tip", SceneNodeKind.RECTANGLE, Rect(x, y, size, _TIP_HEIGHT),
+            fill=self._accent, corner_radius=CornerRadius.uniform(_TIP_HEIGHT / 2),
+            z_index=5, clip_to_bounds=True, hit_testable=False,
+        )
+        height = _TIP_FONT * 1.25
+        bubble.add(SceneNode(
+            f"{key}:tip:text", SceneNodeKind.TEXT,
+            Rect(x + (size - width) / 2, y + (_TIP_HEIGHT - height) / 2, width, height),
+            text=text, font_size=_TIP_FONT, font_family=family, hit_testable=False,
+            fill=theme.text_color("on_accent") if theme else Color(0, 0, 0),
+        ))
+        root.add(bubble)
+
+    def _add_halo(self, root: SceneNode, key: str, bounds: Rect) -> None:
+        # Stay inside this control, including at the two ends and in compact rows.
+        room = min(bounds.x - self.bounds.x, self.bounds.right - bounds.right,
+                   self.bounds.bottom - bounds.bottom)
+        if room < 1 or bounds.width <= 0:
+            return
+        spread = min(room, 8.0 if self._dragging else 6.0)
+        for suffix, pad, opacity in (("halo", spread, .11), ("glow", spread * .5, .18)):
+            size = bounds.width + 2 * pad
+            root.add(SceneNode(
+                f"{key}:{suffix}", SceneNodeKind.RECTANGLE,
+                Rect(bounds.x - pad, bounds.y - pad, size, size),
+                fill=self._accent_hover, opacity=opacity,
+                corner_radius=CornerRadius.uniform(size / 2), z_index=1, hit_testable=False,
+            ))
+
+    def _add_thumb(self, root: SceneNode, key: str, value: float,
+                   *, active: bool, preview: bool, direction: ThumbName | None = None) -> None:
         bounds = self._thumb_bounds(value)
         z = 3 if active else 2
+        fill = self._thumb if self.enabled else self._thumb_disabled
+        if self.enabled and preview:
+            fill = self._accent_hover
+            self._add_halo(root, key, bounds)
+        focus_tip = self._focused and (self._tip_from_keys or not self._hovered)
+        if self.enabled and (active if focus_tip else preview):
+            self._add_value_tip(root, key, value, bounds.x + bounds.width / 2)
         if active and self._focused and self.enabled and bounds.width > 0:
             gap = self._theme.surface_color("canvas") if self._theme else _TRACK
             unit = min(1.0, bounds.width / 8)
@@ -381,6 +471,7 @@ class Slider(_SliderBase):
         maximum: float = 100.0,
         step: float = 1.0,
         fill_gradient: LinearGradient | None = None,
+        value_tip: Callable[[float], str] | None = None,
         key: str | None = None,
         theme: Theme | None = None,
         opacity: float = 1.0,
@@ -412,6 +503,7 @@ class Slider(_SliderBase):
         )
         self._bind_theme(theme, _slider_theme_styles())
         self.fill_gradient = fill_gradient
+        self.value_tip = value_tip
         self._sync_accessibility()
         self._bind_drag()
         self.on("key_down", self._on_key_down)
@@ -447,7 +539,8 @@ class Slider(_SliderBase):
             hit_testable=self.enabled,
         )
         self._add_track(root, self.minimum, self.value)
-        self._add_thumb(root, self.key, self._value, self._thumb_color(), active=True)
+        self._add_thumb(root, self.key, self._value, active=True,
+                        preview=self._hovered or self._dragging)
         return root
 
     def _set_value(self, value: float, *, input_event: Event | None) -> None:
@@ -467,13 +560,6 @@ class Slider(_SliderBase):
         self.accessible_min_value = self._minimum
         self.accessible_max_value = self._maximum
         self.accessible_value_text = _format_value(self._value)
-
-    def _thumb_color(self) -> Color:
-        if not self.enabled:
-            return self._thumb_disabled
-        if self._hovered or self._dragging:
-            return self._accent_hover
-        return self._thumb
 
     def _select_drag_thumb(self, value: float) -> float:
         return self._value
@@ -505,6 +591,7 @@ class RangeSlider(_SliderBase):
         maximum: float = 100.0,
         step: float = 1.0,
         fill_gradient: LinearGradient | None = None,
+        value_tip: Callable[[float], str] | None = None,
         key: str | None = None,
         theme: Theme | None = None,
         opacity: float = 1.0,
@@ -543,6 +630,7 @@ class RangeSlider(_SliderBase):
         )
         self._bind_theme(theme, _slider_theme_styles())
         self.fill_gradient = fill_gradient
+        self.value_tip = value_tip
         self._sync_accessibility()
         self._bind_drag()
         self.on("key_down", self._on_key_down)
@@ -602,6 +690,7 @@ class RangeSlider(_SliderBase):
     def _step_keyboard_focus(self, *, reverse: bool, entering: bool) -> bool:
         if self._dragging:
             return False
+        self._tip_from_keys = True
         order: tuple[ThumbName, ThumbName] = ("upper", "lower") if reverse else ("lower", "upper")
         thumb = order[0] if entering else order[1]
         if thumb == self._active_thumb:
@@ -624,8 +713,9 @@ class RangeSlider(_SliderBase):
             hit_testable=self.enabled,
         )
         self._add_track(root, self.lower_value, self.upper_value)
+        preview = self._preview_thumb()
         for name, value in (("lower", self._lower_value), ("upper", self._upper_value)):
-            self._add_thumb(root, f"{self.key}:{name}", value, self._thumb_color(name),
+            self._add_thumb(root, f"{self.key}:{name}", value, preview=name == preview,
                             active=name == self._active_thumb, direction=self._active_thumb)
         return root
 
@@ -650,13 +740,14 @@ class RangeSlider(_SliderBase):
         old_lower = self._lower_value
         old_upper = self._upper_value
         old_thumb = self._active_thumb
-        self._active_thumb = thumb
+        # A changed listener can adjust the opposite limit during a captured drag.
+        self._active_thumb = self._drag_thumb if self._dragging and self._drag_thumb else thumb
         if thumb == "lower":
             self._lower_value = min(value, self._upper_value)
         else:
             self._upper_value = max(value, self._lower_value)
         if (old_lower, old_upper) == (self._lower_value, self._upper_value):
-            if old_thumb != thumb:
+            if old_thumb != self._active_thumb:
                 self.invalidate(reason="active_thumb")
             return
         self._sync_accessibility()
@@ -680,12 +771,43 @@ class RangeSlider(_SliderBase):
             f"{_format_value(self._lower_value)}–{_format_value(self._upper_value)}"
         )
 
-    def _thumb_color(self, name: str) -> Color:
-        if not self.enabled:
-            return self._thumb_disabled
-        if name == self._active_thumb and (self._hovered or self._dragging):
-            return self._accent_hover
-        return self._thumb
+    def _preview_thumb(self) -> ThumbName | None:
+        if self._dragging:
+            return self._active_thumb
+        if not self._hovered:
+            return None
+        pointer = self._hover_event
+        if pointer is None:
+            return self._active_thumb
+        # Remap the window point when an ancestor scrolls under a stationary pointer.
+        window = self.mounted_window
+        if window is not None and self.parent is not None:
+            path = window._component_path_for_component(self)
+            if path:
+                pointer = window._pointer_events_for_path(pointer, path)[-1]
+        if pointer.x is None:
+            return None
+        return self._nearest_thumb(self._value_from_x(pointer.x))
+
+    def _on_pointer_move(self, event: Event) -> None:
+        native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
+        point = event.data.get("window_event", native)
+        last = self._hover_event
+        if (self._hovered and event.source is self and native is not None and native.x is not None
+                and isinstance(point, PlatformEvent)
+                and (last is None or (point.x, point.y) != (last.x, last.y))):
+            previous = self._preview_thumb()
+            self._hover_event = point
+            # The routed event is already local. Only the previous point needs remapping.
+            preview = self._active_thumb if self._dragging else self._nearest_thumb(
+                self._value_from_x(native.x)
+            )
+            switch_tip = (self._tip_from_keys and self._focused and self._tip_row()
+                          and preview != self._active_thumb)
+            self._tip_from_keys = False
+            if preview != previous or switch_tip:
+                self.invalidate(reason="effect")
+        super()._on_pointer_move(event)
 
     def _select_drag_thumb(self, value: float) -> float:
         if self._lower_value == self._upper_value:
@@ -711,5 +833,12 @@ class RangeSlider(_SliderBase):
         target = self._keyboard_target(current, event)
         if target is None:
             return
-        self._apply_thumb_value(self._active_thumb, target, event)
+        # A stationary pointer can hover the other handle. Route only the tip
+        # to the keyboard target until the pointer moves again.
+        with state_transaction():
+            if self._hovered and not self._tip_from_keys and not self._dragging:
+                self._tip_from_keys = True
+                if self._tip_row() and self._preview_thumb() != self._active_thumb:
+                    self.invalidate(reason="effect")
+            self._apply_thumb_value(self._active_thumb, target, event)
         self._finish_keyboard_adjustment(event)
