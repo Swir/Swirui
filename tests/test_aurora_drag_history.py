@@ -154,3 +154,37 @@ def test_switching_variant_finishes_drag_without_editing_new_variant(open_editor
     if edited:
         editor.undo_button.emit("click")
         assert editor.package() == initial
+
+
+@pytest.mark.parametrize("light", [False, True])
+def test_reset_during_drag_preserves_separate_undo_steps(open_editor, light):
+    editor = open_editor(0.827, 0.61)
+    initial = editor.package()
+    editor.light.checked = light
+    slider = editor.tint
+    window = editor.window
+    before = editor.package()
+    pointer(editor, slider, PlatformEventKind.POINTER_DOWN, slider.value)
+    pointer(editor, slider, PlatformEventKind.POINTER_MOVE, 70)
+    dragged = editor.package()
+    assert window.pointer_capture_component is slider
+    editor.reset.emit("click")
+    assert window.pointer_capture_component is None and editor.drag_start is None
+    assert editor.package() == initial
+    bounds = slider.bounds
+    for kind in (PlatformEventKind.POINTER_MOVE, PlatformEventKind.POINTER_UP):
+        window._apply_platform_event(
+            PlatformEvent(
+                kind, window.native_handle, x=bounds.right * window.scale,
+                y=(bounds.y + bounds.height / 2) * window.scale, button=PointerButton.LEFT,
+            )
+        )
+    assert editor.package() == initial
+    editor.undo_button.emit("click")
+    assert editor.package() == dragged
+    editor.undo_button.emit("click")
+    assert editor.package() == before
+    editor.redo_button.emit("click")
+    assert editor.package() == dragged
+    editor.redo_button.emit("click")
+    assert editor.package() == initial

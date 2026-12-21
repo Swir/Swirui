@@ -1047,8 +1047,12 @@ class Aurora:
                 button.accessible_description = "Wybrano" if selected else "Nie wybrano"
 
     def restore(self, _event=None):
-        with self.editing():
-            self.reset_design()
+        with state_transaction():
+            # Finish the old gesture before recording the reset as a separate edit.
+            if self.drag_start is not None:
+                self.window.release_pointer_capture()
+            with self.editing():
+                self.reset_design()
 
     def reset_design(self):
         self.colors = list(self.initial_colors)
