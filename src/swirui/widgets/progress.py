@@ -293,16 +293,15 @@ class ProgressRing(_ProgressWidget):
         track_color = self._track if self.enabled else self._disabled_track
         fill_color = self._fill if self.enabled else self._disabled_fill
         sweep_colors = self._sweep_colors if self.enabled else ()
-        wedge = SceneNode if sweep_colors else _RingWedge
 
         def paint(key: str, path: Path2D | None, color: Color) -> None:
             if path is None:
                 return
-            node = wedge(
+            node = _RingWedge(
                 key, SceneNodeKind.PATH, self.bounds, fill=color, path=path,
-                z_index=1, hit_testable=False,
+                z_index=1, hit_testable=False, sweep=sweep_colors,
             )
-            if not root.children and isinstance(node, _RingWedge):
+            if not root.children:
                 radius = min(self.bounds.width, self.bounds.height) * 0.5
                 node.ring = (track_color, fill_color, min(1.0, self.thickness / radius),
                              self.progress, self.segments)

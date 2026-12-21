@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from swirui.core import Component
 from swirui.window import Window
@@ -11,7 +11,14 @@ from swirui.window import Window
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
 from .scene import Scene, SceneNodeKind, _RingWedge
-from .wgpu_renderer import ImageInstance, RectangleInstance, ShapeVertex, TextInstance
+from .wgpu_renderer import (
+    ImageInstance,
+    RectangleInstance,
+    RingHeader,
+    RingInstance,
+    ShapeVertex,
+    TextInstance,
+)
 
 OrderedPayload = tuple[
     list[list[RectangleInstance]],
@@ -116,6 +123,7 @@ class WgpuRenderer(_AffineTextRenderer):
         previous_rank = -1
         needs_ordering = False
         native_rings = getattr(self._native, "supports_progress_rings", False)
+        native_sweeps = getattr(self._native, "supports_gradient_progress_rings", False)
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -126,10 +134,12 @@ class WgpuRenderer(_AffineTextRenderer):
 
         for node, opacity, inherited_clip in scene.walk_composited():
             ring = None
-            if native_rings and isinstance(node, _RingWedge):
+            if (native_rings and isinstance(node, _RingWedge)
+                    and (not node.sweep or native_sweeps)):
                 ring = node.ring
                 if ring is None:
                     continue
+                sweep = node.sweep
             clip = self._visible_clip(scene.width, scene.height, inherited_clip)
             if clip is None or node.bounds.intersection(clip) is None:
                 continue
@@ -152,12 +162,18 @@ class WgpuRenderer(_AffineTextRenderer):
                 needs_ordering = True
                 track, fill, thickness, progress, sides = ring
                 b, scale = node.bounds, window.scale
-                rectangles[-1].append((
+                # The color table spans the full turn, even for a fractional value.
+                colors = tuple(
+                    channel for c in sweep for channel in (c.r, c.g, c.b, c.a * opacity)
+                ) if sweep else ()
+                header: RingHeader = (
                     b.x * scale, b.y * scale, b.width * scale, b.height * scale,
                     track.r, track.g, track.b, track.a * opacity,
                     fill.r, fill.g, fill.b, fill.a * opacity,
                     *self._clip_tuple(clip, scale), thickness, progress, float(sides),
-                ))
+                )
+                # Tuple concatenation loses the fixed prefix in the inferred type.
+                rectangles[-1].append(cast(RingInstance, header + colors))
                 continue
             self._append_node(
                 node,

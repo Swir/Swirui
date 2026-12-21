@@ -11,7 +11,7 @@ from aurora_theme_editor import fit_to_desktop, prism
 
 import swirui as ui
 from swirui.media import decode_image
-from swirui.rendering import Color, Rect, WgpuRenderer
+from swirui.rendering import Color, GradientStop, Rect, WgpuRenderer
 from swirui.widgets import Image, ImageFit
 
 LAGUNA = Path(__file__).with_name("themes") / "laguna.swirui-theme.json"
@@ -80,9 +80,12 @@ class FocusApp(ui.App):
         self.clear = button("Od nowa")
         self.clear.on("click", lambda _: self.reset(self.minutes))
         self.light = ui.Switch("Jasny wariant", checked=self.package.default_theme == "light",
-                               bounds=BOX)
+                               bounds=BOX, font_size=15)
         self.light.on("changed", self.appearance)
-        self.card.add(self.play, self.clear, self.light)
+        self.gradient = ui.Switch("Gradient", bounds=BOX, font_size=15,
+                                  accessible_description="Wielokolorowy pierścień czasu")
+        self.gradient.on("changed", self.recolor_ring)
+        self.card.add(self.play, self.clear, self.light, self.gradient)
         self.appearance()
         self.note.text = f"Motyw    /    {self.package.name}"
         self.reset(25)
@@ -113,6 +116,22 @@ class FocusApp(ui.App):
             self.window.focus_component(self.refresh)
         self.light.enabled = paired
         self.root.theme = self.package.themes[key] if paired else self.package.default
+        self.recolor_ring()
+
+    def recolor_ring(self, _event=None):
+        if not self.gradient.checked:
+            self.ring.sweep_stops = None
+            return
+        theme = self.root.theme
+        accent = theme.surface_color("accent")
+        # Match both ends at twelve o'clock. The clock reveals a fixed palette.
+        self.ring.sweep_stops = (
+            GradientStop(0, accent),
+            GradientStop(.28, Color(.40, .15, 1.0)),
+            GradientStop(.52, theme.surface_color("error")),
+            GradientStop(.74, theme.surface_color("warning")),
+            GradientStop(1, accent),
+        )
 
     def open_theme(self, _event):
         try:
@@ -218,7 +237,9 @@ class FocusApp(ui.App):
             actions = y + 106 + 51 * room
             self.play.bounds = Rect(right, actions, 148, control_height + 4)
             self.clear.bounds = Rect(right + 158, actions, 116, control_height + 4)
-            self.light.bounds = Rect(right, y + 159 + 70 * room, 268, 36)
+            switches = y + 159 + 70 * room
+            self.light.bounds = Rect(right, switches, 148, 36)
+            self.gradient.bounds = Rect(right + 158, switches, 116, 36)
 
     def show(self):
         with ExitStack() as cleanup:

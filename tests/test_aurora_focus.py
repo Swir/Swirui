@@ -172,7 +172,52 @@ def test_single_variant_moves_focus_to_reload_without_interrupting_timer(
     assert focus.deadline == deadline
 
 
-@pytest.mark.parametrize("size", [(600, 300), (840, 520)])
+def test_gradient_follows_theme_and_keyboard_without_restarting_timer(focus, clock, tmp_path):
+    def key(code):
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            focus.window._apply_platform_event(
+                PlatformEvent(kind, focus.window.native_handle, key_code=code)
+            )
+
+    def check_palette(theme):
+        stops = focus.ring.sweep_stops
+        assert stops[0].color == stops[-1].color == theme.surface_color("accent")
+        assert len({stop.color for stop in stops}) >= 3
+        assert focus.window.focused_component is focus.gradient
+        assert focus.deadline == deadline and focus.ring.value == remaining
+
+    assert not focus.gradient.checked and focus.ring.sweep_stops is None
+    focus.play.emit("click")
+    deadline = focus.deadline
+    clock.return_value += 47.5
+    focus.process_events()
+    remaining = focus.ring.value
+    focus.window.focus_component(focus.light)
+    key(9)  # Tab
+    assert focus.window.focused_component is focus.gradient
+    key(32)  # Space
+    switch = build_accessibility_tree(focus.root).find(focus.gradient.key)
+    assert switch.name == "Gradient" and switch.checked
+    check_palette(focus.package.themes["dark"])
+    focus.light.checked = True
+    check_palette(focus.package.themes["light"])
+
+    path = tmp_path / "gradient.json"
+    single = focus.package.default.with_accent("#B85AFF")
+    replace(focus.package, themes={"custom": single}, default_theme="custom").save(path)
+    focus.load_theme(path)
+    assert not focus.light.enabled
+    check_palette(single)
+    edited = single.with_accent("#FF9A47")
+    replace(focus.package, themes={"custom": edited}).save(path)
+    focus.refresh.emit("click")
+    check_palette(edited)
+    key(32)
+    assert not focus.gradient.checked and focus.ring.sweep_stops is None
+    assert focus.deadline == deadline and focus.ring.value == remaining
+
+
+@pytest.mark.parametrize("size", [(600, 300), (640, 360), (840, 520)])
 def test_timer_controls_fit_and_keep_their_hit_targets(focus, size):
     window = focus.window
     window.resize(*size)
@@ -184,9 +229,11 @@ def test_timer_controls_fit_and_keep_their_hit_targets(focus, size):
         b = child.bounds
         assert card.x <= b.x < b.right <= card.right
         assert card.y <= b.y < b.bottom <= card.bottom
+    assert focus.light.bounds.right < focus.gradient.bounds.x
+    assert focus.clear.bounds.bottom < focus.gradient.bounds.y == focus.light.bounds.y
     for control in (
-        *focus.presets.values(), focus.play, focus.clear, focus.light, focus.open_button,
-        focus.refresh,
+        *focus.presets.values(), focus.play, focus.clear, focus.light, focus.gradient,
+        focus.open_button, focus.refresh,
     ):
         b = control.bounds
         center = Point(b.x + b.width / 2, b.y + b.height / 2)

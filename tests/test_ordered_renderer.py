@@ -132,3 +132,43 @@ def test_ring_fallback_preserves_every_wedge_and_the_partial_segment(gradient: b
     rectangles, _, _, paths, _ = entry.payload
     assert rectangles[0] == []
     assert len(paths[0]) == 9 * 6
+
+
+@pytest.mark.parametrize("sides", [8, 63, 128])
+def test_gradient_ring_keeps_fixed_palette_across_partial_and_disabled_sweeps(sides):
+    renderer = WgpuRenderer()
+    renderer._native = SimpleNamespace(
+        supports_progress_rings=True, supports_gradient_progress_rings=True,
+    )
+    window = Window(width=200, height=120)
+    stops = [GradientStop(0, Color(1, 0, 0, .2)), GradientStop(1, Color(0, 0, 1, .6))]
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), segments=sides,
+                        sweep_stops=stops, opacity=.5)
+
+    def batch():
+        root = SceneNode("base", SceneNodeKind.GROUP, Rect(0, 0, 200, 120), opacity=.5)
+        root.add(ring.build_scene_node())
+        payload = renderer._ordered_payload(window, Scene(200, 120, root)).payload
+        assert payload is not None
+        rectangles, _, _, paths, boundaries = payload
+        assert paths == [[]] and not boundaries
+        ((record,),) = rectangles
+        return record
+
+    empty = batch()
+    assert len(empty) == 19 + 4 * sides
+    ring.value = 37
+    middle = batch()
+    ring.value = 100
+    full = batch()
+    assert (empty[17], middle[17], full[17]) == (0, .37, 1)
+    assert empty[18:] == middle[18:] == full[18:]
+    for i, wedge in enumerate(ring.build_scene_node().children):
+        c = wedge.fill
+        assert full[19 + 4 * i:23 + 4 * i] == (c.r, c.g, c.b, c.a * .25)
+    ring.enabled = False
+    assert len(batch()) == 19
+    ring.enabled = True
+    assert batch() == full
+    ring.sweep_stops = None
+    assert len(batch()) == 19

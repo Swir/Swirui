@@ -34,10 +34,13 @@ FilledRectangle = tuple[
     float,
     float,
 ]
+# Ring headers optionally end with the RGBA values of every segment.
+RingHeader = tuple[*FilledRectangle, float, float, float]
+RingInstance = tuple[*RingHeader, *tuple[float, ...]]
 RectangleInstance = (
     FilledRectangle
     | tuple[*FilledRectangle, float]
-    | tuple[*FilledRectangle, float, float, float]
+    | RingInstance
     | tuple[*FilledRectangle, float, float, float, float]
 )
 PlainTextInstance = tuple[

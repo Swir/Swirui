@@ -5,20 +5,27 @@ import pytest
 
 from swirui import App, Palette, ProgressRing, Theme, Window, mount
 from swirui.platforms.windows import Win32PlatformBackend
-from swirui.rendering import Color, Rect, WgpuRenderer
+from swirui.rendering import Color, GradientStop, Rect, WgpuRenderer
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
-def test_progress_ring_smooths_both_edges_without_seams() -> None:
+@pytest.mark.parametrize("sweep", [False, True], ids=["solid", "gradient"])
+def test_progress_ring_smooths_both_edges_without_seams(sweep: bool) -> None:
     backend = Win32PlatformBackend()
     backend._class_name = f"SwirUI.ProgressRing.{id(backend):x}"
     renderer = WgpuRenderer(background=Color(0, 0, 0))
     app = App(platform_backend=backend, renderer=renderer)
     window = app.add_window(Window(width=320, height=240))
-    # Both colors have full green, so this channel measures coverage across the join.
+    # Green measures coverage, red measures sweep, and only blue varies along the fill.
+    stops = (
+        GradientStop(0, Color(1, 1, 0)),
+        GradientStop(.25, Color(1, 1, 1)),
+        GradientStop(1, Color(1, 1, 0)),
+    )
     ring = ProgressRing(
         bounds=Rect(60, 20, 200, 180), thickness=16, segments=128, value=25,
         theme=Theme(palette=Palette(accent="#FFFFFF", border="#00FF00")),
+        sweep_stops=stops if sweep else None,
     )
     mount(window, ring)
     try:
@@ -52,14 +59,24 @@ def test_progress_ring_smooths_both_edges_without_seams() -> None:
         def red(x: int, y: int) -> int:
             return rgba[4 * (round(y * scale) * width + round(x * scale))]
 
-        # At 25% only the upper-right quadrant has the white fill.
+        def blue(x: int, y: int) -> int:
+            return rgba[4 * (round(y * scale) * width + round(x * scale)) + 2]
+
+        # At 25% only the upper-right quadrant has the fill.
         assert red(218, 52) >= 250
         assert max(red(218, 168), red(102, 168), red(102, 52)) <= 5
+        if sweep:
+            # At 15 and 75 degrees, the gradient goes from yellow toward white.
+            assert blue(181, 31) < 145 and blue(239, 89) > 205
+            assert red(238, 135) <= 5
 
         # The moving end at a fractional angle must be antialiased as well.
         ring.value = 37
         renderer.render(window, ring)
         width, height, rgba = context.read_scene_rgba()
+        if sweep:
+            assert red(238, 135) >= 250
+            assert blue(181, 31) < 145 and blue(239, 89) > 205
         end = math.tau * ring.progress
         blended = 0
         for y in range(height):

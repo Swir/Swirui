@@ -17,6 +17,9 @@ var<uniform> frame: FrameUniforms;
 @group(0) @binding(1)
 var<storage, read> rectangles: array<RectInstance>;
 
+@group(0) @binding(2)
+var<storage, read> ring_colors: array<vec4<f32>>;
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
@@ -149,7 +152,14 @@ fn progress_ring(input: VertexOutput) -> vec4<f32> {
     }
     // Interpolate premultiplied colors, then return straight alpha for blending.
     let track = input.color;
-    let fill = input.radii;
+    var fill = input.radii;
+    if input.material.w < -2.0 && amount > 0.0 {
+        // Angles are measured from twelve o'clock, independent of progress.
+        // The flat material lane gives the first RGBA entry for this ring.
+        let base = u32(-2.0 - input.material.w);
+        let segment = min(u32(angle / step), u32(input.material.z) - 1u);
+        fill = ring_colors[base + segment];
+    }
     let alpha = mix(track.a, fill.a, amount);
     let rgb = mix(track.rgb * track.a, fill.rgb * fill.a, amount);
     return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage);
@@ -160,7 +170,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let distance = rounded_rect_distance(input.local, input.size, input.radii);
     // Filled rectangles only need the outer distance. Compute both derivatives
     // in uniform control flow, before clipping can discard a quad neighbour.
-    let ring = input.material.w == -2.0;
+    let ring = input.material.w <= -2.0;
     let width = select(input.material.x, 0.0, ring);
     var inner_distance = 0.0;
     if width > 0.0 {

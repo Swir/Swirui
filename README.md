@@ -206,7 +206,9 @@ for the current session; use `ThemePackage` in your own code to save/share a the
 Run `python examples/aurora_focus.py` on Windows x64 with the native build
 from this branch. [Skupienie](examples/aurora_focus.py) starts with the
 [Laguna theme](examples/themes/laguna.swirui-theme.json). Pick 5, 25 or 50
-minutes and press **Start**. Tab and Space work on the controls.
+minutes and press **Start**. Switch on **Gradient** for a multicolor dial.
+Its endpoints follow your theme accent and the colors stay in place as
+time runs down. Tab and Space work on the controls.
 
 ![Focus timer showing 16 minutes and 34 seconds on Laguna glass](docs/screenshots/aurora-focus.png)
 
@@ -219,10 +221,11 @@ theme stays on screen. You can also pass the file on the command line.
 python examples/aurora_focus.py "my theme.json"
 ```
 
-The Windows renderer smooths both edges and the moving tip of a solid-color
-`ProgressRing` in one GPU instance. Try `segments=128` for the dial above
-or `segments=8` for an octagon. Rings with sweep gradients, transformed
-scenes and older native modules continue to use the retained wedge paths.
+The Windows renderer smooths both edges and the moving tip of a
+`ProgressRing` in one GPU instance, including rings with `sweep_stops`.
+Try `segments=128` for the dial above or `segments=8` for an octagon.
+Colors are sampled at segment midpoints over a full turn. Transformed scenes
+and native modules without gradient support still use the original paths.
 
 ### Aurora theme editor (development checkout)
 

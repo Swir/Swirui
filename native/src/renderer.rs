@@ -37,6 +37,8 @@ const RING_TAG: f32 = -2.0; // Outside the legal range of reflection tilt.
 const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
 // RectInstance in rectangles.wgsl uses five 16-byte lanes, including material settings.
 const RECTANGLE_GPU_STRIDE: usize = 5 * std::mem::size_of::<[f32; 4]>();
+const COLOR_STRIDE: usize = std::mem::size_of::<[f32; 4]>();
+const COLORS_PER_RECORD: usize = RECTANGLE_GPU_STRIDE / COLOR_STRIDE;
 const BACKDROP_REGION_FLOATS: usize = 9;
 const INITIAL_RECTANGLE_CAPACITY: usize = 16;
 const UNBOUNDED_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
@@ -138,6 +140,18 @@ impl PersistentGpuContext {
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // A second read-only view of the same allocation. Palette entries
+                // follow all drawable records and are addressed as RGBA vectors.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
@@ -509,8 +523,8 @@ impl PersistentGpuContext {
         )?;
         self.invalidate_effect_cache();
         if !rectangles.is_empty() {
-            validate_rectangles(rectangles)?;
-            self.ensure_rectangle_capacity(rectangles.len())?;
+            let records = validate_rectangles(rectangles)?;
+            self.ensure_rectangle_capacity(records)?;
             let rectangle_data = rectangle_bytes(rectangles);
             self.queue
                 .write_buffer(&self.rectangle_buffer, 0, &rectangle_data);
@@ -899,8 +913,8 @@ impl PersistentGpuContext {
         clear_color: Option<wgpu::Color>,
     ) -> PyResult<(usize, usize, usize, usize)> {
         if !rectangles.is_empty() {
-            validate_rectangles(rectangles)?;
-            self.ensure_rectangle_capacity(rectangles.len())?;
+            let records = validate_rectangles(rectangles)?;
+            self.ensure_rectangle_capacity(records)?;
             self.queue
                 .write_buffer(&self.rectangle_buffer, 0, &rectangle_bytes(rectangles));
         }
@@ -1077,6 +1091,16 @@ impl PersistentGpuContext {
         let capacity = next_rectangle_capacity(self.rectangle_capacity, required)?;
         if capacity == self.rectangle_capacity {
             return Ok(());
+        }
+        let limits = self.device.limits();
+        let bytes = limits
+            .max_buffer_size
+            .min(limits.max_storage_buffer_binding_size);
+        let capacity = capacity.min((bytes / RECTANGLE_GPU_STRIDE as u64) as usize);
+        if capacity < required {
+            return Err(PyValueError::new_err(
+                "Rectangle batch exceeds GPU storage limits.",
+            ));
         }
         let buffer = create_rectangle_buffer(&self.device, capacity);
         let bind_group = create_rectangle_bind_group(
@@ -1699,24 +1723,34 @@ fn present_mode_name(mode: wgpu::PresentMode) -> &'static str {
     }
 }
 
-fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
+// Return the storage requirement in records. The draw count always excludes palettes.
+fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
     if rectangles.is_empty() {
         return Err(PyValueError::new_err(
             "At least one rectangle is required for GPU submission.",
         ));
     }
 
+    let mut colors = 0usize;
     for rectangle in rectangles {
-        if !matches!(
-            rectangle.len(),
-            LEGACY_RECTANGLE_INSTANCE_FLOATS
-                | RECTANGLE_INSTANCE_FLOATS
-                | OUTLINED_RECTANGLE_INSTANCE_FLOATS
-                | RING_INSTANCE_FLOATS
-                | REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
-        ) {
+        let gradient = (RING_INSTANCE_FLOATS + 4 * 8..=RING_INSTANCE_FLOATS + 4 * 128)
+            .contains(&rectangle.len());
+        if !gradient
+            && !matches!(
+                rectangle.len(),
+                LEGACY_RECTANGLE_INSTANCE_FLOATS
+                    | RECTANGLE_INSTANCE_FLOATS
+                    | OUTLINED_RECTANGLE_INSTANCE_FLOATS
+                    | RING_INSTANCE_FLOATS
+                    | REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
+            )
+        {
             return Err(PyValueError::new_err(format!(
-                "Rectangle instances require {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, {RECTANGLE_INSTANCE_FLOATS} floats with clip bounds, {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with outline width, {RING_INSTANCE_FLOATS} for a ring, or {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with outline and reflection."
+                "Expected {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, \
+                 {RECTANGLE_INSTANCE_FLOATS} with clipping, \
+                 {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with an outline, \
+                 {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection, or \
+                 {RING_INSTANCE_FLOATS} for a ring plus optional RGBA colors."
             )));
         }
         if !rectangle.iter().copied().all(f32::is_finite) {
@@ -1729,7 +1763,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
                 "Rectangle width and height must be greater than zero.",
             ));
         }
-        let ring = rectangle.len() == RING_INSTANCE_FLOATS;
+        let ring = gradient || rectangle.len() == RING_INSTANCE_FLOATS;
         let color_end = if ring { 12 } else { 8 };
         if rectangle[4..color_end]
             .iter()
@@ -1762,6 +1796,16 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
                     "Invalid relative thickness, progress or segment count for ring.",
                 ));
             }
+            if gradient {
+                let sides = rectangle[18] as usize;
+                let palette = &rectangle[RING_INSTANCE_FLOATS..];
+                if palette.len() != 4 * sides || palette.iter().any(|c| !(0.0..=1.0).contains(c)) {
+                    return Err(PyValueError::new_err(
+                        "A ring gradient requires one normalized RGBA color per segment.",
+                    ));
+                }
+                colors += sides;
+            }
             continue;
         }
         if let Some(&width) = rectangle.get(RECTANGLE_INSTANCE_FLOATS)
@@ -1781,7 +1825,14 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<()> {
             ));
         }
     }
-    Ok(())
+    let records = rectangles.len() + colors.div_ceil(COLORS_PER_RECORD);
+    // The negative tag encodes an exact integer offset in a flat f32 lane.
+    if records > ((1 << 24) - 2) / COLORS_PER_RECORD {
+        return Err(PyValueError::new_err(
+            "Rectangle batch exceeds palette address space.",
+        ));
+    }
+    Ok(records)
 }
 
 fn validate_backdrop_region(backdrop: &BackdropRegion) -> PyResult<()> {
@@ -1913,6 +1964,10 @@ fn create_rectangle_bind_group(
                 binding: 1,
                 resource: rectangle_buffer.as_entire_binding(),
             },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: rectangle_buffer.as_entire_binding(),
+            },
         ],
     })
 }
@@ -1929,13 +1984,26 @@ fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
 #[cfg(any(target_os = "windows", test))]
 fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(rectangles.len() * RECTANGLE_GPU_STRIDE);
+    let first_color = rectangles.len() * COLORS_PER_RECORD;
+    let mut color_offset = first_color;
     for rectangle in rectangles {
         let end = bytes.len() + RECTANGLE_GPU_STRIDE;
-        for value in rectangle {
+        let gradient = rectangle.len() > REFLECTIVE_RECTANGLE_INSTANCE_FLOATS;
+        let header = if gradient {
+            &rectangle[..RING_INSTANCE_FLOATS]
+        } else {
+            rectangle.as_slice()
+        };
+        for value in header {
             bytes.extend_from_slice(&value.to_ne_bytes());
         }
-        if rectangle.len() == RING_INSTANCE_FLOATS {
-            bytes.extend_from_slice(&RING_TAG.to_ne_bytes());
+        if header.len() == RING_INSTANCE_FLOATS {
+            let mut tag = RING_TAG;
+            if gradient {
+                tag -= color_offset as f32;
+                color_offset += (rectangle.len() - RING_INSTANCE_FLOATS) / 4;
+            }
+            bytes.extend_from_slice(&tag.to_ne_bytes());
         } else if rectangle.len() == LEGACY_RECTANGLE_INSTANCE_FLOATS {
             for value in UNBOUNDED_CLIP {
                 bytes.extend_from_slice(&value.to_ne_bytes());
@@ -1943,6 +2011,16 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
         }
         // Missing outline widths and reflection settings are zero for older clients.
         bytes.resize(end, 0);
+    }
+    if color_offset > first_color {
+        bytes.reserve_exact((color_offset - first_color) * COLOR_STRIDE);
+        for rectangle in rectangles {
+            if rectangle.len() > REFLECTIVE_RECTANGLE_INSTANCE_FLOATS {
+                for value in &rectangle[RING_INSTANCE_FLOATS..] {
+                    bytes.extend_from_slice(&value.to_ne_bytes());
+                }
+            }
+        }
     }
     bytes
 }
@@ -2168,6 +2246,36 @@ mod tests {
             invalid[index] = value;
             assert!(validate_rectangles(&[invalid]).is_err());
         }
+    }
+
+    #[test]
+    fn gradient_ring_offsets_skip_all_headers_and_preserve_neighbor_palettes() {
+        let mut a = clipped_rectangle();
+        a[8..12].copy_from_slice(&[0.0, 0.1, 0.2, 1.0]);
+        a.extend([0.3, 0.75, 8.0]);
+        let mut b = a.clone();
+        b[18] = 128.0;
+        a.extend([1.0, 0.0, 0.0, 0.5].repeat(8));
+        b.extend([0.0, 0.0, 1.0, 1.0].repeat(128));
+        let batch = [a.clone(), valid_rectangle(), b, clipped_rectangle()];
+        let slots = validate_rectangles(&batch).unwrap();
+        assert_eq!(slots, 4 + 136usize.div_ceil(COLORS_PER_RECORD));
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 4 * RECTANGLE_GPU_STRIDE + 136 * COLOR_STRIDE);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), RING_TAG - 20.0);
+        assert_eq!(read(59), RING_TAG - 28.0);
+        assert_eq!(read(80), 1.0);
+        assert_eq!(read(111), 0.5);
+        assert_eq!(read(112), 0.0);
+        assert_eq!(read(114), 1.0);
+        for (index, value) in [(18, 9.0), (19, 1.1), (50, -0.01), (21, f32::NAN)] {
+            let mut bad = a.clone();
+            bad[index] = value;
+            assert!(validate_rectangles(&[bad]).is_err());
+        }
+        a.push(0.0);
+        assert!(validate_rectangles(&[a]).is_err());
     }
 
     #[test]
