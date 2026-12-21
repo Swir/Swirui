@@ -6,7 +6,7 @@ import math
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from swirui.animation import AnimationController, Tween, ease_in_out_cubic
+from swirui.animation import AnimationController, _SettlingTween, ease_in_out_cubic
 from swirui.core import AccessibilityRole, Event, state_transaction
 from swirui.platforms import PlatformEventKind
 from swirui.rendering.geometry import (
@@ -598,16 +598,6 @@ class RadioButton(_ToggleControl):
         )
 
 
-class _SwitchSlide(Tween):
-    """A cancelled visual must still agree with the switch's committed value."""
-
-    def cancel(self) -> bool:
-        if not super().cancel():
-            return False
-        self.update(self.to_value)
-        return True
-
-
 class Switch(_ToggleControl):
     """Focusable on/off switch with optional theme-timed thumb travel.
 
@@ -630,7 +620,7 @@ class Switch(_ToggleControl):
         **kwargs: Any,
     ) -> None:
         self._animations = animations
-        self._slide: _SwitchSlide | None = None
+        self._slide: _SettlingTween | None = None
         self._position = float(bool(checked))
         super().__init__(
             text,
@@ -656,8 +646,8 @@ class Switch(_ToggleControl):
             if (not controller.disposed
                     and self.mounted_window is controller.window and self.enabled and self.visible
                     and not theme.reduced_motion and theme.motion_duration and start != end):
-                self._slide = _SwitchSlide(start, end, theme.motion_duration * abs(end - start),
-                                           self._set_position, easing=ease_in_out_cubic)
+                self._slide = _SettlingTween(start, end, theme.motion_duration * abs(end - start),
+                                             self._set_position, easing=ease_in_out_cubic)
                 controller.play(self._slide)
             else:
                 self._position = end

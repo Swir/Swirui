@@ -9,6 +9,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, TypeAlias
 
 from .core import Event, State
+from .core.state import _batch_reactive_updates
 
 if TYPE_CHECKING:
     from .app import App
@@ -183,6 +184,16 @@ class Tween:
         self._status = AnimationStatus.COMPLETED
         if self.on_complete is not None:
             self.on_complete()
+
+
+class _SettlingTween(Tween):
+    """Keep a control's presentation in sync with its committed state on cancellation."""
+
+    def cancel(self) -> bool:
+        if not super().cancel():
+            return False
+        self.update(self.to_value)
+        return True
 
 
 class SpringAnimation:
@@ -635,7 +646,8 @@ class AnimationController:
     The controller listens to ``App.frame_rendered`` telemetry and advances only
     for its own window, preventing multi-window applications from double-stepping
     an animation. While work remains it invalidates that window so the existing
-    display-aware scheduler supplies the next frame.
+    display-aware scheduler supplies the next frame. Each tick coalesces
+    retained updates while keeping state observers synchronous.
     """
 
     def __init__(self, app: App, window: Window) -> None:
@@ -684,6 +696,12 @@ class AnimationController:
         if not self._animations:
             return 0
 
+        with _batch_reactive_updates():
+            self._sample_frame(delta, frame_time)
+        self.app.invalidate(self.window)
+        return len(self._animations)
+
+    def _sample_frame(self, delta: float, frame_time: float | None) -> None:
         for key in tuple(self._animations):
             entry = self._animations.get(key)
             if entry is None:  # A completion callback may have cancelled this animation.
@@ -700,16 +718,13 @@ class AnimationController:
             animation.advance(elapsed)
             if animation.status is not AnimationStatus.RUNNING:
                 self._animations.pop(key, None)
-        self.app.invalidate(self.window)
-        return len(self._animations)
 
     def cancel_all(self) -> int:
-        """Cancel every active animation and return how many were cancelled."""
+        """Cancel animations active on entry, preserving work started by their callbacks."""
 
         cancelled = 0
         for animation, _ in tuple(self._animations.values()):
-            cancelled += int(animation.cancel())
-        self._animations.clear()
+            cancelled += int(self.cancel(animation))
         return cancelled
 
     def dispose(self, *, cancel: bool = True) -> None:
@@ -717,10 +732,10 @@ class AnimationController:
 
         if self._disposed:
             return
+        self._disposed = True
         if cancel:
             self.cancel_all()
         self._unsubscribe()
-        self._disposed = True
 
     def _on_frame_rendered(self, event: Event) -> None:
         if event.data.get("window") is not self.window:

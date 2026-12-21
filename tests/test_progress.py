@@ -1,8 +1,20 @@
 import math
+from dataclasses import replace
 
 import pytest
 
-from swirui import FUTURE_LIGHT, Component, ProgressBar, ProgressRing, build_accessibility_tree
+from swirui import (
+    FUTURE_LIGHT,
+    AnimationController,
+    App,
+    Component,
+    ProgressBar,
+    ProgressRing,
+    Window,
+    build_accessibility_tree,
+    mount,
+    state_transaction,
+)
 from swirui.core import AccessibilityRole, Event
 from swirui.rendering import Color, GradientStop, LinearGradient, Point, Rect, SceneNodeKind
 from swirui.widgets import compile_component_scene
@@ -209,6 +221,178 @@ def test_ring_rejects_invalid_sweep_without_losing_the_current_colors():
         ring.sweep_stops = ["coral", "mint"]
     assert ring.sweep_stops == stops
     assert [n.fill for n in ring.build_scene_node().children] == colors
+
+
+@pytest.mark.parametrize("widget", [ProgressBar, ProgressRing])
+def test_progress_retargets_from_visible_fill_without_delaying_value_or_accessibility(widget):
+    window = Window()
+    clock = AnimationController(App(), window)
+    theme = replace(FUTURE_LIGHT, motion_duration=1)
+    progress = widget(key="job", bounds=Rect(0, 0, 100, 100), minimum=20, maximum=100,
+                      value=40, animations=clock, theme=theme)
+    if isinstance(progress, ProgressRing):
+        progress.sweep_stops = (GradientStop(0, Color(1, 0, 0)), GradientStop(1, Color(0, 0, 1)))
+    mount(window, progress)
+    changes = []
+    progress.on("changed", lambda e: changes.append((e.data["value"], progress.accessible_value)))
+
+    def check_paint(fraction):
+        nodes = next(n for n in window.scene.walk() if n.key == "job").children
+        if isinstance(progress, ProgressBar):
+            assert nodes[0].bounds.width == pytest.approx(100 * fraction)
+            return
+        # The GPU record and the fallback paths must track the same moving edge.
+        track, _, _, sweep, _ = nodes[0].ring
+        assert sweep == pytest.approx(fraction)
+        tip = next(n for n in reversed(nodes) if n.fill != track).path.points[1]
+        angle = math.atan2(tip.x - 50, 50 - tip.y) % math.tau
+        assert angle == pytest.approx(math.tau * fraction)
+
+    progress.value = 80
+    assert (progress.value, progress.progress, progress.accessible_value_text) == (80, .75, "75%")
+    assert changes == [(80, 80)]
+    check_paint(.25)
+    assert clock.tick(.25) == 1
+    check_paint(.25 + .5 / 16)  # Cubic easing at the first quarter.
+    progress.value = 80
+    clock.tick(.25)
+    check_paint(.5)
+    progress.value = 40
+    check_paint(.5)
+    assert clock.tick(.5) == 1
+    check_paint(.375)
+    assert clock.tick(.5) == 0
+    check_paint(.25)
+    assert changes == [(80, 80), (40, 40)]
+    clock.dispose()
+
+
+@pytest.mark.parametrize("widget", [ProgressBar, ProgressRing])
+@pytest.mark.parametrize("stop", ["reduced", "zero", "disabled", "hidden", "unmount", "dispose"])
+def test_progress_settles_and_stays_immediate_when_motion_stops(widget, stop):
+    window = Window()
+    clock = AnimationController(App(), window)
+    root = Component(theme=replace(FUTURE_LIGHT, motion_duration=1))
+    progress = widget(bounds=Rect(0, 0, 100, 100), animations=clock)
+    root.add(progress)
+    mount(window, root)
+    progress.value = 100
+    assert clock.tick(.5) == 1
+    if stop == "reduced":
+        root.theme = replace(root.theme, reduced_motion=True)
+    elif stop == "zero":
+        root.theme = replace(root.theme, motion_duration=0)
+    elif stop == "disabled":
+        progress.enabled = False
+    elif stop == "hidden":
+        progress.visible = False
+    elif stop == "unmount":
+        root.remove(progress)
+    else:
+        clock.dispose()
+
+    def painted_fraction():
+        first = progress.build_scene_node().children[0]
+        return first.ring[3] if isinstance(progress, ProgressRing) else first.bounds.width / 100
+
+    assert clock.active_count == 0 and painted_fraction() == 1
+    progress.value = 25
+    assert clock.active_count == 0 and painted_fraction() == .25
+    clock.dispose()
+
+
+def test_synchronized_progress_paints_once_and_dragging_can_snap_to_the_same_value():
+    window = Window()
+    clock = AnimationController(App(), window)
+    root = Component(theme=replace(FUTURE_LIGHT, motion_duration=1))
+    bar = ProgressBar(bounds=Rect(0, 0, 100, 8), animations=clock)
+    ring = ProgressRing(bounds=Rect(0, 20, 100, 100), animations=clock)
+    root.add(bar, ring)
+    runtime = mount(window, root)
+    changes = []
+    bar.on("changed", lambda e: changes.append(e.data["value"]))
+    bar.value = ring.value = 100
+    before = runtime.generation
+    assert clock.tick(.5) == 2
+    assert runtime.generation == before + 1
+    assert bar.build_scene_node().children[0].bounds.width == 50
+    assert ring.build_scene_node().children[0].ring[3] == .5
+    with state_transaction():
+        clock.tick(.1)
+        bar.set_value(100, animate=False)
+        ring.set_value(35, animate=False)
+        assert runtime.generation == before + 1
+    assert runtime.generation == before + 2
+    assert bar.build_scene_node().children[0].bounds.width == 100
+    assert ring.build_scene_node().children[0].ring[3] == .35
+    assert clock.active_count == 0 and changes == [100]
+    clock.dispose()
+
+
+@pytest.mark.parametrize("dispose", [True, False])
+def test_cancellation_observer_can_commit_a_fresh_target(dispose):
+    window = Window()
+    clock = AnimationController(App(), window)
+    bar = ProgressBar(bounds=Rect(0, 0, 100, 8), animations=clock)
+    mount(window, bar)
+    bar.value = 100
+
+    def retarget(event):
+        if event.data["reason"] == "progress_position":
+            bar.value = 25
+
+    bar.on("invalidated", retarget)
+    if dispose:
+        clock.dispose()
+    else:
+        assert clock.cancel_all() == 1
+        assert clock.active_count == 1
+        clock.tick(1)
+    assert clock.active_count == 0 and bar.value == 25
+    assert bar.build_scene_node().children[0].bounds.width == 25
+    clock.dispose()
+
+
+@pytest.mark.parametrize("attribute", ["enabled", "visible"])
+def test_progress_stops_under_inactive_parent_and_ignores_other_windows(attribute):
+    window = Window()
+    clock = AnimationController(App(), window)
+    root = Component()
+    bar = ProgressBar(bounds=Rect(0, 0, 100, 8), animations=clock)
+    root.add(bar)
+    runtime = mount(window, root)
+    bar.value = 100
+    clock.tick(.05)
+    setattr(root, attribute, False)
+    assert clock.tick(.01) == 0
+    assert bar.build_scene_node().children[0].bounds.width == 100
+    if root.visible:
+        rendered = next(node for node in window.scene.walk() if node.key == bar.key)
+        assert rendered.children[0].bounds.width == 100
+    bar.value = 20
+    assert clock.active_count == 0
+    runtime.unmount()
+    setattr(root, attribute, True)
+    mount(Window(), root)
+    bar.value = 80
+    assert bar.build_scene_node().children[0].bounds.width == 80
+    assert clock.active_count == 0
+    clock.dispose()
+
+
+def test_rounded_endpoint_cannot_steal_the_next_animation():
+    window = Window()
+    clock = AnimationController(App(), window)
+    bar = ProgressBar(bounds=Rect(0, 0, 100, 8), animations=clock,
+                      theme=replace(FUTURE_LIGHT, motion_duration=1))
+    mount(window, bar)
+    bar.value = 100
+    clock.tick(1 - 1e-8)
+    bar.set_value(0, animate=False)
+    bar.value = 100
+    assert clock.tick(.25) == 1
+    assert bar.build_scene_node().children[0].bounds.width == pytest.approx(6.25)
+    clock.dispose()
 
 
 def test_progress_widgets_validate_configuration() -> None:

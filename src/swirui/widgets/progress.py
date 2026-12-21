@@ -6,8 +6,15 @@ import math
 from collections.abc import Sequence
 from functools import lru_cache
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
-from swirui.core import AccessibilityRole
+from swirui.animation import (
+    AnimationController,
+    AnimationStatus,
+    _SettlingTween,
+    ease_in_out_cubic,
+)
+from swirui.core import AccessibilityRole, Component
 from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect, Size, _signed_area
 from swirui.rendering.gradients import (
     GradientStop,
@@ -16,9 +23,12 @@ from swirui.rendering.gradients import (
     _validate_stops,
 )
 from swirui.rendering.scene import SceneNode, SceneNodeKind, _RingWedge
-from swirui.theme import Theme
+from swirui.theme import DEFAULT_THEME, Theme
 
 from .base import Widget, _gradient_track_fill
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _TRACK = Color.from_hex("#263946")
 _FILL = Color.from_hex("#0A98F0")
@@ -62,6 +72,7 @@ class _ProgressWidget(Widget):
         value: float,
         minimum: float,
         maximum: float,
+        animations: AnimationController | None,
         key: str | None,
         theme: Theme | None,
         opacity: float,
@@ -71,6 +82,9 @@ class _ProgressWidget(Widget):
     ) -> None:
         self._minimum, self._maximum = _validate_range(minimum, maximum)
         self._value = _clamp(value, self._minimum, self._maximum)
+        self._animations = animations
+        self._transition: _SettlingTween | None = None
+        self._position = self.progress
         super().__init__(
             bounds=bounds,
             key=key,
@@ -107,14 +121,82 @@ class _ProgressWidget(Widget):
 
     @value.setter
     def value(self, value: float) -> None:
+        self.set_value(value)
+
+    def set_value(self, value: float, *, animate: bool = True) -> None:
+        """Commit now and optionally ease the fill. Use animate=False for direct scrubbing."""
         normalized = _clamp(value, self._minimum, self._maximum)
         if normalized == self._value:
+            if not animate and self._transition is not None:
+                self._stop_transition()
+                self.invalidate(reason="progress_position")
             return
         old_value = self._value
+        start = self._position
+        self._stop_transition()
         self._value = normalized
         self._sync_accessibility()
+        self._position = self.progress
+        clock = self._animations
+        if (animate and clock is not None and not clock.disposed
+                and self.mounted_window is clock.window and self._motion_allowed()
+                and start != self._position):
+            theme = self.effective_theme or DEFAULT_THEME
+            if not theme.reduced_motion and theme.motion_duration:
+                self._transition = _SettlingTween(
+                    start, self._position, theme.motion_duration, self._sample,
+                    easing=ease_in_out_cubic,
+                )
+                self._position = start
+                clock.play(self._transition)
         self.invalidate(reason="value")
         self.emit("changed", old_value=old_value, value=normalized)
+
+    def _motion_allowed(self) -> bool:
+        node: Component | None = self
+        while node is not None:
+            if not node.enabled or not node.visible:
+                return False
+            node = node.parent
+        return True
+
+    def _sample(self, position: float) -> None:
+        transition = self._transition
+        if transition is None:
+            return
+        # Easing can round to the endpoint while the clock still owns another tick.
+        if transition.progress == 1 or transition.status is AnimationStatus.CANCELLED:
+            self._transition = None
+        elif not self._motion_allowed():
+            # Invalidation bubbles up, so a hidden ancestor is detected at the next tick.
+            self._stop_transition()
+            self.invalidate(reason="progress_position")
+            return
+        if self._position == position:
+            return
+        self._position = position
+        self.invalidate(reason="progress_position")
+
+    def _stop_transition(self) -> None:
+        if self._transition is not None and self._animations is not None:
+            # Detach before cancellation so a reversal never paints the previous target.
+            previous, self._transition = self._transition, None
+            self._animations.cancel(previous)
+            self._position = self.progress
+
+    def on_update(self, *, reason: str, source: Component) -> None:
+        super().on_update(reason=reason, source=source)
+        if reason in ("enabled", "visible") and not (self.enabled and self.visible):
+            self._stop_transition()
+
+    def on_unmount(self, window: Window) -> None:
+        self._stop_transition()
+        super().on_unmount(window)
+
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if current and (current.reduced_motion or not current.motion_duration):
+            self._stop_transition()
 
     @property
     def progress(self) -> float:
@@ -138,6 +220,7 @@ class ProgressBar(_ProgressWidget):
         minimum: float = 0.0,
         maximum: float = 100.0,
         fill_gradient: LinearGradient | None = None,
+        animations: AnimationController | None = None,
         key: str | None = None,
         theme: Theme | None = None,
         opacity: float = 1.0,
@@ -151,6 +234,7 @@ class ProgressBar(_ProgressWidget):
             value=value,
             minimum=minimum,
             maximum=maximum,
+            animations=animations,
             key=key,
             opacity=opacity,
             z_index=z_index,
@@ -185,7 +269,7 @@ class ProgressBar(_ProgressWidget):
             corner_radius=CornerRadius.uniform(radius),
             hit_testable=False,
         )
-        fill_width = self.bounds.width * self.progress
+        fill_width = self.bounds.width * self._position
         if fill_width <= 0.0 or self.bounds.height <= 0.0:
             return root
         key = f"{self.key}:fill"
@@ -218,6 +302,7 @@ class ProgressRing(_ProgressWidget):
         thickness: float = 6.0,
         segments: int = 48,
         sweep_stops: Sequence[GradientStop] | None = None,
+        animations: AnimationController | None = None,
         key: str | None = None,
         theme: Theme | None = None,
         opacity: float = 1.0,
@@ -240,6 +325,7 @@ class ProgressRing(_ProgressWidget):
             value=value,
             minimum=minimum,
             maximum=maximum,
+            animations=animations,
             key=key,
             opacity=opacity,
             z_index=z_index,
@@ -286,7 +372,7 @@ class ProgressRing(_ProgressWidget):
             z_index=self.z_index,
             hit_testable=False,
         )
-        sweep = self.progress * self.segments
+        sweep = self._position * self.segments
         step_angle = math.tau / self.segments
 
         track = _ring_track(self.bounds.size, self.thickness, self.segments)
@@ -304,7 +390,7 @@ class ProgressRing(_ProgressWidget):
             if not root.children:
                 radius = min(self.bounds.width, self.bounds.height) * 0.5
                 node.ring = (track_color, fill_color, min(1.0, self.thickness / radius),
-                             self.progress, self.segments)
+                             self._position, self.segments)
             root.children.append(node)
 
         for index, segment in enumerate(track):

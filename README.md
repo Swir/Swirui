@@ -162,6 +162,41 @@ color scale clockwise around the ring. Dragging the slider reveals the same
 violet, blue and mint in all three controls.
 [Watch the example on Windows](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#share-a-color-scale-with-a-progress-ring).
 
+**Animated progress on this branch.** Give a bar and ring the same
+`AnimationController` to animate both fills in one scene update per frame.
+The value, `changed` event and accessibility information update immediately.
+A new target starts from the visible fill. The theme sets the duration,
+and reduced motion makes changes instant.
+
+```python
+import swirui as ui
+from swirui.rendering import Rect
+
+app = ui.App()
+window = app.add_window(ui.Window(width=360, height=200))
+clock = ui.AnimationController(app, window)
+root = ui.Panel(bounds=Rect(0, 0, 360, 200), theme=ui.FUTURE_DARK)
+bar = ui.ProgressBar(bounds=Rect(24, 28, 312, 8), animations=clock)
+ring = ui.ProgressRing(bounds=Rect(24, 68, 96, 96), animations=clock)
+button = ui.Button("Toggle", bounds=Rect(164, 94, 172, 44))
+
+def toggle(event):
+    with ui.state_transaction():
+        bar.value = ring.value = 0 if bar.value else 85
+
+button.on("click", toggle)
+window.on("closed", lambda _: clock.dispose())
+root.add(bar, ring, button)
+ui.mount(window, root)
+app.run()
+```
+
+Use `bar.set_value(value, animate=False)` for continuous input such as a
+drag. Without a controller, changes remain instant. Run
+[`python examples/range_progress_demo.py`](examples/range_progress_demo.py),
+focus the top slider and press **Home** or **End**. Reverse direction mid-sweep,
+drag the thumb, then try **Reduce motion**.
+
 Disabled progress bars and rings keep showing how much work is complete.
 Lock a slider and its selected interval stays visible. Enabling the controls
 restores their color scale at the current value.

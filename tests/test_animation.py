@@ -13,6 +13,7 @@ from swirui import (
     State,
     Tween,
     Window,
+    computed,
     ease_in_out_cubic,
     tween_state,
 )
@@ -159,6 +160,22 @@ def test_animation_controller_is_window_scoped_and_disposable() -> None:
     assert values[-1] == pytest.approx(2.5)
     assert tween.status is AnimationStatus.CANCELLED
     assert controller.active_count == 0
+
+
+def test_frame_batching_keeps_computed_values_and_cancellation_synchronous() -> None:
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    clock = AnimationController(app, app.add_window(Window()))
+    value = State(1.0)
+    doubled = computed(lambda: value.value * 2)
+    seen: list[float] = []
+    other = Tween(0, 1, 1, lambda _: None)
+    value.subscribe(lambda _: clock.cancel(other))
+    clock.play(tween_state(value, 2, 1, on_complete=lambda: seen.append(doubled.value)))
+    clock.play(other)
+    assert clock.tick(1) == 0
+    assert seen == [4.0]
+    assert other.status is AnimationStatus.CANCELLED
+    clock.dispose()
 
 
 def test_controller_rejects_play_after_dispose() -> None:

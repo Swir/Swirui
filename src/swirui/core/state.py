@@ -45,6 +45,7 @@ def _record_dependency(source: _Dependency) -> None:
 class _BatchRuntime(local):
     def __init__(self) -> None:
         self.depth = 0
+        self.update_depth = 0
         self.flushing = False
         self.pending_notifications: dict[object, Callable[[], None]] = {}
         self.pending_computed: dict[ComputedState[Any], None] = {}
@@ -79,10 +80,31 @@ def schedule_reactive_update(key: object, callback: Callable[[], None]) -> None:
     the key so one affected retained tree is rebuilt at most once per transaction.
     """
 
-    if _defer_notifications():
+    if _defer_notifications() or _batch_runtime.update_depth:
         _batch_runtime.pending_updates.setdefault(key, callback)
         return
     callback()
+
+
+@contextmanager
+def _batch_reactive_updates() -> Iterator[None]:
+    """Coalesce frame presentation without delaying State observers or computed values."""
+    _batch_runtime.update_depth += 1
+    try:
+        yield
+    finally:
+        _batch_runtime.update_depth -= 1
+        if not _batch_runtime.update_depth and not _defer_notifications():
+            _flush_updates()
+
+
+def _flush_updates() -> None:
+    if _batch_runtime.update_depth or not _batch_runtime.pending_updates:
+        return
+    updates = tuple(_batch_runtime.pending_updates.values())
+    _batch_runtime.pending_updates.clear()
+    for callback in updates:
+        callback()
 
 
 def _flush_computed() -> None:
@@ -108,7 +130,6 @@ def _flush_batch() -> None:
         return
 
     _batch_runtime.flushing = True
-    updates: tuple[Callable[[], None], ...] = ()
     try:
         while _batch_runtime.pending_notifications or _batch_runtime.pending_computed:
             if _batch_runtime.pending_notifications:
@@ -117,13 +138,10 @@ def _flush_batch() -> None:
                 for callback in callbacks:
                     callback()
             _flush_computed()
-        updates = tuple(_batch_runtime.pending_updates.values())
-        _batch_runtime.pending_updates.clear()
     finally:
         _batch_runtime.flushing = False
 
-    for callback in updates:
-        callback()
+    _flush_updates()
 
 
 @contextmanager

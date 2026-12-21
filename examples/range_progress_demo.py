@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from swirui import (
     NEON_BLUE,
+    AnimationController,
     App,
     Checkbox,
     Label,
@@ -15,11 +16,13 @@ from swirui import (
     SilkRibbon,
     Slider,
     SurfaceStyle,
+    Switch,
     ThemeSurface,
     Window,
     mount,
     state_transaction,
 )
+from swirui.core import Event
 from swirui.rendering import Color, GradientStop, LinearGradient, Point, Rect
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -29,7 +32,10 @@ args = parser.parse_args()
 app = App("SwirUI range and progress controls")
 window = app.add_window(Window(title="SwirUI — Range and progress", width=700, height=420,
                                min_width=700, min_height=420))
+clock = AnimationController(app, window)
+window.on("closed", lambda _: clock.dispose())
 theme = replace(NEON_BLUE.with_accent("#83E6C2"), control_radius=16,
+                motion_duration=.32,
                 surface_style=SurfaceStyle(kind="glass", tint_opacity=.83, elevation=6))
 root = Panel(bounds=Rect(0, 0, 700, 420), theme=theme)
 card = ThemeSurface(bounds=Rect(30, 88, 640, 250))
@@ -53,6 +59,7 @@ progress = ProgressBar(
     bounds=Rect(54, 198, 398, 6),
     value=volume.value,
     fill_gradient=scale,
+    animations=clock,
     accessible_name="Demo progress bar",
 )
 ring = ProgressRing(
@@ -62,6 +69,7 @@ ring = ProgressRing(
     thickness=9.0,
     segments=64,
     sweep_stops=scale.stops,
+    animations=clock,
     accessible_name="Demo progress ring",
 )
 allowed = RangeSlider(
@@ -77,23 +85,37 @@ progress_value = Label("", bounds=Rect(545, 145, 63, 34), font_size=20)
 range_value = Label("", bounds=Rect(541, 239, 108, 32), font_size=18)
 disable_indicators = Checkbox("Disable indicators", bounds=Rect(475, 353, 200, 44))
 lock_sliders = Checkbox("Lock sliders", bounds=Rect(301, 353, 156, 44))
-card.add(Label("Preview progress", bounds=Rect(54, 112, 350, 34), font_size=21),
+reduced = Switch("Reduce motion", bounds=Rect(286, 106, 166, 38), font_size=15)
+card.add(Label("Preview progress", bounds=Rect(54, 112, 223, 34), font_size=21),
          volume, progress, ring, progress_value,
-         Label("Allowed range", bounds=Rect(54, 237, 350, 34), font_size=21), range_value, allowed)
+         Label("Allowed range", bounds=Rect(54, 237, 350, 34), font_size=21), range_value, allowed,
+         reduced)
 root.add(SilkRibbon(bounds=Rect(298, 0, 383, 186)),
          Label("Range and progress", bounds=Rect(30, 22, 390, 52), font_size=32),
          card,
-         Label("Tab to a handle. Adjust with arrows.",
+         Label("Home / End to jump. Drag to scrub.",
                bounds=Rect(32, 360, 263, 36), font_size=15),
          lock_sliders, disable_indicators)
 mount(window, root)
 
 
-def update_progress(*_args: object) -> None:
-    progress.value = volume.value
-    ring.value = volume.value
+def update_progress(event: Event | None = None) -> None:
+    # Ease track clicks and Home/End, but follow drags and repeated key steps directly.
+    source = event.data.get("input_event") if event else None
+    animate = source is None or source.type == "pointer_down" or (
+        source.type == "key_down" and source.data["event"].editing_key_code in (0x23, 0x24)
+    )
+    progress.set_value(volume.value, animate=animate)
+    ring.set_value(volume.value, animate=animate)
     progress_value.text = f"{volume.value:g}%"
+
+
+def update_range(*_args: object) -> None:
     range_value.text = f"{allowed.lower_value:g}–{allowed.upper_value:g}%"
+
+
+def update_motion(_event: Event) -> None:
+    root.theme = replace(theme, reduced_motion=reduced.checked)
 
 
 def update_indicators(*_args: object) -> None:
@@ -108,8 +130,10 @@ def update_sliders(*_args: object) -> None:
 
 disable_indicators.on("changed", update_indicators)
 lock_sliders.on("changed", update_sliders)
+reduced.on("changed", update_motion)
 volume.on("changed", update_progress)
-allowed.on("changed", update_progress)
+allowed.on("changed", update_range)
 update_progress()
+update_range()
 
 app.run()
