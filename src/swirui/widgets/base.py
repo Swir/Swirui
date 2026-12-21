@@ -9,7 +9,12 @@ from typing import Literal, cast
 
 from swirui.core import AccessibilityRole, Component, Event
 from swirui.rendering.geometry import CornerRadius, Point, Rect, Size
-from swirui.rendering.gradients import LinearGradient
+from swirui.rendering.gradients import (
+    LinearGradient,
+    _supports_track_palette,
+    _track_bands,
+    _TrackBand,
+)
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import ColorRole, Theme
 
@@ -49,6 +54,15 @@ def _gradient_track_fill(
     gradient: LinearGradient, key: str, track: Rect, visible: Rect, radius: CornerRadius,
 ) -> SceneNode:
     """Clip a fixed color scale to the selected part of a track."""
+    if _supports_track_palette(gradient):
+        paint = SceneNode(key, SceneNodeKind.GROUP, visible, z_index=1,
+                          clip_to_bounds=True, hit_testable=False)
+        for color, path in _track_bands(gradient, track.width, track.height, radius):
+            paint.children.append(_TrackBand(
+                key, SceneNodeKind.PATH, track, fill=color, path=path,
+                hit_testable=False, gradient=gradient if not paint.children else None,
+            ))
+        return paint
     paint = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)
     paint.bounds = visible
     for node in paint.walk():

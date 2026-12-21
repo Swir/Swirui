@@ -1,12 +1,12 @@
 """Backend-neutral gradient primitives built on SwirUI's retained GPU path pipeline.
 
-The first Visual Engine gradient slices deliberately reuse the already-verified
-filled-path renderer instead of introducing effect-specific native pipelines.
-Linear gradients are tessellated into convex projection bands. Radial gradients
+The portable path tessellates linear gradients into convex projection bands.
+The ordered GPU renderer can shade supported control tracks per pixel from
+the same gradient while retaining those bands for other renderers. Radial gradients
 are tessellated into nested convex disks over an edge-color backing rectangle.
 Mesh gradients use a rectangular color lattice sampled into retained convex
-cells. All forms therefore flow through the same clipped, HiDPI-aware native GPU
-shape batch as ordinary :class:`SceneNodeKind.PATH` content.
+cells. These shapes share the clipped, HiDPI-aware GPU batch with ordinary
+:class:`SceneNodeKind.PATH` content.
 
 Coordinates are normalized relative to the supplied bounds. ``Point(0, 0)`` is
 the top-left corner and ``Point(1, 1)`` is the bottom-right corner. Normalized
@@ -123,6 +123,36 @@ class LinearGradient:
             group.children.append(SceneNode(key=key, kind=SceneNodeKind.PATH, bounds=bounds,
                                             fill=self.color_at(offset), path=path))
         return group
+
+
+@dataclass(slots=True)
+class _TrackBand(SceneNode):
+    """Portable path for a track. Only the first band carries the complete gradient."""
+
+    gradient: LinearGradient | None = None
+
+
+def _supports_track_palette(gradient: LinearGradient) -> bool:
+    start, end = gradient.start, gradient.end
+    # The native record uses normalized f32 endpoints and strictly increasing
+    # stop offsets. Leave near-coincident values on the double-precision path.
+    return (
+        type(gradient) is LinearGradient and isinstance(gradient.stops, tuple)
+        and 2 <= len(gradient.stops) <= 32
+        and all(0 <= v <= 1 for v in (start.x, start.y, end.x, end.y))
+        and max(abs(end.x - start.x), abs(end.y - start.y)) >= 1e-5
+        and all(b.offset - a.offset >= 1e-6
+                for a, b in zip(gradient.stops, gradient.stops[1:], strict=False))
+    )
+
+
+@lru_cache(maxsize=24)
+def _track_bands(gradient: LinearGradient, width: float, height: float,
+                 radius: CornerRadius) -> tuple[tuple[Color, Path2D], ...]:
+    """Reuse immutable fallback paint while the viewport moves over a fixed track."""
+    offsets = tuple(stop.offset for stop in gradient.stops)
+    bands = _linear_bands(gradient.start, gradient.end, offsets, width, height, 64, radius)
+    return tuple((gradient.color_at(offset), path) for offset, path in bands)
 
 
 @lru_cache(maxsize=24)

@@ -162,6 +162,24 @@ color scale clockwise around the ring. Dragging the slider reveals the same
 violet, blue and mint in all three controls.
 [Watch the example on Windows](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#share-a-color-scale-with-a-progress-ring).
 
+**Try your own palette on this branch.** Run the [range demo](examples/range_progress_demo.py)
+with two to 32 hex colors (`RRGGBB` or `RRGGBBAA`). The demo spaces them evenly
+across the slider, range, bar and ring. For unequal spacing, pass your own
+`GradientStop` offsets to `LinearGradient`.
+
+```sh
+python examples/range_progress_demo.py --colors 260826 FF385F FFB530 --step 0.01
+```
+
+On Windows, the updated wgpu renderer interpolates colors per pixel on
+`Slider`, `RangeSlider` and `ProgressBar` tracks. A wide bar stays smooth,
+and dragging the handle reveals more of the same gradient. This works with
+2–32 stops and both endpoints inside the unit square. Older renderers,
+affine scenes, nearly coincident stops or endpoints, and other gradients
+keep the portable path rendering.
+
+![Horizontal and diagonal gradients on three long Windows progress bars](docs/screenshots/gradient-tracks.png)
+
 **Animated progress on this branch.** Give a bar and ring the same
 `AnimationController` to animate both fills in one scene update per frame.
 The value, `changed` event and accessibility information update immediately.

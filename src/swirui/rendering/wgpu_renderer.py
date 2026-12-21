@@ -37,10 +37,15 @@ FilledRectangle = tuple[
 # Ring headers optionally end with the RGBA values of every segment.
 RingHeader = tuple[*FilledRectangle, float, float, float]
 RingInstance = tuple[*RingHeader, *tuple[float, ...]]
+# Gradient tracks store normalized endpoints in the color lane and pairs
+# of padded offsets and RGBA colors after the material header.
+TrackHeader = tuple[*FilledRectangle, float, float, float, float]
+TrackInstance = tuple[*TrackHeader, *tuple[float, ...]]
 RectangleInstance = (
     FilledRectangle
     | tuple[*FilledRectangle, float]
     | RingInstance
+    | TrackInstance
     | tuple[*FilledRectangle, float, float, float, float]
 )
 PlainTextInstance = tuple[

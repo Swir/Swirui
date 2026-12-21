@@ -8,6 +8,7 @@ import pytest
 
 from swirui import App
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
+from swirui.rendering import Color, GradientStop
 
 
 def load_demo(monkeypatch, *args):
@@ -16,6 +17,23 @@ def load_demo(monkeypatch, *args):
     monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
     monkeypatch.setattr(App, "run", lambda self: 0)
     return run_path(str(example))
+
+
+def test_range_demo_uses_one_custom_palette_for_all_four_controls(monkeypatch):
+    colors = ("260826", "#FF385F", "FFB530CC")
+    demo = load_demo(monkeypatch, "--colors", *colors)
+    stops = tuple(GradientStop(i / 2, Color.from_hex(c)) for i, c in enumerate(colors))
+    with demo["app"]:
+        for name in ("volume", "progress", "allowed"):
+            assert demo[name].fill_gradient.stops == stops
+        assert demo["ring"].sweep_stops == stops
+
+
+@pytest.mark.parametrize("colors", [("FFFFFF",), ("112233", "xyz"), ("000000",) * 33])
+def test_range_demo_rejects_invalid_colors_before_startup(monkeypatch, colors):
+    with pytest.raises(SystemExit) as exc:
+        load_demo(monkeypatch, "--colors", *colors)
+    assert exc.value.code == 2
 
 
 def test_range_demo_centers_fractional_progress_and_anchors_interval_values(monkeypatch):

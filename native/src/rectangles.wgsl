@@ -8,7 +8,7 @@ struct RectInstance {
     color: vec4<f32>,
     radii: vec4<f32>,
     clip: vec4<f32>,
-    material: vec4<f32>, // outline in pixels, reflection strength, normalized tilt X and Y
+    material: vec4<f32>, // outline, reflection, tilt XY or a tagged ring / track payload
 };
 
 @group(0) @binding(0)
@@ -18,7 +18,7 @@ var<uniform> frame: FrameUniforms;
 var<storage, read> rectangles: array<RectInstance>;
 
 @group(0) @binding(2)
-var<storage, read> ring_colors: array<vec4<f32>>;
+var<storage, read> palette: array<vec4<f32>>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -158,11 +158,35 @@ fn progress_ring(input: VertexOutput) -> vec4<f32> {
         // The flat material lane gives the first RGBA entry for this ring.
         let base = u32(-2.0 - input.material.w);
         let segment = min(u32(angle / step), u32(input.material.z) - 1u);
-        fill = ring_colors[base + segment];
+        fill = palette[base + segment];
     }
     let alpha = mix(track.a, fill.a, amount);
     let rgb = mix(track.rgb * track.a, fill.rgb * fill.a, amount);
     return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage);
+}
+
+// The instance spans the full track. Clipping reveals a portion of the same
+// gradient as either endpoint moves. Match the retained straight RGBA mix.
+fn track_gradient(input: VertexOutput) -> vec4<f32> {
+    let uv = input.local / input.size;
+    let axis = input.color.zw - input.color.xy;
+    let t = dot(uv - input.color.xy, axis) / dot(axis, axis);
+    let base = u32(input.material.w - 2.0);
+    let count = u32(input.material.z);
+    var offset = palette[base].x;
+    var color = palette[base + 1u];
+    for (var i = 1u; i < count; i++) {
+        let index = base + 2u * i;
+        let next_offset = palette[index].x;
+        let next_color = palette[index + 1u];
+        if t <= next_offset {
+            let fraction = saturate((t - offset) / (next_offset - offset));
+            return mix(color, next_color, fraction);
+        }
+        offset = next_offset;
+        color = next_color;
+    }
+    return color;
 }
 
 @fragment
@@ -191,6 +215,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         return progress_ring(input);
     }
     var coverage = 1.0 - smoothstep(-aa.x, aa.x, distance);
+    if input.material.w >= 2.0 {
+        let fill = track_gradient(input);
+        return vec4<f32>(fill.rgb, fill.a * coverage);
+    }
     if width > 0.0 {
         let inner_coverage = 1.0 - smoothstep(-aa.y, aa.y, inner_distance);
         coverage = max(coverage - inner_coverage, 0.0);

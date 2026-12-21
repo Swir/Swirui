@@ -27,7 +27,13 @@ from swirui.rendering import Color, GradientStop, LinearGradient, Point, Rect
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--step", type=float, default=1, help="Step size for the progress slider.")
+parser.add_argument(
+    "--colors", nargs="+", type=Color.from_hex, metavar="HEX",
+    help="Share 2 to 32 evenly spaced colors (RRGGBB or RRGGBBAA) across the four controls.",
+)
 args = parser.parse_args()
+if args.colors and not 2 <= len(args.colors) <= 32:
+    parser.error("--colors requires 2 to 32 colors")
 
 app = App("SwirUI range and progress controls")
 window = app.add_window(Window(title="SwirUI — Range and progress", width=700, height=420,
@@ -39,12 +45,15 @@ theme = replace(NEON_BLUE.with_accent("#83E6C2"), control_radius=16,
                 surface_style=SurfaceStyle(kind="glass", tint_opacity=.83, elevation=6))
 root = Panel(bounds=Rect(0, 0, 700, 420), theme=theme)
 card = ThemeSurface(bounds=Rect(30, 88, 640, 250))
-scale = LinearGradient(
-    Point(0, .5), Point(1, .5),
-    (GradientStop(0, Color.from_hex("#9234ED")),
-     GradientStop(.48, Color.from_hex("#187BD8")),
-     GradientStop(1, Color.from_hex("#14D789"))),
+stops = (
+    GradientStop(0, Color.from_hex("#9234ED")),
+    GradientStop(.48, Color.from_hex("#187BD8")),
+    GradientStop(1, Color.from_hex("#14D789")),
 )
+if args.colors:
+    last = len(args.colors) - 1
+    stops = tuple(GradientStop(i / last, color) for i, color in enumerate(args.colors))
+scale = LinearGradient(Point(0, .5), Point(1, .5), stops)
 
 volume = Slider(
     key="volume",

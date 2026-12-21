@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from struct import pack
 from typing import Any, cast
 
 from swirui.core import Component
@@ -10,6 +11,7 @@ from swirui.window import Window
 
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
+from .gradients import _TrackBand
 from .scene import Scene, SceneNodeKind, _RingWedge
 from .wgpu_renderer import (
     ImageInstance,
@@ -18,6 +20,8 @@ from .wgpu_renderer import (
     RingInstance,
     ShapeVertex,
     TextInstance,
+    TrackHeader,
+    TrackInstance,
 )
 
 OrderedPayload = tuple[
@@ -124,6 +128,7 @@ class WgpuRenderer(_AffineTextRenderer):
         needs_ordering = False
         native_rings = getattr(self._native, "supports_progress_rings", False)
         native_sweeps = getattr(self._native, "supports_gradient_progress_rings", False)
+        native_tracks = getattr(self._native, "supports_gradient_tracks", False)
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -134,6 +139,11 @@ class WgpuRenderer(_AffineTextRenderer):
 
         for node, opacity, inherited_clip in scene.walk_composited():
             ring = None
+            gradient = None
+            if native_tracks and isinstance(node, _TrackBand):
+                gradient = node.gradient
+                if gradient is None:
+                    continue
             if (native_rings and isinstance(node, _RingWedge)
                     and (not node.sweep or native_sweeps)):
                 ring = node.ring
@@ -151,11 +161,36 @@ class WgpuRenderer(_AffineTextRenderer):
                 continue
             if node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP) and node.fill is None:
                 continue
-            rank = 0 if ring is not None else _RANK[node.kind]
+            rank = 0 if ring is not None or gradient is not None else _RANK[node.kind]
             if rank < previous_rank:
                 split(None)
                 needs_ordering = True
             previous_rank = rank
+            if gradient is not None:
+                # Use the entire track for the color scale and only the inherited
+                # clip for the selected interval, including both RangeSlider ends.
+                needs_ordering = True
+                b, scale = node.bounds, window.scale
+                edges = self._clip_tuple(clip, scale)
+                # The final animation step towards zero can have distinct edges
+                # in Python that collapse to an invalid empty native f32 clip.
+                left, top, right, bottom = (pack("f", v) for v in edges)
+                if left == right or top == bottom:
+                    continue
+                radius = min(b.width, b.height) * scale * .5
+                start, end = gradient.start, gradient.end
+                track_header: TrackHeader = (
+                    b.x * scale, b.y * scale, b.width * scale, b.height * scale,
+                    start.x, start.y, end.x, end.y, radius, radius, radius, radius,
+                    *edges, 0., 0., float(len(gradient.stops)), 2.,
+                )
+                stops = tuple(
+                    channel for stop in gradient.stops
+                    for channel in (stop.offset, 0., 0., 0., stop.color.r, stop.color.g,
+                                    stop.color.b, stop.color.a * opacity)
+                )
+                rectangles[-1].append(cast(TrackInstance, track_header + stops))
+                continue
             if ring is not None:
                 # Keep this payload even for an isolated ring. Only the ordered
                 # compositor substitutes the whole set of retained fallback paths.

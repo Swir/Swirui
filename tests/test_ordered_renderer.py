@@ -2,11 +2,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from swirui import ProgressRing, Window
+from swirui import ProgressBar, ProgressRing, RangeSlider, Slider, Window
 from swirui.rendering import (
     BackdropBlur,
     Color,
     GradientStop,
+    LinearGradient,
     Path2D,
     Point,
     Rect,
@@ -172,3 +173,83 @@ def test_gradient_ring_keeps_fixed_palette_across_partial_and_disabled_sweeps(si
     assert batch() == full
     ring.sweep_stops = None
     assert len(batch()) == 19
+
+
+def test_gradient_bar_keeps_full_axis_and_combines_scale_clip_opacity_and_order():
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))
+    window = Window(width=200, height=120)
+    window._set_scale(2)
+    gradient = LinearGradient(Point(0, 1), Point(1, 0), (
+        GradientStop(.1, Color(1, 0, 0, .5)),
+        GradientStop(.4, Color(0, 1, 0)),
+        GradientStop(.9, Color(0, 0, 1, .25)),
+    ))
+    bar = ProgressBar(bounds=Rect(40, 20, 80, 12), value=62.5, fill_gradient=gradient, opacity=.5)
+    bar.visual_scale = 1.5
+    clip = SceneNode("clip", SceneNodeKind.GROUP, Rect(30, 19, 95, 14),
+                     opacity=.25, clip_to_bounds=True)
+    clip.add(compile_component_scene(bar, width=200, height=120).root)
+    scene = _scene()
+    scene.root.children[1] = clip
+    entry = renderer._ordered_payload(window, scene)
+    assert renderer._ordered_payload(window, scene) is entry
+    rectangles, _, _, paths, boundaries = entry.payload
+    assert [len(batch) for batch in rectangles] == [0, 2, 1]
+    assert [len(batch) for batch in paths] == [3, 0, 0] and boundaries == [None, None]
+    assert rectangles[1][1] == pytest.approx((
+        40, 34, 240, 36, 0, 1, 1, 0, 18, 18, 18, 18,
+        60, 38, 190, 66, 0, 0, 3, 2,
+        .1, 0, 0, 0, 1, 0, 0, .0625,
+        .4, 0, 0, 0, 0, 1, 0, .125,
+        .9, 0, 0, 0, 0, 0, 1, .03125,
+    ))
+
+
+def test_gradient_bar_omits_clip_that_collapses_at_native_precision():
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))
+    gradient = LinearGradient.two_color(Color(1, 0, 0), Color(0, 0, 1))
+    bar = ProgressBar(bounds=Rect(100, 20, 200, 10), value=1e-6, fill_gradient=gradient)
+    scene = Scene(320, 240, bar.build_scene_node())
+    rectangles, _, _, paths, _ = renderer._ordered_payload(Window(), scene).payload
+    assert len(rectangles[0]) == 1  # The base track remains visible.
+    assert paths == [[]]
+
+
+@pytest.mark.parametrize("count", [2, 32])
+def test_slider_tracks_share_the_full_scale_but_clip_at_their_handles(count):
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))
+    stops = tuple(GradientStop(i / (count - 1), Color(1, 0, 0)) for i in range(count))
+    gradient = LinearGradient(Point(0, .5), Point(1, .5), stops)
+    bounds = Rect(10, 20, 218, 40)
+    single = Slider(bounds=bounds, value=80, fill_gradient=gradient)
+    interval = RangeSlider(bounds=bounds, lower_value=20, upper_value=80, fill_gradient=gradient)
+    for control, left in ((single, 19), (interval, 59)):
+        scene = Scene(260, 90, control.build_scene_node())
+        rectangles, _, _, paths, boundaries = renderer._ordered_payload(Window(), scene).payload
+        assert paths == [[]] and not boundaries
+        track, = (r for r in rectangles[0] if len(r) == 20 + 8 * count)
+        assert track[:4] == (19, 37, 200, 6)
+        assert track[12:16] == (left, 37, 179, 43)
+
+
+@pytest.mark.parametrize("case", ["legacy", "outside", "excess", "near_stops", "ordinary"])
+def test_gradient_fallback_preserves_all_paths(case):
+    native = object() if case == "legacy" else SimpleNamespace(supports_gradient_tracks=True)
+    renderer = WgpuRenderer(native_module=native)
+    count = 33 if case == "excess" else 2
+    stops = tuple(GradientStop(i / (count - 1), Color(0, 0, 1)) for i in range(count))
+    if case == "near_stops":
+        stops = (stops[0], GradientStop(1 - 1e-9, Color(1, 0, 0)), stops[1])
+    start = Point(-.25 if case == "outside" else 0, .5)
+    gradient = LinearGradient(start, Point(1, .5), stops)
+    bounds = Rect(0, 0, 140, 12)
+    if case == "ordinary":
+        paint = gradient.to_scene_node("paint", bounds)
+    else:
+        paint = ProgressBar(bounds=bounds, value=50, fill_gradient=gradient).build_scene_node()
+    scene = _scene()
+    scene.root.children[0] = paint
+    rectangles, _, _, paths, _ = renderer._ordered_payload(Window(), scene).payload
+    expected = sum(len(n.path.triangulate()) for n in paint.walk() if n.path)
+    assert len(paths[0]) == expected * 3 > 0
+    assert all(len(r) <= 20 for batch in rectangles for r in batch)
