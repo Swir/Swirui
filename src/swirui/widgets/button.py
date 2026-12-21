@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from swirui.core import AccessibilityRole, Event
 from swirui.rendering.geometry import Color, CornerRadius, Rect, Size
@@ -11,13 +11,13 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, ButtonVariant, Theme
 
 from .base import ThemeStyle
-from .measurement import measure_text_block
+from .measurement import TextAlign, measure_text_block, validate_text_align
 from .pressable import _PressableWidget
 
 if TYPE_CHECKING:
     from swirui.window import Window
 
-ButtonTextAlign = Literal["auto", "left", "center", "right"]
+ButtonTextAlign = TextAlign
 
 _DEFAULT_BACKGROUND = Color.from_hex("#087FCE")
 _DEFAULT_HOVER_BACKGROUND = Color.from_hex("#0A98F0")
@@ -86,7 +86,7 @@ class Button(_PressableWidget):
             foreground = foreground or theme.text_color("on_accent" if primary else "text")
         self._theme = theme
         self._text = str(text)
-        self._text_align = self._validate_text_align(text_align)
+        self._text_align = validate_text_align(text_align)
         self._label_width_key: tuple[object, ...] | None = None
         self._label_width = 0.0
         self._background = background or _DEFAULT_BACKGROUND
@@ -201,18 +201,12 @@ class Button(_PressableWidget):
 
     @text_align.setter
     def text_align(self, value: ButtonTextAlign) -> None:
-        align = self._validate_text_align(value)
+        align = validate_text_align(value)
         if align != self._text_align:
             self._text_align = align
             if align == "auto":
                 self._label_width_key = None
             self.invalidate(reason="text_align")
-
-    @staticmethod
-    def _validate_text_align(value: ButtonTextAlign) -> ButtonTextAlign:
-        if value not in ("auto", "left", "center", "right"):
-            raise ValueError("text_align must be auto, left, center or right.")
-        return value
 
     def on_unmount(self, window: Window) -> None:
         self._label_width_key = None

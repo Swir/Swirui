@@ -150,7 +150,7 @@ class Karta:
             name, bounds=BOX, font_size=33, min_font_size=20, font_family="Segoe UI Semibold"
         )
         self.caption = ui.Label("Poświata", bounds=BOX, font_size=15)
-        self.level = ui.Label("", bounds=BOX, font_size=15, min_font_size=12)
+        self.level = ui.Label("", bounds=BOX, font_size=15, min_font_size=12, text_align="right")
         self.slider = ui.Slider(
             bounds=BOX,
             minimum=0,
@@ -253,7 +253,7 @@ class Karta:
             self.name_label.font_size = 21
             self.name_label.bounds = Rect(x, y + h - 120, width, 28)
             self.caption.bounds = Rect(x, y + h - 91, width - 48, 20)
-            self.level.bounds = Rect(x + width - 44, y + h - 91, 50, 20)
+            self.level.bounds = Rect(x + width - 44, y + h - 91, 44, 20)
             self.slider.bounds = Rect(x, y + h - 70, width, 22)
             self.edit.bounds = Rect(x, y + h - 42, width, 32)
             return
@@ -265,7 +265,7 @@ class Karta:
         self.name_label.bounds = Rect(x, y + h - 175 - 78 * room, width, 42 + 14 * room)
         top = y + h - 123 - 54 * room
         self.caption.bounds = Rect(x, top, width - 48, 22)
-        self.level.bounds = Rect(x + width - 44, top, 50, 22)
+        self.level.bounds = Rect(x + width - 44, top, 44, 22)
         self.slider.bounds = Rect(x, top + 23 + 3 * room, width, 26 + 10 * room)
         self.edit.bounds = Rect(x, y + h - pad - 38 - 10 * room, width, 38 + 10 * room)
 

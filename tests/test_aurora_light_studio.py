@@ -72,6 +72,8 @@ def test_cards_fit_the_preview_and_keep_separate_edit_targets(studio, size):
             assert face.x <= b.x < b.right <= face.right
             assert face.y <= b.y < b.bottom <= face.bottom
         assert card.caption.bounds.right < card.level.bounds.x
+        line = card.level.build_scene_node().children[0]
+        assert line.bounds.right == pytest.approx(card.slider.bounds.right)
         assert card.level.bounds.bottom <= card.slider.bounds.y
         assert card.slider.bounds.bottom < card.edit.bounds.y
         button = card.edit.bounds

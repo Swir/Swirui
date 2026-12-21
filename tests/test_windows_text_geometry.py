@@ -111,6 +111,37 @@ def test_action_labels_and_icons_center_their_ink_on_wgpu(record_property):
         app.stop()
 
 
+def test_native_aligned_labels_keep_decimals_and_rtl_on_one_line():
+    renderer = WgpuRenderer(background=Color(0, 0, 0))
+    app = App(platform_backend=Win32PlatformBackend(), renderer=renderer)
+    window = app.add_window(Window(width=320, height=200))
+    label = Label("0%", bounds=Rect(61, 32, 78, 108), font_size=20, min_font_size=12,
+                  text_align="center", vertical_align="center", clip_to_bounds=True)
+    mount(window, label)
+    try:
+        app.start()
+        app.process_events()
+        context = renderer._contexts[window.native_handle.value]
+        scale = window.scale
+        for text in ("0%", "100%", "88.88%", "99.9999%", "שלום"):
+            label.text = text
+            renderer.render(window, label)
+            width, height, pixels = context.read_scene_rgba()
+            points = [(i % width, i // width) for i in range(width * height)
+                      if pixels[i * 4] > 160]
+            xs, ys = zip(*points, strict=True)
+            line = label.build_scene_node().children[0]
+            assert (min(xs) + max(xs) + 1) / 2 == pytest.approx(100 * scale, abs=3 * scale)
+            assert (min(ys) + max(ys) + 1) / 2 == pytest.approx(86 * scale, abs=3 * scale)
+            # A wrapped or clipped percent sign loses more than the side bearings.
+            assert max(xs) - min(xs) + 1 >= line.bounds.width * scale - 7 * scale
+            assert max(ys) - min(ys) < line.font_size * scale
+            if text == "99.9999%":
+                assert line.font_size < label.font_size
+    finally:
+        app.stop()
+
+
 @pytest.mark.parametrize("scale", [1.0, 1.5, 2.0])
 def test_shaped_carets_follow_real_rasterized_proportional_text(scale):
     import _swirui_native as native

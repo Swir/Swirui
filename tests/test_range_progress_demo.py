@@ -10,12 +10,36 @@ from swirui import App
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
 
 
-def test_range_demo_eases_jumps_and_tracks_repeating_keys(monkeypatch):
+def load_demo(monkeypatch, *args):
     example = Path(__file__).parents[1] / "examples" / "range_progress_demo.py"
-    monkeypatch.setattr(sys, "argv", [str(example)])
+    monkeypatch.setattr(sys, "argv", [str(example), *args])
     monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
     monkeypatch.setattr(App, "run", lambda self: 0)
-    demo = run_path(str(example))
+    return run_path(str(example))
+
+
+def test_range_demo_centers_fractional_progress_and_anchors_interval_values(monkeypatch):
+    demo = load_demo(monkeypatch, "--step", "0.01")
+    dial = demo["ring"].bounds
+    label = demo["progress_value"]
+    with demo["app"]:
+        for value in (0, 9, 50, 88.88, 100):
+            demo["volume"].value = value
+            line = label.build_scene_node().children[0]
+            assert line.text == label.accessible_name == f"{value:g}%"
+            box = line.bounds
+            assert box.x + box.width / 2 == pytest.approx(dial.x + dial.width / 2)
+            assert box.y + box.height / 2 == pytest.approx(dial.y + dial.height / 2)
+            assert box.height == line.font_size * 1.25 and box.width <= dial.width - 30
+        interval = demo["range_value"]
+        for low in (0, 25, 75):
+            demo["allowed"].lower_value = low
+            line = interval.build_scene_node().children[0]
+            assert line.bounds.right == pytest.approx(interval.bounds.right)
+
+
+def test_range_demo_eases_jumps_and_tracks_repeating_keys(monkeypatch):
+    demo = load_demo(monkeypatch)
     clock, window, volume = demo["clock"], demo["window"], demo["volume"]
     bar, ring = demo["progress"], demo["ring"]
 

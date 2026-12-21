@@ -65,7 +65,9 @@ class FocusApp(ui.App):
         self.ring = ui.ProgressRing(
             bounds=BOX, value=100, thickness=10, segments=128, accessible_name="Pozostały czas"
         )
-        self.time_label = ui.Label("25:00", bounds=BOX, font_family="Consolas", font_size=50)
+        self.time_label = ui.Label(
+            "25:00", bounds=BOX, font_family="Consolas", font_size=50, text_align="center"
+        )
         self.state = ui.Label("Czas na skupienie", bounds=BOX, font_size=28,
                               font_family="Segoe UI Semibold", min_font_size=18)
         self.card.add(self.ring, self.time_label, self.state)
@@ -229,7 +231,8 @@ class FocusApp(ui.App):
             self.card.bounds = Rect(x, y, width, height)
             self.ring.bounds = Rect(cx - diameter / 2, cy - diameter / 2, diameter, diameter)
             self.time_label.font_size = size
-            self.time_label.bounds = Rect(cx - 1.38 * size, cy - .56 * size, 3 * size, 72)
+            # Keep the optical baseline of the Consolas digits on the dial.
+            self.time_label.bounds = Rect(self.ring.bounds.x, cy - .56 * size, diameter, 72)
             self.state.font_size = round(23 + 5 * room)
             self.state.bounds = Rect(right, y + 9 + 22 * room, 280, 42)
             for i, preset in enumerate(self.presets.values()):

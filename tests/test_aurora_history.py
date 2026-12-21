@@ -368,6 +368,19 @@ def test_history_never_overwrites_name_or_partial_hex_and_is_bounded(editor):
     assert editor.tint.value == 7 and editor.hex_input.value == "#A4"
 
 
+def test_editor_setting_values_share_the_slider_edge_across_panels(editor):
+    for size in ((600, 280), (1110, 706)):
+        editor.window.resize(*size)
+        for _, panel in editor.panels:
+            editor.show_panel(panel)
+            for title, value, slider, _ in editor.fields.values():
+                if value.parent is panel:
+                    line = value.build_scene_node().children[0]
+                    assert line.text == value.text
+                    assert title.bounds.right < line.bounds.x
+                    assert line.bounds.right == pytest.approx(slider.bounds.right)
+
+
 def test_history_toolbar_focus_stays_on_enabled_actions_and_fits_after_resize(editor):
     toolbar = (editor.undo_button, editor.redo_button, editor.background_button, editor.open_button)
     editor.tint.value = 38

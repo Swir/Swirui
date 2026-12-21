@@ -178,24 +178,39 @@ clock = ui.AnimationController(app, window)
 root = ui.Panel(bounds=Rect(0, 0, 360, 200), theme=ui.FUTURE_DARK)
 bar = ui.ProgressBar(bounds=Rect(24, 28, 312, 8), animations=clock)
 ring = ui.ProgressRing(bounds=Rect(24, 68, 96, 96), animations=clock)
+percent = ui.Label(
+    "0%", bounds=ring.bounds, font_size=20,
+    text_align="center", vertical_align="center",
+)
 button = ui.Button("Toggle", bounds=Rect(164, 94, 172, 44))
 
 def toggle(event):
     with ui.state_transaction():
         bar.value = ring.value = 0 if bar.value else 85
+        percent.text = f"{ring.progress:.0%}"
 
 button.on("click", toggle)
 window.on("closed", lambda _: clock.dispose())
-root.add(bar, ring, button)
+root.add(bar, ring, percent, button)
 ui.mount(window, root)
 app.run()
 ```
 
 Use `bar.set_value(value, animate=False)` for continuous input such as a
 drag. Without a controller, changes remain instant. Run
-[`python examples/range_progress_demo.py`](examples/range_progress_demo.py),
+[`python examples/range_progress_demo.py --step 0.01`](examples/range_progress_demo.py),
 focus the top slider and press **Home** or **End**. Reverse direction mid-sweep,
 drag the thumb, then try **Reduce motion**.
+
+`Label` and `Text` can center a changing number inside a dial or line up a
+column of values with `text_align="right"`. Horizontal choices are `auto`
+(the default), `left`, `center` and `right`. Set `vertical_align` to `top`
+(the default), `center` or `bottom` to position the line box. For a long
+percentage, set `min_font_size` to fit the text before aligning it. Explicit
+line breaks and text that still exceeds the available width keep the full
+label box for wrapping and clipping.
+
+![A centered 88.88% readout and a right-aligned interval on Windows](docs/screenshots/aligned-progress.png)
 
 Disabled progress bars and rings keep showing how much work is complete.
 Lock a slider and its selected interval stays visible. Enabling the controls

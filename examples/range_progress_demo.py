@@ -81,8 +81,11 @@ allowed = RangeSlider(
     fill_gradient=scale,
     accessible_name="Allowed range",
 )
-progress_value = Label("", bounds=Rect(545, 145, 63, 34), font_size=20)
-range_value = Label("", bounds=Rect(541, 239, 108, 32), font_size=18)
+progress_value = Label(
+    "", bounds=Rect(ring.bounds.x + 15, ring.bounds.y, ring.bounds.width - 30, ring.bounds.height),
+    font_size=20, min_font_size=12, text_align="center", vertical_align="center",
+)
+range_value = Label("", bounds=Rect(495, 239, 120, 32), font_size=18, text_align="right")
 disable_indicators = Checkbox("Disable indicators", bounds=Rect(475, 353, 200, 44))
 lock_sliders = Checkbox("Lock sliders", bounds=Rect(301, 353, 156, 44))
 reduced = Switch("Reduce motion", bounds=Rect(286, 106, 166, 38), font_size=15)

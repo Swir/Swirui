@@ -785,6 +785,7 @@ class Aurora:
     def setting(self, parent, title, initial, low, high, unit="", *, step=1):
         title_label = label(title, 16, bold=True)
         value_label = label(f"{initial}{unit}", 15, muted=True)
+        value_label.text_align = "right"
         slider = Slider(
             bounds=EMPTY, minimum=low, maximum=high, step=step, value=initial, accessible_name=title
         )
@@ -1197,7 +1198,7 @@ class Aurora:
             for title, value, slider, _ in self.sliders:
                 y += gap
                 title.bounds = Rect(x, y, width - 75, row_height)
-                value.bounds = Rect(x + width - 50, y, 56, row_height)
+                value.bounds = Rect(x + width - 56, y, 56, row_height)
                 slider.bounds = Rect(x, y + row_height + 2, width, track_height)
             # Reserve a full row for presets even when their caption is taller
             # than the gap between slider tracks.
