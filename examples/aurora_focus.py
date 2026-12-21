@@ -153,9 +153,13 @@ class FocusApp(ui.App):
             return
         with ui.state_transaction():
             self.path, self.package = path, package
-            if not (refresh and self.light.enabled and has_pair(package)):
-                self.light.checked = package.default_theme == "light"
-            self.appearance()
+            preserve = refresh and self.light.enabled and has_pair(package)
+            light = self.light.checked if preserve else package.default_theme == "light"
+            if light != self.light.checked:
+                # The changed listener already applies the new package and gradient.
+                self.light.checked = light
+            else:
+                self.appearance()
             self.note.text = f"Motyw    /    {package.name}"
 
     def reset(self, minutes):

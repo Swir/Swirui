@@ -326,3 +326,32 @@ def test_duration_preset_accessibility_tracks_selection(focus, tmp_path):
     focus.package.save(path)
     focus.load_theme(path)
     assert_selection(50)
+
+
+@pytest.mark.parametrize("refresh", [False, True])
+@pytest.mark.parametrize("default", ["light", "custom"])
+def test_loading_theme_refreshes_gradient_only_once(
+    focus, tmp_path, monkeypatch, refresh, default
+):
+    focus.gradient.checked = True
+    focus.play.emit("click")
+    deadline = focus.deadline
+    package = focus.package
+    themes = {**package.themes, "light": package.themes["light"].with_accent("#A75220")}
+    if default == "custom":
+        focus.light.checked = True
+        themes = {"custom": themes["light"]}
+    edited = replace(package, themes=themes, default_theme=default)
+    path = tmp_path / "gradient-theme.json"
+    edited.save(path)
+    recolor = Mock(wraps=focus.recolor_ring)
+    monkeypatch.setattr(focus, "recolor_ring", recolor)
+    focus.load_theme(path, refresh=refresh)
+    expected = themes["dark"] if refresh and default == "light" else edited.default
+    assert focus.root.theme == expected
+    assert focus.ring.sweep_stops[0].color == expected.surface_color("accent")
+    assert focus.deadline == deadline
+    assert recolor.call_count == 1
+    recolor.reset_mock()
+    focus.load_theme(path, refresh=refresh)
+    assert focus.root.theme == expected and recolor.call_count == 1
