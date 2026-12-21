@@ -103,6 +103,54 @@ struct BlurLevel {
     vertical_params: wgpu::Buffer,
 }
 
+#[derive(Clone, Copy)]
+struct BlurRegion {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+}
+
+impl BlurRegion {
+    fn new(
+        (width, height): (u32, u32),
+        backdrop: Option<[f32; 4]>,
+        radius: f32,
+        coarsest: usize,
+    ) -> Self {
+        let Some([x, y, w, h]) = backdrop else {
+            return Self {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            };
+        };
+        // Keep the Gaussian support plus a conservative four coarse texels
+        // for prefiltering, fractional samples, reconstruction and compositing.
+        let margin = radius.ceil() as u32 + (4 << coarsest);
+        Self {
+            left: (x.floor() as u32).saturating_sub(margin),
+            top: (y.floor() as u32).saturating_sub(margin),
+            right: ((x + w).ceil() as u32).saturating_add(margin).min(width),
+            bottom: ((y + h).ceil() as u32).saturating_add(margin).min(height),
+        }
+    }
+
+    fn scissor(self, level: usize) -> [u32; 4] {
+        // Round outwards without shifting the origin of the sampling grid.
+        let scale = 1 << level;
+        let x = self.left / scale;
+        let y = self.top / scale;
+        [
+            x,
+            y,
+            self.right.div_ceil(scale) - x,
+            self.bottom.div_ceil(scale) - y,
+        ]
+    }
+}
+
 pub(crate) struct SeparableBlur {
     levels: Vec<BlurLevel>,
     output_target: OffscreenRenderTarget,
@@ -299,17 +347,22 @@ impl SeparableBlur {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         radius_pixels: f32,
+        backdrop: Option<[f32; 4]>,
     ) -> &wgpu::TextureView {
         let mut size = self.output_target.size();
         let (depth, mix) = blur_plan(radius_pixels);
         let coarsest = depth + usize::from(mix > 0.0);
+        let region = BlurRegion::new(size, backdrop, radius_pixels, coarsest);
+        if region.left >= region.right || region.top >= region.bottom {
+            return self.output_target.view();
+        }
         // Prefilter before either vertical pass overwrites its reduced input.
         for index in 0..coarsest {
             size = (size.0.div_ceil(2), size.1.div_ceil(2));
             if self.levels.len() == index + 1 {
                 self.add_level(device, size, None);
             }
-            self.encode_pass(
+            Self::encode_pass(
                 &self.downsample,
                 encoder,
                 self.levels[index + 1]
@@ -319,6 +372,7 @@ impl SeparableBlur {
                     .view(),
                 &self.levels[index].horizontal_bind_group,
                 "SwirUI blur prefilter",
+                region.scissor(index + 1),
                 None,
             );
         }
@@ -330,32 +384,35 @@ impl SeparableBlur {
             queue.write_buffer(&level.horizontal_params, 0, &floats_to_bytes(&params));
             params[0] = 1.0; // Vertical axis, same kernel.
             queue.write_buffer(&level.vertical_params, 0, &floats_to_bytes(&params));
-            self.encode_pass(
+            Self::encode_pass(
                 &self.pipeline,
                 encoder,
                 level.ping_target.view(),
                 &level.horizontal_bind_group,
                 "SwirUI horizontal blur pass",
+                region.scissor(index),
                 None,
             );
-            self.encode_pass(
+            Self::encode_pass(
                 &self.pipeline,
                 encoder,
                 level.reduced.as_ref().unwrap_or(&self.output_target).view(),
                 &level.vertical_bind_group,
                 "SwirUI vertical blur pass",
+                region.scissor(index),
                 if index == 0 { overlay } else { None },
             );
             if index > depth {
                 // The horizontal binding now reads the completed coarser image.
-                overlay = Some((&level.horizontal_bind_group, mix));
+                overlay = Some((&self.blend_upsample, &level.horizontal_bind_group, mix));
             } else if index > 0 {
-                self.encode_pass(
+                Self::encode_pass(
                     &self.upsample,
                     encoder,
                     self.output_target.view(),
                     &level.horizontal_bind_group,
                     "SwirUI blur reconstruction",
+                    region.scissor(0),
                     overlay,
                 );
             }
@@ -372,13 +429,13 @@ impl SeparableBlur {
     }
 
     fn encode_pass(
-        &self,
         pipeline: &wgpu::RenderPipeline,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         bind_group: &wgpu::BindGroup,
         label: &'static str,
-        overlay: Option<(&wgpu::BindGroup, f32)>,
+        [x, y, width, height]: [u32; 4],
+        overlay: Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, f32)>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
@@ -396,13 +453,14 @@ impl SeparableBlur {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        pass.set_scissor_rect(x, y, width, height);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, bind_group, &[]);
         pass.draw(0..3, 0..1);
-        if let Some((coarse, mix)) = overlay {
+        if let Some((blend, coarse, mix)) = overlay {
             // Blend in the final full-resolution pass, with no third render target.
             let t = f64::from(mix);
-            pass.set_pipeline(&self.blend_upsample);
+            pass.set_pipeline(blend);
             pass.set_blend_constant(wgpu::Color {
                 r: t,
                 g: t,
@@ -813,6 +871,17 @@ mod tests {
             assert_eq!(params[3], (radius / params[1] / 2.0).ceil());
             assert!(params[3] <= BLUR_PAIRS as f32);
         }
+    }
+
+    #[test]
+    fn blur_region_includes_filter_support_and_rounds_outwards_on_odd_levels() {
+        let region = BlurRegion::new((501, 247), Some([79.8, 180.5, 120.6, 60.0]), 10.5, 1);
+        assert_eq!(region.scissor(0), [60, 161, 160, 86]);
+        assert_eq!(region.scissor(1), [30, 80, 80, 44]);
+        let clipped = BlurRegion::new((501, 247), Some([-10.0, -5.0, 50.0, 40.0]), 8.0, 0);
+        assert_eq!(clipped.scissor(0), [0, 0, 52, 47]);
+        let entire = BlurRegion::new((501, 247), None, 48.0, 3);
+        assert_eq!(entire.scissor(3), [0, 0, 63, 31]);
     }
 
     #[test]

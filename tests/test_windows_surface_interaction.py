@@ -120,6 +120,54 @@ def test_glass_blur_stays_continuous_across_resolution_changes(monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_small_glass_preserves_blur_samples_outside_its_bounds(monkeypatch):
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    monkeypatch.setattr(app.platform_backend, "show_window", lambda handle: None)
+    window = app.add_window(Window(width=321, height=241))
+    root = Panel(bounds=Rect(0, 0, 321, 241), background=Color(0, 0, 0))
+    small = Rect(113, 87, 95, 67)
+    glass = ThemeSurface(
+        bounds=small, theme=replace(FUTURE_DARK, control_radius=0),
+        style=SurfaceStyle(kind="glass", elevation=0, tint_opacity=0, border_width=0),
+    )
+    # Each strip sits one logical pixel beyond an edge of the smaller glass.
+    root.add(
+        Panel(bounds=Rect(95, 90, 17, 60), background=Color(1, 0, 0)),
+        Panel(bounds=Rect(209, 90, 17, 60), background=Color(0, 0, 1)),
+        Panel(bounds=Rect(124, 69, 72, 17), background=Color(0, 1, 0)),
+        Panel(bounds=Rect(124, 155, 72, 17), background=Color(1, 1, 0)),
+        Panel(bounds=Rect(157, 117, 6, 6), background=Color(1, 1, 1)),
+        glass,
+    )
+    mount(window, root)
+    try:
+        app.start()
+        context = renderer._contexts[window.native_handle.value]
+        scale = window.scale
+        left = math.ceil((small.x + 3) * scale)
+        right = math.floor((small.right - 3) * scale)
+        rows = range(math.ceil((small.y + 3) * scale), math.floor((small.bottom - 3) * scale))
+
+        def interior(bounds):
+            glass.bounds = bounds
+            renderer.render(window, root)
+            width, _, pixels = context.read_scene_rgba()
+            return [pixels[4 * (y * width + left):4 * (y * width + right)] for y in rows]
+
+        for radius in (1.5, 10.5, 22, 42, 64):
+            glass.style = replace(glass.style, blur_radius=radius)
+            sample = interior(small)
+            assert sample == interior(Rect(8, 8, 305, 225)), radius
+            if radius >= 10.5:
+                # Red from the left and blue from the right must reach this row.
+                middle = sample[len(rows) // 2]
+                assert middle[0] > 0 and middle[-2] > 0
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
 def test_satin_fold_is_continuous_across_dark_and_light_gpu_frames():
     renderer = WgpuRenderer()
     app = App(renderer=renderer)

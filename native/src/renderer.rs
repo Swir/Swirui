@@ -1006,7 +1006,13 @@ impl PersistentGpuContext {
             .postprocess_blur
             .as_mut()
             .expect("blur pipeline must exist")
-            .encode(&self.device, &self.queue, &mut encoder, backdrop[4]);
+            .encode(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                backdrop[4],
+                Some([backdrop[0], backdrop[1], backdrop[2], backdrop[3]]),
+            );
         if self.backdrop_compositor.is_none() {
             self.backdrop_compositor = Some(BackdropCompositor::new(
                 &self.device,
@@ -1065,7 +1071,13 @@ impl PersistentGpuContext {
             self.postprocess_blur
                 .as_mut()
                 .expect("blur pipeline must exist")
-                .encode(&self.device, &self.queue, encoder, self.postprocess_blur_radius)
+                .encode(
+                    &self.device,
+                    &self.queue,
+                    encoder,
+                    self.postprocess_blur_radius,
+                    None,
+                )
                 .clone()
         } else {
             self.offscreen_target.view().clone()
