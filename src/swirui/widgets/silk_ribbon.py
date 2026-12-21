@@ -6,6 +6,7 @@ import math
 from functools import lru_cache
 
 from ..rendering import Color, Path2D, Point, SceneNode, SceneNodeKind
+from ..rendering.scene import _SilkBand
 from ..theme import FUTURE_DARK
 from .base import Widget
 
@@ -38,8 +39,41 @@ def _weave(width: float, height: float) -> tuple[Path2D, ...]:
                  for upper, lower in zip(rows[:-1], rows[1:], strict=True))
 
 
+@lru_cache(maxsize=32)
+def _shades(accent: Color, raised: Color, position: float) -> tuple[Color, ...]:
+    """Portable samples of the same satin lighting used by the GPU."""
+    shadow = _mix(_mix(accent, Color(0, 0, 0), .72), raised, .20)
+    glint = _mix(accent, Color(1, 1, 1), .76)
+    colors = []
+    for index in range(2 * _FACE_BANDS):
+        v = (index % _FACE_BANDS + .5) / _FACE_BANDS
+        if index < _FACE_BANDS:
+            color = _mix(shadow, accent, .95 - .60 * v)
+            color = _mix(color, glint, math.exp(-((v - position) / .23) ** 2))
+        else:
+            color = _mix(shadow, accent, .08 + .64 * v ** 1.6)
+        colors.append(color)
+    return tuple(colors)
+
+
 class SilkRibbon(Widget):
     """Folded satin with an accent-colored face and a shaded reverse."""
+
+    _glint_position = .27
+
+    @property
+    def glint_position(self) -> float:
+        """Position of the highlight from the upper edge (0) to the fold (1)."""
+        return self._glint_position
+
+    @glint_position.setter
+    def glint_position(self, value: float) -> None:
+        position = float(value)
+        if not 0.0 <= position <= 1.0:
+            raise ValueError("glint_position must be between 0 and 1.")
+        if self._glint_position != position:
+            self._glint_position = position
+            self.invalidate(reason="effect")
 
     def build_scene_node(self) -> SceneNode:
         bounds = self.bounds
@@ -49,16 +83,13 @@ class SilkRibbon(Widget):
             return node
         theme = self.effective_theme or FUTURE_DARK
         accent = theme.surface_color("accent")
-        shadow = _mix(_mix(accent, Color(0, 0, 0), .72), theme.surface_color("raised"), .20)
-        glint = _mix(accent, Color(1, 1, 1), .76)
+        silk = (accent, theme.surface_color("raised"), self._glint_position)
+        colors = _shades(*silk)
         paths = _weave(bounds.width, bounds.height)
         for index, path in enumerate(paths):
-            v = (index % _FACE_BANDS + .5) / _FACE_BANDS
-            if index < _FACE_BANDS:
-                color = _mix(shadow, accent, .95 - .60 * v)
-                color = _mix(color, glint, math.exp(-((v - .27) / .23) ** 2))
-            else:
-                color = _mix(shadow, accent, .08 + .64 * v ** 1.6)
-            node.children.append(SceneNode(f"{self.key}:thread:{index}", SceneNodeKind.PATH,
-                                           bounds, path=path, fill=color, hit_testable=False))
+            node.children.append(_SilkBand(
+                f"{self.key}:thread:{index}", SceneNodeKind.PATH, bounds,
+                path=path, fill=colors[index], hit_testable=False,
+                silk=silk if index == 0 else None,
+            ))
         return node

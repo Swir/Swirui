@@ -30,6 +30,9 @@ type EffectCacheCounts = (usize, usize, usize, usize, usize);
 const LEGACY_RECTANGLE_INSTANCE_FLOATS: usize = 12;
 const RECTANGLE_INSTANCE_FLOATS: usize = 16;
 const OUTLINED_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 1;
+// A ribbon carries accent and raised RGBA, clip, opacity and glint position.
+const SILK_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 2;
+const SILK_TAG: f32 = 1.5; // Above reflection tilt and below the first track tag.
 // A ring uses the two color lanes for track and fill, followed by the common
 // clip, relative thickness, progress and facet count. The GPU stride is unchanged.
 const RING_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 3;
@@ -1788,6 +1791,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                 LEGACY_RECTANGLE_INSTANCE_FLOATS
                     | RECTANGLE_INSTANCE_FLOATS
                     | OUTLINED_RECTANGLE_INSTANCE_FLOATS
+                    | SILK_INSTANCE_FLOATS
                     | RING_INSTANCE_FLOATS
                     | REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
             )
@@ -1796,6 +1800,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                 "Expected {LEGACY_RECTANGLE_INSTANCE_FLOATS} legacy floats, \
                  {RECTANGLE_INSTANCE_FLOATS} with clipping, \
                  {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with an outline, \
+                 {SILK_INSTANCE_FLOATS} for a silk ribbon, \
                  {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection, \
                  {TRACK_HEADER_FLOATS} plus 2 to 32 gradient track stops, or \
                  {RING_INSTANCE_FLOATS} for a ring plus optional RGBA colors."
@@ -1813,7 +1818,8 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
         }
         let ring =
             palette_start == Some(RING_INSTANCE_FLOATS) || rectangle.len() == RING_INSTANCE_FLOATS;
-        let color_end = if ring { 12 } else { 8 };
+        let ribbon = rectangle.len() == SILK_INSTANCE_FLOATS;
+        let color_end = if ring || ribbon { 12 } else { 8 };
         if rectangle[4..color_end]
             .iter()
             .any(|channel| !(0.0..=1.0).contains(channel))
@@ -1822,7 +1828,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                 "Rectangle color channels and track endpoints must be between 0.0 and 1.0.",
             ));
         }
-        if !ring && rectangle[8..12].iter().any(|radius| *radius < 0.0) {
+        if !ring && !ribbon && rectangle[8..12].iter().any(|radius| *radius < 0.0) {
             return Err(PyValueError::new_err(
                 "Rectangle corner radii cannot be negative.",
             ));
@@ -1833,6 +1839,17 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
             return Err(PyValueError::new_err(
                 "Rectangle clip bounds must have positive width and height.",
             ));
+        }
+        if ribbon {
+            if rectangle[RECTANGLE_INSTANCE_FLOATS..]
+                .iter()
+                .any(|value| !(0.0..=1.0).contains(value))
+            {
+                return Err(PyValueError::new_err(
+                    "Ribbon opacity and glint position must be between 0.0 and 1.0.",
+                ));
+            }
+            continue;
         }
         if palette_start == Some(TRACK_HEADER_FLOATS) {
             validate_gradient_track(rectangle)?;
@@ -2062,6 +2079,9 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
             bytes.extend_from_slice(&tag.to_ne_bytes());
         } else if rectangle.len() == RING_INSTANCE_FLOATS {
             bytes.extend_from_slice(&RING_TAG.to_ne_bytes());
+        } else if rectangle.len() == SILK_INSTANCE_FLOATS {
+            bytes.extend_from_slice(&0.0f32.to_ne_bytes());
+            bytes.extend_from_slice(&SILK_TAG.to_ne_bytes());
         } else if rectangle.len() == LEGACY_RECTANGLE_INSTANCE_FLOATS {
             for value in UNBOUNDED_CLIP {
                 bytes.extend_from_slice(&value.to_ne_bytes());
@@ -2250,6 +2270,7 @@ mod tests {
         invalid_clip[15] = invalid_clip[13];
         invalid_clip.push(1.0);
         assert!(validate_rectangles(&[invalid_clip]).is_err());
+        // An 18-float ribbon requires a second RGBA color in place of these radii.
         let mut extra = clipped_rectangle();
         extra.extend_from_slice(&[1.0, 0.0]);
         assert!(validate_rectangles(&[extra]).is_err());
@@ -2274,6 +2295,47 @@ mod tests {
             rect.extend(settings);
             assert!(validate_rectangles(&[rect]).is_err());
         }
+    }
+
+    #[test]
+    fn silk_ribbon_uses_one_record_and_keeps_track_palette_offsets() {
+        let mut ribbon = clipped_rectangle();
+        ribbon[8..12].copy_from_slice(&[0.1, 0.6, 0.2, 0.25]);
+        ribbon.extend([0.875, 0.27]);
+        let batch = [gradient_track(2), ribbon, gradient_track(3)];
+        assert_eq!(validate_rectangles(&batch).unwrap(), 5);
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 5 * RECTANGLE_GPU_STRIDE);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), TRACK_TAG + 15.0);
+        for (i, value) in batch[1].iter().enumerate() {
+            assert_eq!(read(20 + i), *value);
+        }
+        assert_eq!(read(38), 0.0);
+        assert_eq!(read(39), SILK_TAG);
+        assert_eq!(read(59), TRACK_TAG + 19.0);
+    }
+
+    #[test]
+    fn silk_ribbon_validates_both_colors_opacity_glint_and_clip() {
+        let mut ribbon = clipped_rectangle();
+        ribbon[8..12].copy_from_slice(&[0.0, 0.0, 1.0, 1.0]);
+        ribbon[3] = 1.0;
+        for settings in [[0.0, 1.0], [1.0, 0.0]] {
+            let mut valid = ribbon.clone();
+            valid.extend(settings);
+            assert_eq!(validate_rectangles(&[valid]).unwrap(), 1);
+        }
+        ribbon.extend([0.7, 0.25]);
+        for index in (4..12).chain(16..18) {
+            for value in [-0.01, 1.01, f32::NAN] {
+                let mut invalid = ribbon.clone();
+                invalid[index] = value;
+                assert!(validate_rectangles(&[invalid]).is_err());
+            }
+        }
+        ribbon[14] = ribbon[12];
+        assert!(validate_rectangles(&[ribbon]).is_err());
     }
 
     #[test]

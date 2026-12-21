@@ -12,13 +12,14 @@ from swirui.window import Window
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
 from .gradients import _TrackBand
-from .scene import Scene, SceneNodeKind, _RingWedge
+from .scene import Scene, SceneNodeKind, _RingWedge, _SilkBand
 from .wgpu_renderer import (
     ImageInstance,
     RectangleInstance,
     RingHeader,
     RingInstance,
     ShapeVertex,
+    SilkInstance,
     TextInstance,
     TrackHeader,
     TrackInstance,
@@ -129,6 +130,7 @@ class WgpuRenderer(_AffineTextRenderer):
         native_rings = getattr(self._native, "supports_progress_rings", False)
         native_sweeps = getattr(self._native, "supports_gradient_progress_rings", False)
         native_tracks = getattr(self._native, "supports_gradient_tracks", False)
+        native_silk = getattr(self._native, "supports_silk_ribbons", False)
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -140,6 +142,11 @@ class WgpuRenderer(_AffineTextRenderer):
         for node, opacity, inherited_clip in scene.walk_composited():
             ring = None
             gradient = None
+            silk = None
+            if native_silk and isinstance(node, _SilkBand):
+                silk = node.silk
+                if silk is None:
+                    continue
             if native_tracks and isinstance(node, _TrackBand):
                 gradient = node.gradient
                 if gradient is None:
@@ -161,11 +168,24 @@ class WgpuRenderer(_AffineTextRenderer):
                 continue
             if node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP) and node.fill is None:
                 continue
-            rank = 0 if ring is not None or gradient is not None else _RANK[node.kind]
+            analytic = ring is not None or gradient is not None or silk is not None
+            rank = 0 if analytic else _RANK[node.kind]
             if rank < previous_rank:
                 split(None)
                 needs_ordering = True
             previous_rank = rank
+            if silk is not None:
+                needs_ordering = True
+                b, scale = node.bounds, window.scale
+                accent, raised, position = silk
+                ribbon: SilkInstance = (
+                    b.x * scale, b.y * scale, b.width * scale, b.height * scale,
+                    accent.r, accent.g, accent.b, accent.a,
+                    raised.r, raised.g, raised.b, raised.a,
+                    *self._clip_tuple(clip, scale), opacity, position,
+                )
+                rectangles[-1].append(ribbon)
+                continue
             if gradient is not None:
                 # Use the entire track for the color scale and only the inherited
                 # clip for the selected interval, including both RangeSlider ends.

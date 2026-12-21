@@ -2,7 +2,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from swirui import ProgressBar, ProgressRing, RangeSlider, Slider, Window
+from swirui import (
+    Palette,
+    ProgressBar,
+    ProgressRing,
+    RangeSlider,
+    SilkRibbon,
+    Slider,
+    Theme,
+    Window,
+)
 from swirui.rendering import (
     BackdropBlur,
     Color,
@@ -73,6 +82,60 @@ def test_already_ordered_batches_keep_existing_fast_path() -> None:
     scene = _scene()
     scene.root.children = scene.root.children[1:3]
     assert renderer._ordered_payload(window, scene).payload is None
+
+
+def test_silk_ribbon_preserves_linear_colors_opacity_scale_clip_and_painter_order():
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_silk_ribbons=True))
+    window = Window(width=200, height=120)
+    window._set_scale(1.25)
+    ribbon = SilkRibbon(bounds=Rect(24, 21, 80, 40), opacity=.5)
+    ribbon.theme = Theme(palette=Palette(accent="#276BB4A0", raised="#E5BDC848"))
+    ribbon.glint_position = .72
+    ribbon.visual_scale = 1.5
+    clip = SceneNode("clip", SceneNodeKind.GROUP, Rect(10, 15, 105, 45),
+                     opacity=.25, clip_to_bounds=True)
+    clip.add(compile_component_scene(ribbon, width=200, height=120).root)
+    scene = _scene()
+    scene.root.children[1] = clip
+    rectangles, texts, _, paths, boundaries = renderer._ordered_payload(window, scene).payload
+    assert [len(batch) for batch in rectangles] == [0, 1, 1]
+    assert [len(batch) for batch in paths] == [3, 0, 0]
+    assert [len(batch) for batch in texts] == [0, 1, 0]
+    assert boundaries == [None, None]
+    accent = ribbon.theme.surface_color("accent")
+    raised = ribbon.theme.surface_color("raised")
+    assert rectangles[1][0] == pytest.approx((
+        5, 13.75, 150, 75,
+        accent.r, accent.g, accent.b, accent.a, raised.r, raised.g, raised.b, raised.a,
+        12.5, 18.75, 143.75, 75, .125, .72,
+    ))
+
+
+def test_isolated_silk_ribbon_stays_on_the_ordered_native_path():
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_silk_ribbons=True))
+    ribbon = SilkRibbon(bounds=Rect(5, 6, 160, 90))
+    scene = Scene(200, 120, ribbon.build_scene_node())
+    rectangles, _, _, paths, boundaries = renderer._ordered_payload(Window(), scene).payload
+    ((record,),) = rectangles
+    assert len(record) == 18 and record[-2:] == (1, .27)
+    assert paths == [[]] and not boundaries
+
+
+def test_legacy_silk_ribbon_submits_every_band_in_order():
+    renderer = WgpuRenderer(native_module=object())
+    ribbon = SilkRibbon(bounds=Rect(5, 6, 160, 90), opacity=.4)
+    ribbon.glint_position = .8
+    paint = ribbon.build_scene_node()
+    scene = _scene()
+    scene.root.children[0] = paint
+    rectangles, _, _, paths, _ = renderer._ordered_payload(Window(), scene).payload
+    assert not rectangles[0]
+    offset = 0
+    for band in paint.children:
+        color = band.fill
+        assert paths[0][offset][2:6] == (color.r, color.g, color.b, color.a * .4)
+        offset += 3 * band.path.triangle_count
+    assert len(paths[0]) == offset > 0
 
 
 def test_solid_ring_keeps_opacity_scale_clip_and_painter_order() -> None:

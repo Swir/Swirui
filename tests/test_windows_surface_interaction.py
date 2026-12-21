@@ -1,4 +1,5 @@
 import ctypes
+import math
 import sys
 from dataclasses import replace
 
@@ -56,6 +57,52 @@ def test_satin_fold_is_continuous_across_dark_and_light_gpu_frames():
                     assert any(g - r > 60 for r, g, _ in colors)
                 else:
                     assert any(r - g > 40 for r, g, _ in colors)
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+def test_silk_gpu_highlight_moves_within_the_front_face_and_preserves_the_back():
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    window = app.add_window(Window(width=640, height=320))
+    root = Panel(bounds=Rect(0, 0, 640, 320), theme=FUTURE_DARK.with_accent("#0871BE"))
+    bounds = Rect(24.25, 12.75, 590, 292)
+    ribbon = SilkRibbon(bounds=bounds)
+    root.add(ribbon)
+    mount(window, root)
+    try:
+        app.start()
+        app.process_events()
+        context = renderer._contexts[window.native_handle.value]
+        scale = window.scale
+        x = round((bounds.x + .32 * bounds.width) * scale)
+        u = ((x + .5) / scale - bounds.x) / bounds.width
+        center = .51 + .25 * math.sin(math.tau * (u + .06)) - .11 * (u - .5)
+        radius = .012 + .20 * math.sin(math.pi * u) ** .72
+        top = (bounds.y + (center - radius) * bounds.height) * scale
+        fold = (bounds.y + (center + radius * .89 * math.sin(math.tau * (u - .09)))
+                * bounds.height) * scale
+        front = range(math.ceil(top) + 2, math.floor(fold) - 2)
+        backs = []
+        for position in (.22, .74):
+            ribbon.glint_position = position
+            renderer.render(window, root)
+            width, height, pixels = context.read_scene_rgba()
+            assert (width, height) == window.pixel_size
+            colors = [tuple(pixels[4 * (y * width + x):4 * (y * width + x) + 3])
+                      for y in range(height)]
+            assert len({colors[y] for y in front}) > 40
+            peak = max(front, key=lambda y: colors[y][0])
+            assert (peak + .5 - top) / (fold - top) == pytest.approx(position, abs=.045)
+            backs.append(colors[math.ceil(fold) + 2:])
+        assert backs[0] == backs[1]
+        assert renderer.last_path_count == 0
+        ribbon.opacity = .5
+        renderer.render(window, root)
+        _, _, dimmed = context.read_scene_rgba()
+        red = dimmed[4 * (peak * width + x)]
+        assert colors[0][0] < red < colors[peak][0]
     finally:
         app.stop()
 

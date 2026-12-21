@@ -89,6 +89,8 @@ to see the change with your draft and text selection still in place.
 **Copy theme JSON** also exports to the clipboard.
 The `SilkRibbon` behind each preview card now has a continuous satin fold.
 Its highlight and shaded reverse follow your accent when you switch themes.
+On this branch, [Silk studio](examples/silk_studio.py) lets you move the light
+and see the result through glass.
 Text fields in the preview and in your own apps support mouse drag selection.
 Enter submits an `Input` or `PasswordInput`. In a `TextArea`, Enter starts
 a new line at the caret or replaces the selection with a line break. Run
@@ -500,6 +502,20 @@ and measures CPU time during a sweep across 100 tint values.
 
 ### Materials, depth and your own visual identity
 
+Run [`python examples/silk_studio.py --accent 3CC9EE`](examples/silk_studio.py)
+from this checkout. Drag **Highlight position** or press **Sweep light**.
+Grab the handle to stop a sweep, or press the button again to reverse it.
+**Reduce motion** finishes the current sweep and makes subsequent changes
+instant. The color buttons and **Light theme** leave the highlight in place.
+
+![Silk studio with a blue satin fold, a glass control panel and adjustable highlight](docs/screenshots/silk-studio.png)
+
+In your app, set `ribbon.glint_position` to a number between 0 (upper edge)
+and 1 (fold). The default is 0.27. This changes only the lighting on the front
+face. The Windows wgpu renderer computes both faces and their smooth edges
+per pixel. Older native builds and scenes with affine transforms keep the
+portable path representation.
+
 Open **Overview → Material library** and select Glass, Acrylic or Solid to try
 that finish on the current project. Studio keeps your edits, accent and depth.
 The folded ribbon takes its color from the active theme. The filled activity
@@ -515,6 +531,7 @@ from swirui import SilkRibbon, StreamingAreaChart, StreamingChartSeries, ChartPo
 from swirui.rendering import Rect
 
 ribbon = SilkRibbon(bounds=Rect(20, 16, 480, 140))
+ribbon.glint_position = 0.62
 samples = StreamingChartSeries("load", "Load", [ChartPoint(0, "Start", 26)])
 chart = StreamingAreaChart([samples], bounds=Rect(20, 172, 480, 220))
 chart.append("load", ChartPoint(1, "Next", 41))

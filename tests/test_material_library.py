@@ -39,6 +39,37 @@ def test_ribbon_recolors_without_retessellation_or_pointer_targets():
     assert not ribbon.build_scene_node().children
 
 
+def test_glint_moves_across_the_front_without_rebuilding_the_weave():
+    ribbon = SilkRibbon(bounds=Rect(3, 12, 320, 104))
+    assert ribbon.glint_position == .27
+    updates = []
+    ribbon.on("invalidated", lambda _: updates.append(ribbon.glint_position))
+    ribbon.glint_position = .27
+    ribbon.glint_position = 0
+    start = ribbon.build_scene_node().children
+    ribbon.glint_position = 1
+    ribbon.glint_position = 1
+    end = ribbon.build_scene_node().children
+    assert updates == [0, 1]
+    assert all(a.path is b.path for a, b in zip(start, end, strict=True))
+    fold = len(start) // 2
+    assert start[0].fill.r > end[0].fill.r
+    assert start[fold - 1].fill.r < end[fold - 1].fill.r
+    assert [n.fill for n in start[fold:]] == [n.fill for n in end[fold:]]
+
+
+def test_invalid_glint_position_preserves_the_last_valid_value_and_scene():
+    ribbon = SilkRibbon(bounds=Rect(0, 0, 160, 90))
+    ribbon.glint_position = .6
+    updates = []
+    ribbon.on("invalidated", updates.append)
+    for value in (-.01, 1.01, math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError):
+            ribbon.glint_position = value
+        assert ribbon.glint_position == .6
+    assert updates == []
+
+
 def test_streaming_area_uses_new_sample_and_retains_pause_semantics():
     series = StreamingChartSeries("s", "Signal", [ChartPoint(0, "a", -2)], capacity=3)
     chart = StreamingAreaChart([series], bounds=Rect(0, 0, 440, 200))

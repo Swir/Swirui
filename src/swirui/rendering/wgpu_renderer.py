@@ -34,6 +34,8 @@ FilledRectangle = tuple[
     float,
     float,
 ]
+# Silk stores a second RGBA in the radii lane, followed by clip, opacity and glint.
+SilkInstance = tuple[*FilledRectangle, float, float]
 # Ring headers optionally end with the RGBA values of every segment.
 RingHeader = tuple[*FilledRectangle, float, float, float]
 RingInstance = tuple[*RingHeader, *tuple[float, ...]]
@@ -44,6 +46,7 @@ TrackInstance = tuple[*TrackHeader, *tuple[float, ...]]
 RectangleInstance = (
     FilledRectangle
     | tuple[*FilledRectangle, float]
+    | SilkInstance
     | RingInstance
     | TrackInstance
     | tuple[*FilledRectangle, float, float, float, float]

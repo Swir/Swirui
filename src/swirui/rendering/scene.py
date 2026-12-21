@@ -392,6 +392,13 @@ class SceneNode:
 
 
 @dataclass(slots=True)
+class _SilkBand(SceneNode):
+    """Portable path. Only the first band carries the two theme colors and light position."""
+
+    silk: tuple[Color, Color, float] | None = None
+
+
+@dataclass(slots=True)
 class _RingWedge(SceneNode):
     """A fallback path. The first wedge carries the ring and all share its palette."""
 

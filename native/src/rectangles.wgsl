@@ -8,7 +8,7 @@ struct RectInstance {
     color: vec4<f32>,
     radii: vec4<f32>,
     clip: vec4<f32>,
-    material: vec4<f32>, // outline, reflection, tilt XY or a tagged ring / track payload
+    material: vec4<f32>, // outline, reflection, tilt XY or a tagged ring / track / ribbon
 };
 
 @group(0) @binding(0)
@@ -189,13 +189,56 @@ fn track_gradient(input: VertexOutput) -> vec4<f32> {
     return color;
 }
 
+// Match SilkRibbon's normalized weave, evaluating the two satin faces at the
+// pixel center. Analytic slopes keep the edge filter about one physical pixel
+// wide even on steep curves, without taking derivatives in non-uniform flow.
+fn silk_ribbon(input: VertexOutput) -> vec4<f32> {
+    let pi = 3.14159265359;
+    let u = saturate(input.local.x / input.size.x);
+    let bend = 2.0 * pi * (u + 0.06);
+    let twist = 2.0 * pi * (u - 0.09);
+    let s = max(sin(pi * u), 0.00001);
+    let center = 0.51 + 0.25 * sin(bend) - 0.11 * (u - 0.5);
+    let bulge = 0.20 * pow(s, 0.72);
+    let half_width = 0.012 + bulge;
+    let t = 0.89 * sin(twist);
+    let edges = (vec3<f32>(center) + half_width * vec3<f32>(-1.0, t, 1.0)) * input.size.y;
+    let d = vec3<f32>(input.local.y) - edges;
+    let dc = 0.5 * pi * cos(bend) - 0.11;
+    let dh = 0.72 * pi * bulge * cos(pi * u) / s;
+    let fold = dh * t + half_width * 1.78 * pi * cos(twist);
+    let slopes = (vec3<f32>(dc) + vec3<f32>(-dh, fold, dh)) * (input.size.y / input.size.x);
+    let aa = 0.75 * sqrt(vec3<f32>(1.0) + slopes * slopes);
+    let mask = smoothstep(-aa, aa, d);
+    let coverage = mask.x * (1.0 - mask.z);
+    if coverage == 0.0 {
+        return vec4<f32>(0.0);
+    }
+
+    let accent = input.color;
+    let shadow = mix(mix(accent, vec4<f32>(0.0, 0.0, 0.0, 1.0), 0.72), input.radii, 0.20);
+    let glint = mix(accent, vec4<f32>(1.0), 0.76);
+    let front_v = saturate(d.x / max(edges.y - edges.x, 0.00001));
+    let back_v = saturate(d.y / max(edges.z - edges.y, 0.00001));
+    let light = (front_v - input.material.y) / 0.23;
+    let face = mix(shadow, accent, 0.95 - 0.60 * front_v);
+    let front = mix(face, glint, exp(-light * light));
+    let back = mix(shadow, accent, 0.08 + 0.64 * pow(back_v, 1.6));
+    // The fold is a shared boundary. Blend the two faces once, then apply
+    // inherited opacity so translucent silk has neither a gap nor a dark seam.
+    let alpha = mix(front.a, back.a, mask.y);
+    let rgb = mix(front.rgb * front.a, back.rgb * back.a, mask.y);
+    return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage * input.material.x);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let distance = rounded_rect_distance(input.local, input.size, input.radii);
     // Filled rectangles only need the outer distance. Compute both derivatives
     // in uniform control flow, before clipping can discard a quad neighbour.
     let ring = input.material.w <= -2.0;
-    let width = select(input.material.x, 0.0, ring);
+    let silk = input.material.w == 1.5;
+    let width = select(input.material.x, 0.0, ring || silk);
     var inner_distance = 0.0;
     if width > 0.0 {
         let inset = vec2<f32>(width);
@@ -213,6 +256,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     if ring {
         return progress_ring(input);
+    }
+    if silk {
+        return silk_ribbon(input);
     }
     var coverage = 1.0 - smoothstep(-aa.x, aa.x, distance);
     if input.material.w >= 2.0 {
