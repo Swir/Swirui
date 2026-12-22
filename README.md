@@ -188,6 +188,33 @@ to get the code for your current design. **Edit** returns to the same settings.
 
 ![Gradient studio with editable hex colors and two live buttons over frosted glass](docs/screenshots/gradient-studio.png)
 
+**Use the design in another app.** Choose **Save theme…** to export dark
+and light variants together. The current variant opens first. Try the
+[saved Aurora design](examples/themes/aurora-buttons.swirui-theme.json) with
+`python examples/aurora_focus.py examples/themes/aurora-buttons.swirui-theme.json`.
+Start the timer, then choose **Otwórz motyw…** to load your own file.
+Edit and save it again in Studio, then choose **Odśwież** in the timer.
+The active duration and the Pause button pick up the new finish mid-session.
+
+![A running focus timer with Aurora on its selected duration and pause button](docs/screenshots/gradient-theme-focus.png)
+
+To style all primary buttons in a subtree, set `button_style` once.
+This API and [theme package format 4](docs/theme-packages.md#shared-button-styles)
+require the development build on this branch.
+
+```python
+from dataclasses import replace
+from swirui import Button, ButtonStyle, Component, FUTURE_DARK
+from swirui.rendering import Rect
+
+aurora = ButtonStyle(("#53F1CD", "#61C8FF", "#BC95FF"),
+                     offsets=(0, .45, 1), angle=18, gloss=.8)
+root = Component(theme=replace(FUTURE_DARK, button_style=aurora))
+root.add(Button("Continue", bounds=Rect(24, 24, 304, 58)))
+```
+
+For a single button, set the gradient and gloss directly.
+
 ```python
 from swirui import Button
 from swirui.rendering import LinearGradient, Rect
@@ -203,7 +230,9 @@ button = Button("Continue", bounds=Rect(24, 24, 304, 58),
 `from_srgb_hex` converts RRGGBB or RRGGBBAA swatches to linear light.
 Omit `offsets` for even spacing. Angles run clockwise in the unit square
 from left to right at 0° to top to bottom at 90°. Assign another gradient
-to `button.fill_gradient` at runtime or set it to `None` for a solid face.
+to `button.fill_gradient` at runtime or set it to `None` to inherit the
+theme's gradient, falling back to a solid face. Set `gloss=0` to turn off
+inherited lighting, or `button.gloss = None` to follow the theme again.
 
 Set `button.gloss` between `0` (flat, the default) and `1` (full reflection)
 on a solid or gradient `Button` or `IconButton`. Light follows the rounded
@@ -477,9 +506,9 @@ setting for when you switch back.
 
 In your own app, use `SurfaceStyle(kind="glass", reflection=0.75)` on a
 `ThemeSurface`. See [pointer tracking and compatibility](docs/custom-material-themes.md#directional-reflections)
-for a working example. Themes using reflection require a reader with JSON
-format 3 support. Set **Refleks** to zero in every variant to save for
-older format 2 readers.
+for a working example. Reflection requires at least JSON format 3.
+For format 2 readers, set **Refleks** to zero and remove any shared
+button styles from every variant before saving a copy.
 
 Use **Tab** and **Shift+Tab** to move between controls, **Space** to
 apply a preset and the arrow keys to fine-tune a slider. Set the glow

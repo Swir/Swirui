@@ -69,6 +69,8 @@ def _lit_gradient(gradient: LinearGradient, light: float, ink: Color | None) -> 
 class Button(_PressableWidget):
     """Focusable button built on retained rectangles and native shaped text."""
 
+    _uses_button_style = True
+
     def __init__(
         self,
         text: str,
@@ -79,7 +81,7 @@ class Button(_PressableWidget):
         variant: ButtonVariant | None = None,
         background: Color | None = None,
         fill_gradient: LinearGradient | None = None,
-        gloss: float = 0.0,
+        gloss: float | None = None,
         animations: AnimationController | None = None,
         hover_background: Color | None = None,
         pressed_background: Color | None = None,
@@ -97,6 +99,8 @@ class Button(_PressableWidget):
         accessible_description: str | None = None,
     ) -> None:
         self._fill_gradient: LinearGradient | None = None
+        self._local_gradient: LinearGradient | None = None
+        self._local_gloss: float | None = None
         self._gloss = 0.0
         self._gradient_foreground: Color | None = None
         self._animations = animations
@@ -183,44 +187,69 @@ class Button(_PressableWidget):
             overrides,
             fallback=DEFAULT_THEME if variant is not None else None,
         )
-        self.fill_gradient = fill_gradient
-        self.gloss = gloss
+        if fill_gradient is not None:
+            self.fill_gradient = fill_gradient
+        if gloss is not None:
+            self.gloss = gloss
+
+    def _apply_theme_values(self, theme: Theme | None) -> None:
+        super()._apply_theme_values(theme)
+        self._resolve_face()
+
+    def _resolve_face(self) -> bool:
+        """Resolve the two independent overrides without publishing a partial theme."""
+        style = (
+            self._theme.button_style
+            if self._theme and self._uses_button_style
+            and self._variant is ButtonVariant.PRIMARY
+            and "_background" not in self._theme_overrides
+            else None
+        )
+        gradient = self._local_gradient
+        if gradient is None and style:
+            gradient = style.gradient
+        gloss = self._local_gloss
+        if gloss is None:
+            gloss = style.gloss if style else 0.0
+        if gradient == self._fill_gradient and gloss == self._gloss:
+            return False
+        was_lit = self._fill_gradient is not None or self._gloss > 0
+        if gradient != self._fill_gradient:
+            self._fill_gradient = gradient
+            self._gradient_foreground = (
+                _gradient_ink(gradient)
+                if gradient and "_foreground" not in self._theme_overrides else None
+            )
+        self._gloss = gloss
+        if was_lit != (gradient is not None or gloss > 0):
+            self._settle_light()
+        return True
 
     @property
     def gloss(self) -> float:
-        """Strength of the illuminated bevel on supported wgpu faces, from 0 to 1."""
+        """Effective bevel strength. Set 0 for flat or None to inherit the theme."""
         return self._gloss
 
     @gloss.setter
-    def gloss(self, value: float) -> None:
-        strength = float(value)
-        if not 0.0 <= strength <= 1.0:
+    def gloss(self, value: float | None) -> None:
+        strength = float(value) if value is not None else None
+        if strength is not None and not 0.0 <= strength <= 1.0:
             raise ValueError("gloss must be between 0 and 1.")
-        if strength != self._gloss:
-            changing_mode = not self._gloss or not strength
-            self._gloss = strength
-            if changing_mode and self._fill_gradient is None:
-                self._settle_light()
+        self._local_gloss = strength
+        if self._resolve_face():
             self.invalidate(reason="effect")
 
     @property
     def fill_gradient(self) -> LinearGradient | None:
-        """Optional face in linear light. Assign None to restore the solid button."""
+        """Effective gradient. Assign None to restore the theme or solid default."""
         return self._fill_gradient
 
     @fill_gradient.setter
     def fill_gradient(self, value: LinearGradient | None) -> None:
         if value is not None and not isinstance(value, LinearGradient):
             raise TypeError("fill_gradient must be a LinearGradient or None.")
-        if value != self._fill_gradient:
-            changing_mode = value is None or self._fill_gradient is None
-            self._fill_gradient = value
-            self._gradient_foreground = (
-                _gradient_ink(value)
-                if value and "_foreground" not in self._theme_overrides else None
-            )
-            if changing_mode and not self._gloss:
-                self._settle_light()
+        self._local_gradient = value
+        if self._resolve_face():
             self.invalidate(reason="fill_gradient")
 
     def _has_solid_override(self) -> bool:

@@ -7,12 +7,14 @@ process-wide state. Existing explicit color overrides continue to take priority.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from functools import lru_cache
 from typing import Literal
 
 from .rendering.geometry import Color
+from .rendering.gradients import LinearGradient
 from .surface_style import SurfaceStyle
 
 ColorRole = Literal[
@@ -42,6 +44,64 @@ class ButtonVariant(StrEnum):
     PRIMARY = "primary"
     SECONDARY = "secondary"
     GHOST = "ghost"
+
+
+def _style_number(name: str, value: float) -> float:
+    if type(value) not in (int, float):
+        raise TypeError(f"ButtonStyle {name} must be a number.")
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"ButtonStyle {name} is too large.") from error
+    if not math.isfinite(number):
+        raise ValueError(f"ButtonStyle {name} must be finite.")
+    return number
+
+
+@lru_cache(maxsize=128)
+def _button_gradient(colors: tuple[str, ...], angle: float,
+                     offsets: tuple[float, ...] | None) -> LinearGradient:
+    return LinearGradient.from_srgb_hex(*colors, angle=angle, offsets=offsets)
+
+
+@dataclass(frozen=True, slots=True)
+class ButtonStyle:
+    """Reusable primary button finish. Empty colors keep the theme's solid accent."""
+
+    colors: tuple[str, ...] = ()
+    offsets: tuple[float, ...] | None = None
+    angle: float = 0.0
+    gloss: float = 0.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.colors, (tuple, list)):
+            raise TypeError("ButtonStyle colors must be a sequence of hex swatches.")
+        if self.colors and not 2 <= len(self.colors) <= 32:
+            raise ValueError("ButtonStyle requires either no colors or 2 to 32 colors.")
+        if any(not isinstance(c, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", c)
+               for c in self.colors):
+            raise ValueError("ButtonStyle colors must be #RRGGBB or #RRGGBBAA.")
+        object.__setattr__(self, "colors", tuple(self.colors))
+        object.__setattr__(self, "angle", _style_number("angle", self.angle))
+        gloss = _style_number("gloss", self.gloss)
+        if not 0 <= gloss <= 1:
+            raise ValueError("ButtonStyle gloss must be between 0 and 1.")
+        object.__setattr__(self, "gloss", gloss)
+        if self.offsets is not None:
+            if not isinstance(self.offsets, (tuple, list)):
+                raise TypeError("ButtonStyle offsets must be a sequence or None.")
+            if not self.colors or len(self.offsets) != len(self.colors):
+                raise ValueError("ButtonStyle needs one offset per gradient color.")
+            offsets = tuple(_style_number("offset", value) for value in self.offsets)
+            object.__setattr__(self, "offsets", offsets)
+        if self.colors:
+            # Check stop order and bounds while loading, before a widget uses this style.
+            _button_gradient(self.colors, self.angle, self.offsets)
+
+    @property
+    def gradient(self) -> LinearGradient | None:
+        """Resolved linear-light paint shared across instances of the style."""
+        return _button_gradient(self.colors, self.angle, self.offsets) if self.colors else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,8 +177,11 @@ class Theme:
     reduced_motion: bool = False
     monospace_family: str = "Cascadia Mono"
     surface_style: SurfaceStyle | None = None
+    button_style: ButtonStyle | None = None
 
     def __post_init__(self) -> None:
+        if self.button_style is not None and not isinstance(self.button_style, ButtonStyle):
+            raise TypeError("Theme button_style must be a ButtonStyle or None.")
         if self.surface_style is not None and not isinstance(self.surface_style, SurfaceStyle):
             raise TypeError("Theme surface_style must be a SurfaceStyle or None.")
         if not self.font_family.strip():

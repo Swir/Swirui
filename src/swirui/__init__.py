@@ -76,7 +76,7 @@ from .rotation_animation import RotateTransition
 from .shared_element_transition import SharedElementTransition
 from .surface_interaction import SurfaceInteraction
 from .surface_style import SurfaceStyle
-from .theme import FUTURE_DARK, FUTURE_LIGHT, ButtonVariant, Palette, Theme
+from .theme import FUTURE_DARK, FUTURE_LIGHT, ButtonStyle, ButtonVariant, Palette, Theme
 from .theme_package import ThemePackage
 from .theme_presets import (
     CYBERPUNK,
@@ -247,6 +247,7 @@ __all__ = [
     "ClipboardError",
     "MemoryClipboard",
     "TextClipboard",
+    "ButtonStyle",
     "ButtonVariant",
     "Palette",
     "Theme",

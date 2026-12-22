@@ -120,13 +120,14 @@ The writer chooses the oldest format that preserves the entire package.
 
 | Contents | JSON format | Fields |
 | --- | --- | --- |
-| No material styles | 1 | Original theme fields |
-| At least one style, all reflections zero | 2 | Each variant includes `surface_style` as an object or null |
-| Any nonzero reflection, even on a solid style | 3 | Every non-null style also includes `reflection` |
+| No material or button styles | 1 | Original theme fields |
+| Surface styles only, all reflections zero | 2 | Each variant includes `surface_style` as an object or null |
+| Surface styles only, any nonzero reflection | 3 | Every non-null surface style also includes `reflection` |
+| Any [button style](theme-packages.md#shared-button-styles) | 4 | Format 3 fields plus `button_style` as an object or null in every variant |
 
-The current reader accepts all three formats and rejects unknown or missing
+The current reader accepts all four formats and rejects unknown or missing
 fields and unsupported values. Older readers reject newer formats. To share
-with a format 2 reader, reset reflection to zero on every style before saving
+with a format 2 reader, remove button styles and reset reflection to zero on every surface before saving
 a copy. Packages store data only. Opening one runs no code or shader imports.
 
 Run `python examples/custom_theme_gallery.py` on Windows with the native package

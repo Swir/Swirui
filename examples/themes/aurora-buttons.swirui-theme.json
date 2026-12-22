@@ -1,0 +1,127 @@
+{
+  "format": "swirui.theme-package",
+  "format_version": 4,
+  "name": "Gradient · Aurora",
+  "version": "1.0.0",
+  "author": "",
+  "description": "",
+  "default_theme": "dark",
+  "themes": {
+    "dark": {
+      "palette": {
+        "canvas": "#0C0D12",
+        "surface": "#15171F",
+        "raised": "#1D202B",
+        "hover": "#292D3D",
+        "pressed": "#353B50",
+        "border": "#34394B",
+        "focus": "#61C8FF",
+        "accent": "#61C8FF",
+        "accent_hover": "#55B0E0",
+        "accent_pressed": "#4A98C2",
+        "on_accent": "#000000",
+        "text": "#F3F1FA",
+        "muted": "#A4A8BB",
+        "disabled": "#222530",
+        "disabled_text": "#777D91",
+        "selection": "#203A4B",
+        "success": "#89E3C1",
+        "warning": "#F4CF86",
+        "error": "#FF99AC"
+      },
+      "font_family": "Segoe UI",
+      "control_radius": 14.0,
+      "motion_duration": 0.16,
+      "reduced_motion": false,
+      "monospace_family": "Cascadia Mono",
+      "surface_style": {
+        "kind": "glass",
+        "blur_radius": 18,
+        "tint_opacity": 0.78,
+        "border_opacity": 0.7,
+        "border_width": 1,
+        "elevation": 7,
+        "glow_radius": 0,
+        "glow_opacity": 0.2,
+        "depth_layers": 0,
+        "depth_spacing": 8,
+        "tilt_x": 10,
+        "tilt_y": -12,
+        "grain_samples": 24,
+        "reflection": 0.0
+      },
+      "button_style": {
+        "colors": [
+          "#53F1CD",
+          "#61C8FF",
+          "#BC95FF"
+        ],
+        "offsets": [
+          0.0,
+          0.45,
+          1.0
+        ],
+        "angle": 18.0,
+        "gloss": 0.8
+      }
+    },
+    "light": {
+      "palette": {
+        "canvas": "#F4F5FA",
+        "surface": "#FFFFFF",
+        "raised": "#E9EBF3",
+        "hover": "#DFE2EE",
+        "pressed": "#D2D6E6",
+        "border": "#BDC3D6",
+        "focus": "#4996BF",
+        "accent": "#61C8FF",
+        "accent_hover": "#55B0E0",
+        "accent_pressed": "#4A98C2",
+        "on_accent": "#000000",
+        "text": "#171B2A",
+        "muted": "#596176",
+        "disabled": "#E2E5EE",
+        "disabled_text": "#7C8497",
+        "selection": "#D1EAFB",
+        "success": "#146F52",
+        "warning": "#8A5900",
+        "error": "#BC304D"
+      },
+      "font_family": "Segoe UI",
+      "control_radius": 14.0,
+      "motion_duration": 0.16,
+      "reduced_motion": false,
+      "monospace_family": "Cascadia Mono",
+      "surface_style": {
+        "kind": "glass",
+        "blur_radius": 18,
+        "tint_opacity": 0.78,
+        "border_opacity": 0.7,
+        "border_width": 1,
+        "elevation": 7,
+        "glow_radius": 0,
+        "glow_opacity": 0.2,
+        "depth_layers": 0,
+        "depth_spacing": 8,
+        "tilt_x": 10,
+        "tilt_y": -12,
+        "grain_samples": 24,
+        "reflection": 0.0
+      },
+      "button_style": {
+        "colors": [
+          "#53F1CD",
+          "#61C8FF",
+          "#BC95FF"
+        ],
+        "offsets": [
+          0.0,
+          0.45,
+          1.0
+        ],
+        "angle": 18.0,
+        "gloss": 0.8
+      }
+    }
+  }
+}

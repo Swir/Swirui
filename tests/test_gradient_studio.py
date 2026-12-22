@@ -2,7 +2,7 @@ import ast
 from pathlib import Path
 from runpy import run_path
 
-from swirui import App
+from swirui import App, ThemePackage, Window
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import LinearGradient
 
@@ -50,3 +50,41 @@ def test_gradient_studio_code_matches_preview_after_edits_and_reversal(monkeypat
         assert not code.visible and demo["fields"][0].visible
         demo["fields"][0].value = "000000"
         assert demo["contrast"].text.startswith("Low contrast")
+
+
+def test_theme_export_uses_chosen_endpoint_and_keeps_last_good_file(monkeypatch, tmp_path):
+    monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
+    monkeypatch.setattr(App, "run", lambda self: 0)
+    output = tmp_path / "design.json"
+    monkeypatch.setattr(Window, "choose_save_file", lambda *a, **kw: output)
+    demo = run_path(str(Path(__file__).parents[1] / "examples" / "gradient_studio.py"))
+    clock, save, cycle = demo["clock"], demo["save"], demo["cycle"]
+    with demo["app"]:
+        initial = cycle.fill_gradient
+        cycle.emit("click")
+        assert clock.tick(.19) == 1
+        middle = cycle.fill_gradient
+        assert middle != initial
+        demo["light"].checked = True
+        assert cycle.fill_gradient == middle
+        save.emit("click")
+        restored = ThemePackage.load(output)
+        assert clock.active_count == 0 and restored.default_theme == "light"
+        assert restored.default == demo["root"].theme
+        for key in ("dark", "light"):
+            style = restored.themes[key].button_style
+            assert style.colors == demo["palettes"]["Sorbet"]
+            assert style.gradient == cycle.fill_gradient and style.gradient != middle
+            assert style.gloss == .8
+        saved = output.read_bytes()
+        demo["fields"][0].value = "#123"
+        assert not save.enabled
+        save.emit("click")
+        assert output.read_bytes() == saved
+        demo["fields"][0].value = "#123456"
+        monkeypatch.setattr(Window, "choose_save_file", lambda *a, **kw: None)
+        save.emit("click")
+        assert not demo["status"].text and output.read_bytes() == saved
+        monkeypatch.setattr(Window, "choose_save_file", lambda *a, **kw: tmp_path / "none" / "x")
+        save.emit("click")
+        assert "Could not save" in demo["status"].text and output.read_bytes() == saved

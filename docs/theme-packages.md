@@ -39,7 +39,8 @@ active theme.
 ## File format version 1
 
 Basic themes use version 1. The development build also reads and writes
-version 2 for material styles and version 3 for styles with reflections.
+version 2 for material styles, version 3 for styles with reflections and
+version 4 for shared button styles.
 See [sharing and compatibility](custom-material-themes.md#sharing-and-compatibility)
 for the fields each format accepts.
 
@@ -75,6 +76,44 @@ unsupported format versions, invalid Unicode and non-finite numbers are rejected
 Complete snapshots make appearance independent of future default-token changes.
 See [Aurora](../examples/themes/aurora.swirui-theme.json) for an editable package.
 
+## Shared button styles
+
+Use **Save theme…** in [Gradient Studio](../examples/gradient_studio.py)
+to try a design in another app. The file includes both appearances and
+opens with the selected one. For example, load the
+[Aurora button theme](../examples/themes/aurora-buttons.swirui-theme.json)
+on a component that already contains buttons.
+
+```python
+from swirui import ThemePackage
+
+package = ThemePackage.load("examples/themes/aurora-buttons.swirui-theme.json")
+root.theme = package.default
+```
+
+Primary `Button` and `IconButton` controls inherit `Theme.button_style`.
+Secondary and ghost buttons, chips and buttons with a local background
+keep their own appearance. A local `fill_gradient` or `gloss` takes priority
+independently. Set either to `None` to inherit that value again. Use
+`ButtonStyle(gloss=.6)` to light the solid accent without adding a gradient.
+
+One non-null button style selects format 4 for the entire package.
+Each variant then contains the format 3 fields, including `surface_style`,
+and a `button_style` that is null or an object with exactly four fields.
+
+| Field | Value |
+| --- | --- |
+| `colors` | Empty array for a solid face, or 2–32 sRGB `#RRGGBB` or `#RRGGBBAA` strings |
+| `offsets` | Null for even spacing, or one strictly increasing number in [0, 1] per color. Use null for a solid face. |
+| `angle` | Finite clockwise degrees from left to right |
+| `gloss` | Number in [0, 1], from flat to full reflection |
+
+`ThemeTransition` blends the colors in premultiplied linear light, rotates
+the gradient along the shortest arc and adjusts gloss. Gradients with
+different stop counts share the union of their offsets. If that needs
+more than 32 stops the gradient switches at completion. Either variant's
+reduced motion setting makes the whole switch immediate.
+
 ## Try a package
 
 With the native Windows build installed, from the repository root:
@@ -90,7 +129,7 @@ is reported before a native window opens.
 Packages contain data only: no Python execution, remote resources, includes,
 embedded font binaries, automatic downloads or global installation. Font family
 names use the renderer's installed-font fallback. This feature does not introduce
-file watching or a theme store. Versions 2 and 3 can carry an explicit `SurfaceStyle`.
+file watching or a theme store. Versions 2 through 4 can carry an explicit `SurfaceStyle`.
 To map a
 package's light/dark pair to Windows preferences, use the separate
 [ThemeController](system-appearance.md), optionally connected to the

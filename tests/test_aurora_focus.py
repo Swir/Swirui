@@ -120,6 +120,24 @@ def test_theme_changes_and_failed_reloads_preserve_running_session(
     assert focus.time_label.text == "23:30"
 
 
+def test_studio_package_styles_only_primary_actions_mid_session(focus):
+    focus.play.emit("click")
+    deadline = focus.deadline
+    focus.load_theme(EXAMPLES / "themes" / "aurora-buttons.swirui-theme.json")
+    for light in (False, True):
+        focus.light.checked = light
+        style = focus.root.theme.button_style
+        assert style.gradient is not None and style.gloss == .8
+        for primary in (focus.presets[25], focus.play):
+            assert primary.fill_gradient == style.gradient and primary.gloss == style.gloss
+        for secondary in (focus.presets[5], focus.clear):
+            assert secondary.fill_gradient is None and secondary.gloss == 0
+        assert focus.deadline == deadline
+    focus.presets[5].emit("click")
+    assert focus.presets[5].fill_gradient == style.gradient
+    assert focus.presets[25].fill_gradient is None
+
+
 def test_refresh_keeps_the_selected_material_and_respects_a_custom_default(focus, tmp_path):
     path = tmp_path / "zapis.json"
     focus.package.save(path)

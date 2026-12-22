@@ -9,7 +9,7 @@ from typing import cast
 from .animation import AnimationStatus, Easing, Tween, ease_in_out_cubic
 from .rendering.geometry import Color, linear_contrast_ratio, mix_linear_colors
 from .surface_style import SurfaceStyle
-from .theme import ColorRole, Palette, Theme
+from .theme import ButtonStyle, ColorRole, Palette, Theme
 
 _ROLES = tuple(cast(ColorRole, item.name) for item in fields(Palette))
 _TEXT_BACKGROUNDS = {
@@ -30,6 +30,51 @@ def _encoded(value: float) -> int:
 def _swatch(color: Color) -> str:
     values = (_encoded(color.r), _encoded(color.g), _encoded(color.b), round(color.a * 255))
     return "#" + "".join(f"{value:02X}" for value in values[:3 if values[3] == 255 else 4])
+
+
+def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle | None:
+    if source.button_style == target.button_style:
+        return source.button_style
+    start = source.button_style or ButtonStyle()
+    end = target.button_style or ButtonStyle()
+    gloss = (1 - progress) * start.gloss + progress * end.gloss
+    left, right = start.gradient, end.gradient
+    if left == right:
+        return replace(start, gloss=gloss)
+
+    def mix(a: Color, b: Color) -> str:
+        return _swatch(mix_linear_colors(a, b, progress))
+
+    # A solid accent fades in place along the other face's authored axis.
+    if left is None:
+        assert right is not None
+        accent = source.surface_color("accent")
+        return replace(end, colors=tuple(mix(accent, s.color) for s in right.stops), gloss=gloss)
+    if right is None:
+        accent = target.surface_color("accent")
+        return replace(start, colors=tuple(mix(s.color, accent) for s in left.stops), gloss=gloss)
+
+    # Reduce before subtracting so even very large finite angles stay finite.
+    angle = start.angle % 360
+    delta = end.angle % 360 - angle
+    if abs(delta) > 180:
+        delta += -360 if delta > 0 else 360
+    angle = (angle + progress * delta) % 360
+    if len(left.stops) == len(right.stops):
+        pairs = tuple(zip(left.stops, right.stops, strict=True))
+        colors = tuple(mix(a.color, b.color) for a, b in pairs)
+        if start.offsets == end.offsets:
+            return replace(start, colors=colors, angle=angle, gloss=gloss)
+        offsets = tuple((1 - progress) * a.offset + progress * b.offset for a, b in pairs)
+        # Adjacent representable offsets can round to a single number mid-flight.
+        if any(a >= b for a, b in zip(offsets, offsets[1:], strict=False)):
+            offsets = tuple(s.offset for s in left.stops)
+    else:
+        offsets = tuple(sorted({s.offset for s in (*left.stops, *right.stops)}))
+        if len(offsets) > 32:
+            return replace(start, gloss=gloss)
+        colors = tuple(mix(left.color_at(t), right.color_at(t)) for t in offsets)
+    return ButtonStyle(colors=colors, offsets=offsets, angle=angle, gloss=gloss)
 
 
 def _mix_material(source: SurfaceStyle | None, target: SurfaceStyle | None,
@@ -63,6 +108,8 @@ class ThemeTransition:
     """Interpolate colors, radius and the continuous settings of matching materials.
 
     RGB is blended in premultiplied linear light, then encoded to palette HEX.
+    Button gradients rotate along the shortest arc. Different stop counts use
+    shared offsets or switch at completion if more than 32 would be needed.
     Font families, material kinds and discrete layer/grain counts switch at completion.
     Endpoints are the exact authored Theme objects. Either endpoint requesting
     reduced motion makes the transition immediate. By default, opaque text
@@ -136,4 +183,5 @@ class ThemeTransition:
         style = _mix_material(self.from_value.surface_style, self.to_value.surface_style, progress)
         self.update(replace(self.from_value, palette=palette, control_radius=radius,
                             surface_style=style,
+                            button_style=_mix_buttons(self.from_value, self.to_value, progress),
                             motion_duration=self.to_value.motion_duration))

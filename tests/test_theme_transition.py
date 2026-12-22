@@ -21,6 +21,7 @@ from swirui import (
 from swirui.animation import linear
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import Rect
+from swirui.theme import ButtonStyle
 
 
 def test_linear_light_midpoint_exact_endpoints_and_font_switch():
@@ -50,6 +51,89 @@ def test_alpha_interpolation_is_premultiplied_and_zero_alpha_is_valid():
     transition.advance(.5)
     assert samples[-1].palette.surface == "#0000FF80"
     assert samples[-1].palette.canvas == "#00000000"
+
+
+def test_button_stops_move_and_mix_in_linear_light_across_the_angle_seam():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(
+        colors=("#000000", "#FF000000", "#FFFFFF"), offsets=(0, .1, 1),
+        angle=350, gloss=.1,
+    ))
+    last = replace(FUTURE_LIGHT, button_style=ButtonStyle(
+        colors=("#FFFFFF", "#0000FF", "#000000"), angle=10, gloss=.9,
+    ))
+    samples = []
+    motion = ThemeTransition(first, last, 1, samples.append, easing=linear).start()
+    assert samples[-1] is first
+    motion.advance(.5)
+    style = samples[-1].button_style
+    assert style.colors == ("#BCBCBC", "#0000FF80", "#BCBCBC")
+    assert style.offsets == pytest.approx((0, .3, 1))
+    assert style.angle == pytest.approx(0)
+    assert style.gloss == pytest.approx(.5)
+    motion.advance(.5)
+    assert samples[-1] is last
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_solid_button_fades_at_each_stop_and_keeps_the_gradient_direction(reverse):
+    first = FUTURE_DARK.with_accent("#000000")
+    last = replace(first, button_style=ButtonStyle(
+        colors=("#FFFFFF", "#FF0000"), angle=125, gloss=1,
+    ))
+    if reverse:
+        first, last = last, first
+    samples = []
+    ThemeTransition(first, last, 1, samples.append).start().advance(.5)
+    style = samples[-1].button_style
+    assert style.colors == ("#BCBCBC", "#BC0000")
+    assert style.angle == 125 and style.gloss == .5
+
+
+def test_button_ramps_with_different_stop_counts_use_both_sets_of_offsets():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(colors=("#000000", "#FFFFFF")))
+    last = replace(FUTURE_DARK, button_style=ButtonStyle(
+        colors=("#000000", "#000000", "#FFFFFF"), offsets=(0, .25, 1),
+    ))
+    samples = []
+    ThemeTransition(first, last, 1, samples.append).start().advance(.5)
+    style = samples[-1].button_style
+    assert style.offsets == (0, .25, 1)
+    assert style.colors == ("#000000", "#636363", "#FFFFFF")
+
+
+def test_extreme_finite_angles_and_rounding_of_neighboring_stops_keep_a_valid_ramp():
+    colors = ("#000000", "#FFFFFF")
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(
+        colors=colors, angle=1e308, offsets=(.1, .10000000000000002),
+    ))
+    last = replace(first, button_style=ButtonStyle(
+        colors=colors, angle=-1e308, offsets=(.2, .20000000000000004),
+    ))
+    samples = []
+    ThemeTransition(first, last, 1, samples.append).start().advance(.5)
+    mid = samples[-1].button_style
+    assert mid.angle == 0 and mid.offsets[0] < mid.offsets[1]
+
+
+def test_oversized_combined_button_ramp_keeps_the_source_until_completion():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(colors=("#000000",) * 31))
+    last = replace(first, button_style=ButtonStyle(colors=("#FFFFFF",) * 32, gloss=.8))
+    samples = []
+    motion = ThemeTransition(first, last, 1, samples.append).start()
+    motion.advance(.5)
+    assert samples[-1].button_style == replace(first.button_style, gloss=.4)
+    motion.advance(.5)
+    assert samples[-1] is last
+
+
+def test_button_gloss_transitions_without_a_ramp_and_honors_reduced_motion():
+    target = replace(FUTURE_LIGHT, button_style=ButtonStyle(gloss=.8))
+    samples = []
+    ThemeTransition(FUTURE_DARK, target, 1, samples.append).start().advance(.5)
+    assert samples[-1].button_style == ButtonStyle(gloss=.4)
+    reduced = replace(target, reduced_motion=True)
+    motion = ThemeTransition(FUTURE_DARK, reduced, 1, samples.append).start()
+    assert samples[-1] is reduced and motion.status is AnimationStatus.COMPLETED
 
 
 def test_partitioned_time_matches_one_step_and_cancel_freezes_sample():
