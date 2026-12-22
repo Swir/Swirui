@@ -134,6 +134,27 @@ def test_drag_back_to_grab_restores_full_precision_of_imported_stop(controls, pr
     assert editor.value == original
 
 
+def test_all_32_stops_selectable_by_pointer_and_arrows_without_editing_at_150_percent(controls):
+    window, editor, _ = controls
+    window._set_scale(1.5)
+    original = ButtonStyle(colors=tuple(f"#{i * 8:02X}66BB" for i in range(32)))
+    editor.value = original
+    editor.selected_index = 31
+    changes = []
+    editor.on("changed", changes.append)
+    for i, color in enumerate(original.colors):
+        thumb = editor._thumb_bounds(i / 31)
+        x = round((thumb.x + thumb.width / 2) * window.scale) / window.scale
+        _pointer(window, thumb, PlatformEventKind.POINTER_DOWN, x)
+        _pointer(window, thumb, PlatformEventKind.POINTER_UP, x)
+        assert editor.selected_index == i and editor.selected_color == color
+    for key, indices in ((0x26, range(30, -1, -1)), (0x28, range(1, 32))):
+        for i in indices:
+            _key(window, key)
+            assert editor.selected_index == i and editor.selected_offset == i / 31
+    assert editor.value == original and not changes
+
+
 def test_returning_to_an_implicit_stop_keeps_even_spacing_and_original_serialization(controls):
     window, editor, _ = controls
     editor.value = replace(_STYLE, offsets=None)

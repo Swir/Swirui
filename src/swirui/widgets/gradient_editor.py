@@ -259,20 +259,41 @@ class GradientEditor(_SliderBase):
                 continue
             size = bounds.width if selected else bounds.width * .69
             cx = bounds.x + bounds.width / 2
+            # Use the actual local spacing, not the number of stops. A close
+            # pair should not shrink the other swatches or change hit targets.
+            gap = min(
+                stop.offset - gradient.stops[i - 1].offset if i else 1.,
+                gradient.stops[i + 1].offset - stop.offset if i + 1 < len(gradient.stops) else 1.,
+            ) * (right - left)
+            if not selected and gap < size:
+                # Let the rail show the color. Two concentric dots keep the
+                # marker discernible on both light and dark parts of a ramp.
+                diameter = min(size, max(3., min(7., gap * .52)))
+                for layer, (scale, fill) in enumerate(((1., _WHITE), (.62, _DARK))):
+                    radius = diameter * scale / 2
+                    root.add(SceneNode(
+                        f"{self.key}:{i}:{layer}", SceneNodeKind.RECTANGLE,
+                        Rect(cx - radius, cy - radius, 2 * radius, 2 * radius),
+                        fill=fill, opacity=.78, corner_radius=CornerRadius.uniform(radius),
+                        hit_testable=False, z_index=2 + layer,
+                    ))
+                continue
             if selected and (self._focused or self._dragging or self._hovered):
                 self._add_value_tip(root, self.key, stop.offset, cx)
+            width = min(size, max(12., gap * 1.35)) if selected else size
             # Two contrasting outlines keep each swatch visible even at matching colors.
             for layer, (scale, fill) in enumerate((
                 (1., self._focus if selected and self._focused else _DARK),
                 (.86, _WHITE), (.68, _DARK), (.61, stop.color),
             )):
-                radius = size * scale / 2
+                radius = width * scale / 2
+                rise = radius + (size - width) / 2
                 key = f"{self.key}:{i}:{layer}"
                 if selected and layer == 0:
                     key = self._keyboard_focus_indicator_key()
                 root.add(SceneNode(
                     key, SceneNodeKind.RECTANGLE,
-                    Rect(cx - radius, cy - radius, 2 * radius, 2 * radius),
+                    Rect(cx - radius, cy - rise, 2 * radius, 2 * rise),
                     fill=fill, corner_radius=CornerRadius.uniform(radius),
                     hit_testable=False, z_index=(6 if selected else 2) + layer,
                 ))

@@ -77,6 +77,23 @@ def test_crowded_rail_keeps_the_selected_color_on_top_and_stays_inside():
             assert bounds.y <= child.bounds.y <= child.bounds.bottom <= bounds.bottom
 
 
+def test_dense_handles_expose_the_gradient_and_keep_the_selected_stop_distinct():
+    style = ButtonStyle(tuple(f"#6245{i:02X}" for i in range(32)))
+    editor = GradientEditor(style, bounds=Rect(0, 0, 380, 52), selected_index=14)
+    scene = editor.build_scene_node()
+    marks = [n for n in scene.children if n.z_index >= 2]
+    assert len(marks) == 31 * 2 + 4
+    active = max(marks, key=lambda n: n.z_index)
+    assert active.fill == Color.from_srgb_hex(style.colors[14])
+    assert active.bounds.height > editor.track_height > active.bounds.width
+    assert all(mark.bounds.width <= 7 for mark in marks if mark.z_index < 6)
+    editor.value = replace(INK, offsets=(0., .01, 1.))
+    editor.selected_index = 0
+    scene = editor.build_scene_node()
+    isolated = [n for n in scene.children if n.bounds.x > 330]
+    assert len(isolated) == 4 and max(n.bounds.width for n in isolated) > 20
+
+
 def test_all_srgb_and_alpha_bytes_round_trip():
     for level in range(256):
         code = f"#{level:02X}{255-level:02X}09"

@@ -126,7 +126,9 @@ draft with **Zapisz jako…** before opening another package.
 
 To use the control directly, give it a `ButtonStyle` containing 2–32 colors.
 The rail always runs horizontally so each stop stays reachable as you
-rotate the preview. A change produces a new style with the original angle
+rotate the preview. Neighbors that would overlap appear as small markers.
+The selected stop stays taller, and the full grab area stays active.
+A change produces a new style with the original angle
 and gloss. Here the button and editor share one theme scope.
 
 ```python
