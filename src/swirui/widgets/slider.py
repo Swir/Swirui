@@ -88,40 +88,12 @@ def _format_value(value: float) -> str:
     return f"{value:g}"
 
 
-class _SliderBase(Widget):
-    thumb_size = 18.0
-    track_height = 6.0
+class _SliderSteps:
+    """Share decimal ticks and the final partial step across slider geometries."""
+
     _minimum: float
     _maximum: float
-    _hovered: bool
-    _hover_event: PlatformEvent | None = None
-    _tip_from_keys = False
-    _focused: bool
-    _dragging: bool
-    _drag_anchor: tuple[float, float] | None = None
-    _focus: Color
     _step: float
-    _track: Color
-    _accent: Color
-    _accent_hover: Color
-    _thumb: Color
-    _track_disabled: Color
-    _thumb_disabled: Color
-    _fill_gradient: LinearGradient | None = None
-    _value_tip: Callable[[float], str] | None = None
-
-    @property
-    def value_tip(self) -> Callable[[float], str] | None:
-        """Format the hovered, dragged or focused handle's value in an optional top row."""
-        return self._value_tip
-
-    @value_tip.setter
-    def value_tip(self, formatter: Callable[[float], str] | None) -> None:
-        if formatter is not None and not callable(formatter):
-            raise TypeError("value_tip must be a callable or None.")
-        if formatter is not self._value_tip:
-            self._value_tip = formatter
-            self.invalidate(reason="effect")
 
     def _configure_steps(self, minimum: float, maximum: float, step: float) -> None:
         self._minimum, self._maximum, self._step = _validate_range(minimum, maximum, step)
@@ -164,6 +136,39 @@ class _SliderBase(Widget):
             return None
         tick = self._last_tick if current == self._maximum else round(self._tick_position(current))
         return self._value_at_tick(tick + _KEY_STEPS[key])
+
+
+class _SliderBase(Widget, _SliderSteps):
+    thumb_size = 18.0
+    track_height = 6.0
+    _hovered: bool
+    _hover_event: PlatformEvent | None = None
+    _tip_from_keys = False
+    _focused: bool
+    _dragging: bool
+    _drag_anchor: tuple[float, float] | None = None
+    _focus: Color
+    _track: Color
+    _accent: Color
+    _accent_hover: Color
+    _thumb: Color
+    _track_disabled: Color
+    _thumb_disabled: Color
+    _fill_gradient: LinearGradient | None = None
+    _value_tip: Callable[[float], str] | None = None
+
+    @property
+    def value_tip(self) -> Callable[[float], str] | None:
+        """Format the hovered, dragged or focused handle's value in an optional top row."""
+        return self._value_tip
+
+    @value_tip.setter
+    def value_tip(self, formatter: Callable[[float], str] | None) -> None:
+        if formatter is not None and not callable(formatter):
+            raise TypeError("value_tip must be a callable or None.")
+        if formatter is not self._value_tip:
+            self._value_tip = formatter
+            self.invalidate(reason="effect")
 
     def _bind_drag(self) -> None:
         self.on("pointer_enter", self._on_pointer_enter)

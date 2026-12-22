@@ -16,12 +16,13 @@ MESSAGES = {
     "en": {
         "title": "Ring settings", "palette": "Color palette", "progress": "Progress",
         "track": "Track opacity", "smooth": "Smooth gradient", "language": "Language",
-        "hint": "Use the arrow keys to fine-tune a slider.",
+        "dial": "Progress dial", "hint": "Drag the ring. Hold Shift for finer control.",
     },
     "pl": {
         "title": "Ustawienia pierścienia", "palette": "Paleta kolorów", "progress": "Postęp",
         "track": "Krycie tła", "smooth": "Płynny gradient", "language": "Język",
-        "hint": "Strzałkami możesz precyzyjnie ustawić suwak.",
+        "dial": "Pokrętło postępu",
+        "hint": "Przeciągnij pierścień. Przytrzymaj Shift dla większej precyzji.",
     },
 }
 
@@ -72,7 +73,7 @@ brand = label("SwirUI    /    Orbit", 40, 21, 300, 40, 21)
 language = ui.SegmentedControl(("EN", "PL"), bounds=Rect(866, 22, 118, 36),
                                selected_index=int(args.lang == "pl"))
 marks = DialMarks(bounds=Rect(64, 126, 410, 410))
-ring = ui.ProgressRing(bounds=Rect(85, 147, 368, 368), value=78, thickness=34, segments=48,
+ring = ui.RadialSlider(bounds=Rect(85, 147, 368, 368), value=78, thickness=34, segments=48,
                        smooth_sweep=True, track_opacity=.28)
 percent = label("78%", 142, 265, 254, 104, 84, "center")
 caption = label("", 142, 367, 254, 34, 18, "center", .75)
@@ -120,9 +121,14 @@ def layout(_event):
             widget.bounds = Rect(left + b.x - 540, top + dy, b.width, b.height)
 
 
+def turn_dial(event):
+    amount.value = event.data["value"]
+
+
 def refresh(_event=None):
     with ui.state_transaction():
-        ring.value = amount.value
+        if ring.value != amount.value:
+            ring.value = amount.value
         percent.text = amount_value.text = f"{amount.value:g}%"
         ring.track_opacity = opacity.value / 100
         opacity_value.text = f"{opacity.value:g}%"
@@ -146,15 +152,17 @@ def translate(_event=None):
         language.accessible_name = tr("language")
         palette_label.text = palette.accessible_name = tr("palette")
         caption.text = amount_label.text = tr("progress")
-        amount.accessible_name = ring.accessible_name = tr("progress")
+        amount.accessible_name = tr("progress")
+        ring.accessible_name = tr("dial")
         opacity_label.text = opacity.accessible_name = tr("track")
         smooth.text = smooth.accessible_name = tr("smooth")
-        hint.text = tr("hint")
+        hint.text = ring.accessible_description = tr("hint")
 
 
 design = [(widget, widget.bounds) for widget in card.children]
 layout(None)
 window.on("resized", layout)
+ring.on("changed", turn_dial)
 for control in (amount, opacity, smooth):
     control.on("changed", refresh)
 palette.on("changed", recolor)

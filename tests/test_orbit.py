@@ -7,7 +7,7 @@ from runpy import run_path
 import pytest
 
 import swirui as ui
-from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
+from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
 
 
 @pytest.fixture
@@ -26,6 +26,42 @@ def press(demo, control, code):
     window.focus_component(demo[control])
     for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
         window._apply_platform_event(PlatformEvent(kind, window.native_handle, key_code=code))
+
+
+@pytest.mark.parametrize("size", [(1024, 620), (900, 560)])
+def test_ring_drag_and_keyboard_update_both_progress_readouts(orbit, size):
+    window, ring = orbit["window"], orbit["ring"]
+    window.resize(*size)
+    box = ring.bounds
+    x, y = box.x + box.width / 2, box.y + box.height / 2
+    radius = (min(box.width, box.height) - ring.thickness) / 2
+
+    def pointer(kind, px, py):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=px * window.scale, y=py * window.scale,
+            button=PointerButton.LEFT,
+        ))
+
+    def check_progress(value):
+        assert ring.value == orbit["amount"].value == value
+        assert orbit["percent"].text == orbit["amount_value"].text == f"{value}%"
+
+    pointer(PlatformEventKind.POINTER_DOWN, x + radius, y)
+    check_progress(25)
+    assert window.pointer_capture_component is ring
+    pointer(PlatformEventKind.POINTER_MOVE, x, y + radius)
+    check_progress(50)
+    pointer(PlatformEventKind.POINTER_UP, x, y + radius)
+    assert window.pointer_capture_component is None and window.focused_component is ring
+    press(orbit, "ring", 0x27)  # Right
+    check_progress(51)
+    ramp = ring.sweep_stops
+    press(orbit, "language", 0x23)  # End selects Polish.
+    press(orbit, "palette", 0x27)
+    press(orbit, "smooth", 0x20)
+    assert orbit["language"].selected_index == 1 and not ring.smooth_sweep
+    assert ramp != ring.sweep_stops == orbit["amount"].fill_gradient.stops
+    check_progress(51)
 
 
 def test_keyboard_edits_keep_the_ring_and_slider_in_sync(orbit):
@@ -61,9 +97,12 @@ def test_switching_language_preserves_edits_and_translates_accessible_names(orbi
     ring = orbit["ring"]
     ramp = ring.sweep_stops
     title = orbit["title"].text
-    names = {key: orbit[key].accessible_name for key in ("amount", "opacity", "palette")}
+    names = {key: orbit[key].accessible_name for key in ("amount", "ring", "opacity", "palette")}
+    assert names["ring"] != names["amount"]
     press(orbit, "language", 0x24)  # Home selects English.
     assert orbit["language"].selected_index == 0 and orbit["title"].text != title
+    assert ring.accessible_description == orbit["hint"].text
+    assert "Shift" in ring.accessible_description
     for key, name in names.items():
         translated = orbit[key].accessible_name
         assert translated and name and translated != name

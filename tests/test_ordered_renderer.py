@@ -554,3 +554,36 @@ def test_gradient_fallback_preserves_all_paths(case):
     expected = sum(len(n.path.triangulate()) for n in paint.walk() if n.path)
     assert len(paths[0]) == expected * 3 > 0
     assert all(len(r) <= 20 for batch in rectangles for r in batch)
+
+
+@pytest.mark.parametrize("mode", ["solid", "facets", "continuous", "disabled"])
+def test_native_ring_needs_no_wedge_paths_until_a_portable_read(monkeypatch, mode):
+    import swirui.widgets.progress as progress
+
+    gradient = LinearGradient.two_color(Color(1, 0, 0), Color(0, 0, 1))
+    ring = ProgressRing(
+        bounds=Rect(20, 20, 60, 60), value=37, segments=128, opacity=.5,
+        sweep_stops=None if mode == "solid" else gradient.stops,
+        smooth_sweep=mode == "continuous",
+    )
+    ring.enabled = mode != "disabled"
+    expansions = []
+    build = progress._ring_paths
+
+    def expand(*args):
+        expansions.append(True)
+        return build(*args)
+
+    monkeypatch.setattr(progress, "_ring_paths", expand)
+    renderer, window = _continuous_renderer(), Window()
+    scene = Scene(200, 120, ring.build_scene_node())
+    top = renderer._ordered_payload(window, scene).payload[0]
+    assert expansions == []
+    assert len(top[0][0]) == {"solid": 19, "facets": 531, "continuous": 36, "disabled": 19}[mode]
+    ring.value = 100
+    ring.sweep_stops = None
+    assert sum(n.path is not None for n in scene.walk()) == 129
+    assert expansions == [True]
+    scene.touch()
+    assert renderer._ordered_payload(window, scene).payload[0] == top
+    assert expansions == [True]

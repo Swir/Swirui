@@ -438,29 +438,38 @@ violet, blue and mint in all three controls.
 [Watch the example on Windows](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#share-a-color-scale-with-a-progress-ring).
 
 **Try [Orbit](examples/orbit.py) on this branch.** Run `python examples/orbit.py`
-with the matching native build, or add `--lang pl` for Polish. Switch off
-**Smooth gradient** to see the individual color steps. Change the palette
-and drag **Track opacity** to adjust the unfilled arc independently.
-Tab moves between controls. Use the arrow keys on a slider or palette,
-and Space on the switch.
+with the matching native build, or add `--lang pl` for Polish. Drag the
+handle around the ring or click the arc. Hold Shift during a drag for
+one tenth of the usual speed. The horizontal slider follows the dial.
+Switch off **Smooth gradient** to see the color steps, or change **Track
+opacity** to adjust the unfilled arc.
 
-![Orbit showing a mint to violet and apricot progress ring at 78 percent next to its controls](docs/screenshots/orbit.png)
+![Orbit showing a draggable gradient dial set to 78 percent with a matching color slider](docs/screenshots/orbit.png)
+
+`RadialSlider` is a bounded input. Dragging clockwise past twelve stops at
+the maximum, and reversing through twelve brings the value back down.
+Use Tab to reach the dial, the arrows for one step, Page Up/Down for ten
+and Home/End for the limits. As with `Slider`, the `changed` event includes
+`old_value`, `value` and `input_event`. Programmatic changes may animate
+when you provide an animation controller. Direct edits are immediate.
 
 ```python
-from swirui import ProgressRing
+from swirui import RadialSlider
 from swirui.rendering import LinearGradient, Rect
 
 scale = LinearGradient.from_srgb_hex("#88FFE3", "#4176FF", "#FF6FB1", "#88FFE3")
-ring = ProgressRing(
-    bounds=Rect(24, 24, 240, 240), value=78, thickness=22,
-    sweep_stops=scale.stops, smooth_sweep=True, track_opacity=.28,
+ring = RadialSlider(
+    bounds=Rect(24, 24, 240, 240), value=78, step=.5, thickness=22,
+    sweep_stops=scale.stops, track_opacity=.28, accessible_name="Volume",
 )
+ring.on("changed", lambda event: print(event.data["value"]))
 ```
 
 With `smooth_sweep=True`, the new wgpu renderer samples colors by angle
 from twelve o'clock. The `segments` setting still controls the shape.
-Use the same first and last color for a seamless full turn. The default
-is one color per segment. Older renderers, transformed paths and palettes
+Use the same first and last color for a seamless full turn. `RadialSlider`
+defaults to smooth color. For a read-only indicator use `ProgressRing`,
+which defaults to one color per segment. Older renderers, transformed paths and palettes
 outside the supported 2–32 distinct GPU stop positions retain that look.
 Set `ring.track_opacity` from `0` (invisible) to `1` (the theme's original
 track opacity, also the default). Both settings can change at runtime.

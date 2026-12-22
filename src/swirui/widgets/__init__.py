@@ -60,6 +60,7 @@ from .particles import ParticleField, ParticleSample
 from .progress import ProgressBar, ProgressRing
 from .property_grid import Inspector, PropertyEditorKind, PropertyGrid, PropertyItem
 from .radial_chart import DonutChart, PieChart
+from .radial_slider import RadialSlider
 from .responsive import (
     LayoutDirection,
     ResponsiveBreakpoints,
@@ -198,6 +199,7 @@ __all__ = [
     "PropertyGrid",
     "PropertyItem",
     "RadarChart",
+    "RadialSlider",
     "RadioButton",
     "RangeSlider",
     "ResponsiveBreakpoints",

@@ -126,12 +126,18 @@ class _ProgressWidget(Widget):
 
     def set_value(self, value: float, *, animate: bool = True) -> None:
         """Commit now and optionally ease the fill. Use animate=False for direct scrubbing."""
+        change = self._apply_value(value, animate=animate)
+        if change is not None:
+            self.emit("changed", old_value=change[0], value=change[1])
+
+    def _apply_value(self, value: float, *, animate: bool) -> tuple[float, float] | None:
+        """Retain both values even if an invalidation handler immediately edits again."""
         normalized = _clamp(value, self._minimum, self._maximum)
         if normalized == self._value:
             if not animate and self._transition is not None:
                 self._stop_transition()
                 self.invalidate(reason="progress_position")
-            return
+            return None
         old_value = self._value
         start = self._position
         self._stop_transition()
@@ -151,7 +157,7 @@ class _ProgressWidget(Widget):
                 self._position = start
                 clock.play(self._transition)
         self.invalidate(reason="value")
-        self.emit("changed", old_value=old_value, value=normalized)
+        return old_value, normalized
 
     def _motion_allowed(self) -> bool:
         node: Component | None = self
@@ -403,7 +409,9 @@ class ProgressRing(_ProgressWidget):
             self.invalidate(reason="track_opacity")
 
     def build_scene_node(self) -> SceneNode:
-        key, bounds = self.key, self.bounds
+        return self._build_ring(self.key, self.bounds)
+
+    def _build_ring(self, key: str, bounds: Rect) -> SceneNode:
         track_color = self._track if self.enabled else self._disabled_track
         if self.track_opacity != 1:
             track_color = track_color.with_alpha(track_color.a * self.track_opacity)
@@ -423,10 +431,10 @@ class ProgressRing(_ProgressWidget):
             # renderer may first inspect this scene after the next frame.
             return _ring_paths(key, bounds, track, ring, colors, stops)
 
-        if stops and radius >= .5:
+        if radius >= .5:
             root.children.append(_RingWedge(
                 f"{key}:segment:0", SceneNodeKind.RECTANGLE, bounds, fill=fill, z_index=1,
-                hit_testable=False, ring=ring, sweep_stops=stops,
+                hit_testable=False, ring=ring, sweep=colors, sweep_stops=stops,
             ))
             root.defer_paint(_RingWedge, wedges)
         else:
