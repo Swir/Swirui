@@ -190,8 +190,15 @@ class Palette:
     error: str = "#FF99AC"
 
     def __post_init__(self) -> None:
-        for item in fields(self):
+        for item in fields(Palette):
             Color.from_hex(getattr(self, item.name))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _FramePalette(Palette):
+    """Transient (role, guarded ink, original paint) entries outside the package schema."""
+
+    decorations: tuple[tuple[ColorRole, str, str], ...]
 
 
 @lru_cache(maxsize=256)
@@ -259,6 +266,18 @@ class Theme:
 
     def surface_color(self, role: ColorRole) -> Color:
         return _swatch(getattr(self.palette, role), True)
+
+    def decorative_color(self, role: ColorRole) -> Color:
+        """Linear paint for decoration, unaffected by animated text contrast.
+
+        Use for nonessential details such as a gradient or a glow. Text and
+        meaningful foregrounds should keep the ordinary guarded palette.
+        """
+        if isinstance(self.palette, _FramePalette):
+            for name, ink, paint in self.palette.decorations:
+                if name == role and getattr(self.palette, role) == ink:
+                    return _swatch(paint, True)
+        return self.surface_color(role)
 
     def text_color(self, role: ColorRole) -> Color:
         return _swatch(getattr(self.palette, role), False)

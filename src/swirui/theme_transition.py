@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import fields, replace
+from functools import lru_cache
+from math import nextafter
 from typing import cast
 
 from .animation import AnimationStatus, Easing, Tween, ease_in_out_cubic
 from .card_lighting import CardLighting
 from .rendering.geometry import Color, linear_contrast_ratio, mix_linear_colors
+from .rendering.gradients import GradientStop, LinearGradient
 from .surface_style import SurfaceStyle
-from .theme import ButtonStyle, ColorRole, Palette, Theme, _MaterialFrame
+from .theme import ButtonStyle, ColorRole, Palette, Theme, _FramePalette, _MaterialFrame
 
 _ROLES = tuple(cast(ColorRole, item.name) for item in fields(Palette))
 _TEXT_BACKGROUNDS = {
@@ -65,6 +68,63 @@ def _mix_lighting(
     )
 
 
+def _expand_stops(short: LinearGradient, long: LinearGradient) -> tuple[GradientStop, ...]:
+    """Add samples to the shorter ramp without moving any of its authored stops."""
+    stops = {s.offset: s for s in short.stops}
+    # Prefer the farthest available offset. Refreshing the nearest distances
+    # after each insertion spreads the samples out and keeps the work quadratic.
+    distances = {
+        s.offset: min(abs(s.offset - t) for t in stops)
+        for s in long.stops if s.offset not in stops
+    }
+    for _ in range(len(long.stops) - len(stops)):
+        offset = max(distances, key=distances.__getitem__)
+        del distances[offset]
+        stops[offset] = GradientStop(offset, short.color_at(offset))
+        for t in distances:
+            distances[t] = min(distances[t], abs(t - offset))
+    return tuple(stops[t] for t in sorted(stops))
+
+
+@lru_cache(maxsize=64)
+def _button_stop_pairs(
+    left: LinearGradient, right: LinearGradient,
+) -> tuple[tuple[GradientStop, GradientStop], ...]:
+    """Plan the correspondence once for a pair of immutable gradients."""
+    a, b = left.stops, right.stops
+    if len(a) != len(b):
+        offsets = sorted({s.offset for s in (*a, *b)})
+        if len(offsets) <= 32:
+            return tuple(
+                (GradientStop(t, left.color_at(t)), GradientStop(t, right.color_at(t)))
+                for t in offsets
+            )
+        if len(a) < len(b):
+            a = _expand_stops(left, right)
+        else:
+            b = _expand_stops(right, left)
+    return tuple(zip(a, b, strict=True))
+
+
+def _mix_stop_offsets(
+    pairs: tuple[tuple[GradientStop, GradientStop], ...], progress: float,
+) -> tuple[float, ...]:
+    offsets = [
+        a.offset if a.offset == b.offset else (1 - progress) * a.offset + progress * b.offset
+        for a, b in pairs
+    ]
+    # Repair only neighbors that round together. A cluster at 1 may need
+    # space on its left once no larger representable offset is available.
+    for i in range(1, len(offsets)):
+        if offsets[i] <= offsets[i - 1]:
+            offsets[i] = nextafter(offsets[i - 1], 1.)
+    if offsets[-2] == 1:
+        for i in range(len(offsets) - 2, -1, -1):
+            if offsets[i] >= offsets[i + 1]:
+                offsets[i] = nextafter(offsets[i + 1], 0.)
+    return tuple(offsets)
+
+
 def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle | None:
     if source.button_style == target.button_style:
         return source.button_style
@@ -88,20 +148,11 @@ def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle |
         return replace(start, colors=tuple(mix(s.color, accent) for s in left.stops), gloss=gloss)
 
     angle = _mix_angle(start.angle, end.angle, progress)
-    if len(left.stops) == len(right.stops):
-        pairs = tuple(zip(left.stops, right.stops, strict=True))
-        colors = tuple(mix(a.color, b.color) for a, b in pairs)
-        if start.offsets == end.offsets:
-            return replace(start, colors=colors, angle=angle, gloss=gloss)
-        offsets = tuple((1 - progress) * a.offset + progress * b.offset for a, b in pairs)
-        # Adjacent representable offsets can round to a single number mid-flight.
-        if any(a >= b for a, b in zip(offsets, offsets[1:], strict=False)):
-            offsets = tuple(s.offset for s in left.stops)
-    else:
-        offsets = tuple(sorted({s.offset for s in (*left.stops, *right.stops)}))
-        if len(offsets) > 32:
-            return replace(start, gloss=gloss)
-        colors = tuple(mix(left.color_at(t), right.color_at(t)) for t in offsets)
+    pairs = _button_stop_pairs(left, right)
+    colors = tuple(mix(a.color, b.color) for a, b in pairs)
+    if len(left.stops) == len(right.stops) and start.offsets == end.offsets:
+        return replace(start, colors=colors, angle=angle, gloss=gloss)
+    offsets = _mix_stop_offsets(pairs, progress)
     return ButtonStyle(colors=colors, offsets=offsets, angle=angle, gloss=gloss)
 
 
@@ -150,8 +201,9 @@ class ThemeTransition:
 
     RGB is blended in premultiplied linear light, then encoded to palette HEX.
     Button gradients and card lighting rotate along the shortest arc.
-    Different stop counts use shared offsets or switch at completion if more
-    than 32 would be needed. Card lighting fades in and out in place. Between
+    Different stop counts use shared offsets up to 32 stops. Beyond that,
+    the shorter gradient gains samples and the paired stops move together.
+    Card lighting fades in and out in place. Between
     two active lights, the glow or bloom profile switches at completion.
     Glass and acrylic share one blur. The luminosity and grain fade over it.
     Font families, material kinds and discrete layer/grain counts switch at completion.
@@ -171,6 +223,16 @@ class ThemeTransition:
         self.protect_text_contrast = protect_text_contrast
         self._source = {role: from_value.surface_color(role) for role in _ROLES}
         self._target = {role: to_value.surface_color(role) for role in _ROLES}
+        # On interruption a decorative stripe and its label can start with
+        # different colors. Keep each on its own path to the new theme.
+        self._paint: dict[ColorRole, tuple[Color, Color]] = {}
+        if isinstance(from_value.palette, _FramePalette) or isinstance(
+            to_value.palette, _FramePalette
+        ):
+            for role in _ROLES:
+                pair = from_value.decorative_color(role), to_value.decorative_color(role)
+                if pair != (self._source[role], self._target[role]):
+                    self._paint[role] = pair
         start, end = _overlay(from_value), _overlay(to_value)
         self._overlay: tuple[float, float, int] | None = None
         if start and end and start[0] != end[0]:
@@ -211,6 +273,7 @@ class ThemeTransition:
             return
         colors = {role: mix_linear_colors(self._source[role], self._target[role], progress)
                   for role in _ROLES}
+        paint = {role: mix_linear_colors(a, b, progress) for role, (a, b) in self._paint.items()}
         if self.protect_text_contrast:
             for name, backgrounds in _TEXT_BACKGROUNDS.items():
                 role = cast(ColorRole, name)
@@ -222,10 +285,15 @@ class ThemeTransition:
                     return min(linear_contrast_ratio(color, bg) for bg in surfaces)
 
                 if score(colors[role]) < 4.5:
+                    paint.setdefault(role, colors[role])
                     candidates = [colors[role], self._source[role], self._target[role],
                                   Color(0, 0, 0), Color(1, 1, 1)]
                     colors[role] = max((c for c in candidates if c.a == 1), key=score)
-        palette = Palette(**{role: color.to_srgb_hex() for role, color in colors.items()})
+        swatches = {role: color.to_srgb_hex() for role, color in colors.items()}
+        decorations = tuple((role, swatches[role], color.to_srgb_hex())
+                            for role, color in paint.items() if color != colors[role])
+        palette = (_FramePalette(**swatches, decorations=decorations)
+                   if decorations else Palette(**swatches))
         radius = ((1 - progress) * self.from_value.control_radius
                   + progress * self.to_value.control_radius)
         style = _mix_material(self.from_value.surface_style, self.to_value.surface_style, progress)

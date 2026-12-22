@@ -18,7 +18,7 @@ from swirui.rendering.gradients import (
 from swirui.rendering.scene import SceneNode, SceneNodeKind, _PaintGroup
 from swirui.theme import ColorRole, Theme
 
-ThemeStyle = tuple[Literal["surface", "text", "token", "constant"], str, object]
+ThemeStyle = tuple[Literal["surface", "decoration", "text", "token", "constant"], str, object]
 
 _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
     {
@@ -250,6 +250,8 @@ class Widget(Component):
                     value = default
                 elif kind == "surface":
                     value = theme.surface_color(cast(ColorRole, role))
+                elif kind == "decoration":
+                    value = theme.decorative_color(cast(ColorRole, role))
                 elif kind == "text":
                     value = theme.text_color(cast(ColorRole, role))
                 else:

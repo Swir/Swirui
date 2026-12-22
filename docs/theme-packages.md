@@ -178,9 +178,39 @@ and a `button_style` that is null or an object with exactly four fields.
 
 `ThemeTransition` blends the colors in premultiplied linear light, rotates
 the gradient along the shortest arc and adjusts gloss. Gradients with
-different stop counts share the union of their offsets. If that needs
-more than 32 stops the gradient switches at completion. Either variant's
+different stop counts share the union of their offsets when it fits
+within 32 stops. For larger unions, the shorter gradient gains samples
+from the other gradient's offsets, starting with the farthest from the
+existing stops. The paired stops then move and blend together. Both
+endpoints keep their exact original colors and positions. Either variant's
 reduced motion setting makes the whole switch immediate.
+
+Try the 18 and 19 stops in [Spectra](../examples/themes/spectra.swirui-theme.json)
+with [Focus](../examples/aurora_focus.py). Select **Gradient**, switch
+between `frost` and `solar`, and watch the two reflections change direction.
+
+## Decorative colors
+
+A status label sometimes needs to switch to black or white as a panel
+changes brightness. Using that same ink for a glow or color ramp would
+flash. `Theme.decorative_color(role)` returns linear paint that follows
+the original blend, even if the transition reverses. The Focus ring and
+toast accent stripes use it. Read from the current frame on each update.
+
+```python
+from swirui.rendering import GradientStop
+
+def status_stops(theme):
+    return (
+        GradientStop(0, theme.decorative_color("warning")),
+        GradientStop(1, theme.decorative_color("error")),
+    )
+```
+
+Use `text_color()` for text and `surface_color()` for meaningful foreground
+shapes that need the guarded palette. Outside an animation, decorative
+paint matches `surface_color()`. The extra paint lives only in memory.
+Saving a theme package retains the public palette and its existing format.
 
 ## Button label contrast
 

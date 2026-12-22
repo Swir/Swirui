@@ -100,7 +100,7 @@ def build_window() -> Window:
         theme = current_package().themes[name]
         canvas = theme.surface_color("canvas")
         accent = theme.surface_color("accent")
-        dusk = mix_linear_colors(accent, theme.surface_color("error"), .68)
+        dusk = mix_linear_colors(accent, theme.decorative_color("error"), .68)
         with state_transaction():
             root.theme = theme
             root.background = canvas

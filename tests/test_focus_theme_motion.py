@@ -65,6 +65,25 @@ def test_reverse_from_displayed_theme_keeps_clock_focus_and_one_ring_sample(focu
     assert focus.state.text == "Sesja trwa" and focus.play.text == "Pauza"
 
 
+def test_chroma_ring_does_not_flash_black_or_white_with_text_contrast(focus):
+    focus.start()
+    focus.enable_theme_motion()
+    focus.gradient.checked = True
+    focus.play.emit("click")
+    focus.variant_picker.selected_key = "pearl"
+    focus.animations.tick(1)
+    focus.variant_picker.selected_key = "tide"
+    focus.animations.tick(.08)
+    colors = [s.color.to_srgb_hex() for s in focus.ring.sweep_stops[2:4]]
+    assert colors == ["#E06EA3", "#609EE2"]
+    assert focus.root.theme.palette.warning == "#000000"
+    focus.animations.tick(.032)
+    assert focus.root.theme.palette.warning == "#FFFFFF"
+    assert all(s.color.to_srgb_hex() not in ("#000000", "#FFFFFF")
+               for s in focus.ring.sweep_stops)
+    assert focus.deadline == 2500
+
+
 def test_reload_retargets_same_key_and_ignores_a_failed_read(focus, tmp_path):
     focus.enable_theme_motion()
     focus.start()

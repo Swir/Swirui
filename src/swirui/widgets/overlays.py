@@ -406,9 +406,9 @@ class Toast(Widget):
                 "_font_family": ("token", "font_family", "Segoe UI"),
                 "_corner_radius": ("token", "control_radius", 14.0),
                 "_accent_info": ("surface", "accent", _TOAST_ACCENTS["info"]),
-                "_accent_success": ("surface", "success", _TOAST_ACCENTS["success"]),
-                "_accent_warning": ("surface", "warning", _TOAST_ACCENTS["warning"]),
-                "_accent_error": ("surface", "error", _TOAST_ACCENTS["error"]),
+                "_accent_success": ("decoration", "success", _TOAST_ACCENTS["success"]),
+                "_accent_warning": ("decoration", "warning", _TOAST_ACCENTS["warning"]),
+                "_accent_error": ("decoration", "error", _TOAST_ACCENTS["error"]),
             },
             {
                 "_background": background,

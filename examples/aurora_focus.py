@@ -287,8 +287,8 @@ class FocusApp(ui.App):
         self.ring.sweep_stops = (
             GradientStop(0, accent),
             GradientStop(.28, Color(.40, .15, 1.0)),
-            GradientStop(.52, theme.surface_color("error")),
-            GradientStop(.74, theme.surface_color("warning")),
+            GradientStop(.52, theme.decorative_color("error")),
+            GradientStop(.74, theme.decorative_color("warning")),
             GradientStop(1, accent),
         )
 

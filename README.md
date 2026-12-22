@@ -328,6 +328,19 @@ change direction. Choose **EN** or **PL** in the footer, or start with
 `enable_theme_motion()` to opt in. In your own app, use
 [`ThemeController.override_theme`](docs/system-appearance.md#preview-a-named-theme).
 
+**Try Spectra in Focus.** Enable Gradient and switch between Frost and
+Solar using the arrow keys. Watch the light move across the primary button
+as its 18-stop icy gradient turns into a 19-stop sunset. Open the same file
+in Gradient Lab to edit either look.
+
+```console
+python examples/aurora_focus.py examples/themes/spectra.swirui-theme.json
+python examples/gradient_lab.py examples/themes/spectra.swirui-theme.json
+```
+
+For purely decorative shapes, [`theme.decorative_color("warning")`](docs/theme-packages.md#decorative-colors)
+keeps the original color blend while text contrast protection is active.
+
 **Offer a language choice in your own app.** Connect [`SegmentedControl`
 and `Translations`](docs/languages.md) to update labels, validation messages
 and accessible names together. The selector supports arrow keys, Home, End
