@@ -159,6 +159,28 @@ def test_one_scene_generation_per_drag_sample_including_live_preview() -> None:
     _pointer(window, UP, box.x + 50, box.y + 50)
 
 
+def test_channel_captions_are_local_to_each_picker_and_do_not_edit_the_color() -> None:
+    from swirui import ColorPicker
+
+    picker = ColorPicker(bounds=Rect(12, 10, 360, 300), key="ink")
+    _, other, _ = _mount()
+    original = picker.value
+    changes: list[Event] = []
+    picker.on("color_changed", changes.append)
+    picker.set_channel_labels(hue="Barwa", saturation="Nasycenie", value="Jasność",
+                              alpha="Krycie", description="Kanał koloru")
+    labels = [node.text for node in picker.build_scene_node().walk() if ":label:" in node.key]
+    assert labels == ["Barwa", "Nasycenie", "Jasność", "Krycie"]
+    assert [c.name for c in picker.accessibility_snapshot().children] == labels
+    assert other.accessibility_snapshot().children[0].name == "Hue"
+    with pytest.raises(ValueError):
+        picker.set_channel_labels(hue=" ")
+    assert picker.accessibility_snapshot().children[0].name == "Barwa"
+    picker.set_channel_labels()
+    assert picker.accessibility_snapshot().children[0].name == "Hue"
+    assert not changes and picker.value == original
+
+
 def test_disabled_plane_and_tracks_ignore_input() -> None:
     window, plane, changes = _mount()
     window.focus_component(plane)

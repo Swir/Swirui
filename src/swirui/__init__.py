@@ -97,6 +97,7 @@ from .transform_animation import (
     ScaleTransition,
     SlideTransition,
 )
+from .translations import Translations
 from .widgets import (
     Accordion,
     AdaptiveNavigation,
@@ -200,6 +201,7 @@ from .widgets import (
     ScatterPoint,
     ScatterSeries,
     ScrollView,
+    SegmentedControl,
     Sidebar,
     SilkRibbon,
     Slider,
@@ -411,6 +413,7 @@ __all__ = [
     "ScatterPoint",
     "ScatterSeries",
     "ScrollView",
+    "SegmentedControl",
     "SharedElementTransition",
     "Sidebar",
     "SlideTransition",
@@ -437,6 +440,7 @@ __all__ = [
     "TimelineOrientation",
     "TimePicker",
     "Toast",
+    "Translations",
     "Toolbar",
     "Tooltip",
     "TreeNode",

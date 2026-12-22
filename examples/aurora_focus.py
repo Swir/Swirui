@@ -1,4 +1,4 @@
-"""Minutnik z podglądem motywów. Uruchom przez python examples/aurora_focus.py [motyw.json]."""
+"""A focus timer with live language switching and theme previews."""
 
 import argparse
 from contextlib import ExitStack
@@ -17,6 +17,60 @@ from swirui.widgets import Image, ImageFit
 LAGUNA = Path(__file__).with_name("themes") / "laguna.swirui-theme.json"
 BOX = Rect(0, 0, 1, 1)
 SECONDARY = ui.ButtonVariant.SECONDARY
+MESSAGES = {
+    "en": {
+        "focus": "Focus",
+        "language": "Language",
+        "open": "Open theme…",
+        "refresh": "Refresh",
+        "dialog": "Open SwirUI theme",
+        "dialog_error": "Could not open the file picker.",
+        "load_error": "Could not load the theme. Check the JSON file.",
+        "startup_error": "Could not open the theme. {error}",
+        "theme": "Theme    /    {name}",
+        "light": "Light theme",
+        "gradient": "Gradient",
+        "ring_description": "Multicolored timer ring",
+        "remaining": "Time remaining",
+        "selected": "Selected",
+        "unselected": "Not selected",
+        "reset": "Reset",
+        "ready": "Time to focus",
+        "ready_action": "Start",
+        "running": "In progress",
+        "running_action": "Pause",
+        "paused": "Paused",
+        "paused_action": "Resume",
+        "finished": "Session complete",
+        "finished_action": "Start again",
+    },
+    "pl": {
+        "focus": "Skupienie",
+        "language": "Język",
+        "open": "Otwórz motyw…",
+        "refresh": "Odśwież",
+        "dialog": "Otwórz motyw SwirUI",
+        "dialog_error": "Nie można otworzyć okna wyboru pliku.",
+        "load_error": "Nie można wczytać motywu. Sprawdź plik JSON.",
+        "startup_error": "Nie można otworzyć motywu. {error}",
+        "theme": "Motyw    /    {name}",
+        "light": "Jasny wariant",
+        "gradient": "Gradient",
+        "ring_description": "Wielokolorowy pierścień czasu",
+        "remaining": "Pozostały czas",
+        "selected": "Wybrano",
+        "unselected": "Nie wybrano",
+        "reset": "Od nowa",
+        "ready": "Czas na skupienie",
+        "ready_action": "Start",
+        "running": "Sesja trwa",
+        "running_action": "Pauza",
+        "paused": "Pauza",
+        "paused_action": "Wznów",
+        "finished": "Koniec sesji",
+        "finished_action": "Jeszcze raz",
+    },
+}
 
 
 def button(text, variant=SECONDARY):
@@ -31,14 +85,16 @@ def has_pair(package):
 class FocusApp(ui.App):
     """The countdown and the selected material have independent lifetimes."""
 
-    def __init__(self, path=LAGUNA, *, platform_backend=None, renderer=None):
+    def __init__(self, path=LAGUNA, *, language="en", platform_backend=None, renderer=None):
         self.path = Path(path)
         self.package = ui.ThemePackage.load(self.path)
+        self.strings = ui.Translations(MESSAGES, language=language, fallback="en")
         super().__init__(
-            "Skupienie", platform_backend=platform_backend, renderer=renderer or WgpuRenderer()
+            self.strings.text("focus"), platform_backend=platform_backend,
+            renderer=renderer or WgpuRenderer()
         )
         self.window = self.add_window(
-            ui.Window(title="SwirUI · Skupienie", width=840, height=520,
+            ui.Window(title=f"SwirUI · {self.name}", width=840, height=520,
                       min_width=600, min_height=300)
         )
         self.root = ui.Panel(bounds=BOX, theme=self.package.default)
@@ -47,28 +103,31 @@ class FocusApp(ui.App):
         self.image = Image(
             "prism", pixel_width=sky.width, pixel_height=sky.height, bounds=BOX, fit=ImageFit.COVER
         )
-        self.title = ui.Label(
-            "SwirUI    /    Skupienie", bounds=BOX, font_size=21, color=Color(1, 1, 1)
-        )
+        self.title = ui.Label("", bounds=BOX, font_size=21, color=Color(1, 1, 1))
         self.note = ui.Label("", bounds=BOX, font_size=16, color=Color(1, 1, 1),
-                             clip_to_bounds=True, min_font_size=13)
-        self.open_button = button("Otwórz motyw…")
-        self.refresh = button("Odśwież")
+                             clip_to_bounds=True, min_font_size=13, vertical_align="center")
+        self.animations = ui.AnimationController(self, self.window)
+        self.language_switch = ui.SegmentedControl(
+            tuple(code.upper() for code in self.strings.languages), bounds=BOX,
+            selected_index=self.strings.languages.index(language), animations=self.animations,
+            accessible_name=self.strings.text("language"),
+        )
+        self.language_switch.on("changed", self.change_language)
+        self.open_button = button("")
+        self.refresh = button("")
         self.open_button.on("click", self.open_theme)
         self.refresh.on("click", lambda _: self.load_theme(self.path, refresh=True))
         self.card = ui.ThemeSurface(bounds=BOX)
         self.top = edge_shade(self, top=True)
         self.bottom = edge_shade(self, top=False)
         self.root.add(self.image, self.card, self.top, self.bottom, self.title,
-                      self.note, self.open_button, self.refresh)
+                      self.note, self.open_button, self.refresh, self.language_switch)
 
-        self.ring = ui.ProgressRing(
-            bounds=BOX, value=100, thickness=10, segments=128, accessible_name="Pozostały czas"
-        )
+        self.ring = ui.ProgressRing(bounds=BOX, value=100, thickness=10, segments=128)
         self.time_label = ui.Label(
             "25:00", bounds=BOX, font_family="Consolas", font_size=50, text_align="center"
         )
-        self.state = ui.Label("Czas na skupienie", bounds=BOX, font_size=28,
+        self.state = ui.Label("", bounds=BOX, font_size=28,
                               font_family="Segoe UI Semibold", min_font_size=18)
         self.card.add(self.ring, self.time_label, self.state)
         self.presets = {}
@@ -77,20 +136,20 @@ class FocusApp(ui.App):
             preset.on("click", lambda _, m=minutes: self.reset(m))
             self.presets[minutes] = preset
             self.card.add(preset)
-        self.play = button("Start", ui.ButtonVariant.PRIMARY)
+        self.play = button("", ui.ButtonVariant.PRIMARY)
         self.play.on("click", self.toggle)
-        self.clear = button("Od nowa")
+        self.clear = button("")
         self.clear.on("click", lambda _: self.reset(self.minutes))
-        self.light = ui.Switch("Jasny wariant", checked=self.package.default_theme == "light",
+        self.light = ui.Switch("", checked=self.package.default_theme == "light",
                                bounds=BOX, font_size=15)
         self.light.on("changed", self.appearance)
-        self.gradient = ui.Switch("Gradient", bounds=BOX, font_size=15,
-                                  accessible_description="Wielokolorowy pierścień czasu")
+        self.gradient = ui.Switch("", bounds=BOX, font_size=15)
         self.gradient.on("changed", self.recolor_ring)
         self.card.add(self.play, self.clear, self.light, self.gradient)
         self.appearance()
-        self.note.text = f"Motyw    /    {self.package.name}"
+        self.note_key = "theme"
         self.reset(25)
+        detach_language = self.strings.subscribe(self.translate, immediate=True)
         self.layout()
         self.window.on("resized", self.layout)
         self.preferred_size = None
@@ -98,7 +157,50 @@ class FocusApp(ui.App):
         self.detach_fit = self.window.on("shown", self.first_show)
         self.window.on("closed", lambda _: self.detach_prepare())
         self.window.on("closed", lambda _: self.detach_fit())
+        self.window.on("closed", lambda _: detach_language())
+        self.window.on("closed", lambda _: self.animations.dispose())
         ui.mount(self.window, self.root)
+
+    def change_language(self, _event):
+        self.strings.language = self.strings.languages[self.language_switch.selected_index]
+
+    def translate(self, language):
+        text = self.strings.text
+        with ui.state_transaction():
+            self.name = text("focus")
+            self.window.set_title(f"SwirUI · {self.name}")
+            self.title.text = f"SwirUI    /    {self.name}"
+            self.language_switch.selected_index = self.strings.languages.index(language)
+            self.language_switch.accessible_name = text("language")
+            self.open_button.text = text("open")
+            self.refresh.text = text("refresh")
+            self.clear.text = text("reset")
+            self.light.text = text("light")
+            self.gradient.text = text("gradient")
+            self.gradient.accessible_description = text("ring_description")
+            self.ring.accessible_name = text("remaining")
+            self.show_note(self.note_key)
+            self.update_presets()
+            self.set_phase(self.phase)
+
+    def show_note(self, key):
+        self.note_key = key
+        values = {"name": self.package.name} if key == "theme" else {}
+        self.note.text = self.strings.text(key, **values)
+
+    def set_phase(self, phase):
+        # A pause can occur before the first tick. Keep its meaning independent of the clock.
+        self.phase = phase
+        self.state.text = self.strings.text(phase)
+        self.play.text = self.strings.text(f"{phase}_action")
+
+    def update_presets(self):
+        for length, preset in self.presets.items():
+            selected = length == self.minutes
+            preset.variant = ui.ButtonVariant.PRIMARY if selected else SECONDARY
+            preset.accessible_description = self.strings.text(
+                "selected" if selected else "unselected"
+            )
 
     def prepare(self, _event):
         self.detach_prepare()
@@ -137,9 +239,9 @@ class FocusApp(ui.App):
 
     def open_theme(self, _event):
         try:
-            path = self.window.choose_open_file(extension="json", title="Otwórz motyw SwirUI")
+            path = self.window.choose_open_file(extension="json", title=self.strings.text("dialog"))
         except (OSError, NotImplementedError):
-            self.note.text = "Nie można otworzyć okna wyboru pliku."
+            self.show_note("dialog_error")
             return
         if path:
             self.load_theme(Path(path))
@@ -149,7 +251,7 @@ class FocusApp(ui.App):
         try:
             package = ui.ThemePackage.load(path)
         except (OSError, ValueError):
-            self.note.text = "Nie można wczytać motywu. Sprawdź plik JSON."
+            self.show_note("load_error")
             return
         with ui.state_transaction():
             self.path, self.package = path, package
@@ -160,19 +262,15 @@ class FocusApp(ui.App):
                 self.light.checked = light
             else:
                 self.appearance()
-            self.note.text = f"Motyw    /    {package.name}"
+            self.show_note("theme")
 
     def reset(self, minutes):
         with ui.state_transaction():
             self.minutes = minutes
             self.left = minutes * 60
             self.deadline = self.previous = None
-            for length, preset in self.presets.items():
-                selected = length == minutes
-                preset.variant = ui.ButtonVariant.PRIMARY if selected else SECONDARY
-                preset.accessible_description = "Wybrano" if selected else "Nie wybrano"
-            self.state.text = "Czas na skupienie"
-            self.play.text = "Start"
+            self.update_presets()
+            self.set_phase("ready")
             self.update_time()
 
     def toggle(self, _event):
@@ -181,14 +279,12 @@ class FocusApp(ui.App):
                 if self.left <= 0:
                     self.reset(self.minutes)
                 self.deadline = monotonic() + self.left
-                self.play.text = "Pauza"
-                self.state.text = "Sesja trwa"
+                self.set_phase("running")
             else:
                 self.update_time()
                 if self.left > 0:
                     self.deadline = None
-                    self.play.text = "Wznów"
-                    self.state.text = "Pauza"
+                    self.set_phase("paused")
 
     def update_time(self):
         if self.deadline is not None:
@@ -202,8 +298,7 @@ class FocusApp(ui.App):
             self.ring.value = seconds * 100 / (self.minutes * 60)
             if seconds == 0:
                 self.deadline = None
-                self.play.text = "Jeszcze raz"
-                self.state.text = "Koniec sesji"
+                self.set_phase("finished")
 
     def process_events(self):
         # Recompute from a monotonic deadline, including after a modal file dialog.
@@ -231,7 +326,9 @@ class FocusApp(ui.App):
             self.title.bounds = Rect(margin, margin - 14, w - 330, 34)
             self.open_button.bounds = Rect(w - margin - 254, margin - 14, 144, 34)
             self.refresh.bounds = Rect(w - margin - 100, margin - 14, 100, 34)
-            self.note.bounds = Rect(margin, h - margin - 18, w - 2 * margin, 32)
+            footer = h - margin - 18
+            self.note.bounds = Rect(margin, footer, w - 2 * margin - 124, 32)
+            self.language_switch.bounds = Rect(w - margin - 112, footer, 112, 32)
             self.card.bounds = Rect(x, y, width, height)
             self.ring.bounds = Rect(cx - diameter / 2, cy - diameter / 2, diameter, diameter)
             self.time_label.font_size = size
@@ -251,9 +348,8 @@ class FocusApp(ui.App):
     def show(self):
         with ExitStack() as cleanup:
             cleanup.callback(self.stop)
-            clock = ui.AnimationController(self, self.window)
-            cleanup.callback(clock.dispose)
-            feedback = ui.SurfaceInteraction(clock, self.card, tilt_degrees=10)
+            cleanup.callback(self.animations.dispose)
+            feedback = ui.SurfaceInteraction(self.animations, self.card, tilt_degrees=10)
             cleanup.callback(feedback.dispose)
             return self.run()
 
@@ -261,11 +357,13 @@ class FocusApp(ui.App):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("theme", nargs="?", type=Path, default=LAGUNA)
+    parser.add_argument("--lang", choices=tuple(MESSAGES), default="en", help="Initial language")
     args = parser.parse_args()
     try:
-        app = FocusApp(args.theme)
+        app = FocusApp(args.theme, language=args.lang)
     except (OSError, ValueError) as error:
-        parser.error(f"Nie można otworzyć motywu. {error}")
+        strings = ui.Translations(MESSAGES, language=args.lang, fallback="en")
+        parser.error(strings.text("startup_error", error=str(error)))
     return app.show()
 
 

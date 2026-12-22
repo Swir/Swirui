@@ -190,13 +190,17 @@ to get the code for your current design. **Edit** returns to the same settings.
 
 **Reopen a design and edit individual stops.** Run
 [`python examples/gradient_lab.py`](examples/gradient_lab.py) on this branch.
-It opens [Opal](examples/themes/opal.swirui-theme.json), with four colors
-over dark glass and a separate palette over light acrylic. Choose **Otwórz
-motyw…** to load a Gradient Studio file. Select a stop and drag the circle
+Gradient Lab and the Focus timer start in English. Use **EN / PL** to
+switch languages while editing or counting down. Add `--lang pl` to
+either command to start in Polish.
+
+Gradient Lab opens [Opal](examples/themes/opal.swirui-theme.json), with four colors
+over dark glass and a separate palette over light acrylic. Choose **Open
+theme…** to load a Gradient Studio file. Select a stop and drag the circle
 to change saturation and brightness together. The two strips set hue and
-opacity. **Kąt i połysk** switches to angle and gloss. **Cofnij** undoes
+opacity. Choose **Angle and gloss** to adjust the lighting. **Undo** reverses
 one whole drag, including a diagonal move across the color plane.
-**Zapisz jako…** saves the complete package with its original default variant.
+**Save as…** saves the complete package with its original default variant.
 
 ![Gradient Lab on Windows with Opal's saturation and brightness plane, hue and opacity strips and live preview](docs/screenshots/gradient-lab.png)
 
@@ -211,11 +215,16 @@ Page Up and Page Down change the hue. Hold Shift with those keys for opacity.
 and light variants together. The current variant opens first. Try the
 [saved Aurora design](examples/themes/aurora-buttons.swirui-theme.json) with
 `python examples/aurora_focus.py examples/themes/aurora-buttons.swirui-theme.json`.
-Start the timer, then choose **Otwórz motyw…** to load your own file.
-Edit and save it again in Studio, then choose **Odśwież** in the timer.
+Start the timer, then choose **Open theme…** to load your own file.
+Edit and save it again in Studio, then choose **Refresh** in the timer.
 The active duration and the Pause button pick up the new finish mid-session.
 
 ![A running focus timer with Aurora on its selected duration and pause button](docs/screenshots/gradient-theme-focus.png)
+
+**Offer a language choice in your own app.** Connect [`SegmentedControl`
+and `Translations`](docs/languages.md) to update labels, validation messages
+and accessible names together. The selector supports arrow keys, Home, End
+and reduced motion. Each window can use its own language.
 
 To style all primary buttons in a subtree, set `button_style` once.
 This API and [theme package format 4](docs/theme-packages.md#shared-button-styles)
@@ -395,7 +404,7 @@ for the current session; use `ThemePackage` in your own code to save/share a the
 ### Focus timer with live themes (development checkout)
 
 Run `python examples/aurora_focus.py` on Windows x64 with the native build
-from this branch. [Skupienie](examples/aurora_focus.py) starts with the
+from this branch. [Focus](examples/aurora_focus.py) starts with the
 [Laguna theme](examples/themes/laguna.swirui-theme.json). Pick 5, 25 or 50
 minutes and press **Start**. Switch on **Gradient** for a multicolor dial.
 Its endpoints follow your theme accent and the colors stay in place as
@@ -403,13 +412,14 @@ time runs down. Tab and Space work on the controls.
 
 ![Focus timer showing 16 minutes and 34 seconds on Laguna glass](docs/screenshots/aurora-focus.png)
 
-Use **Otwórz motyw…** to load your own JSON. After saving edits in Aurora,
-press **Odśwież** to reload the file without restarting the countdown or
+Use **Open theme…** to load your own JSON. After saving edits in Aurora,
+press **Refresh** to reload the file without restarting the countdown or
 losing your light or dark selection. If a file is incomplete, the previous
 theme stays on screen. You can also pass the file on the command line.
 
 ```shell
 python examples/aurora_focus.py "my theme.json"
+python examples/aurora_focus.py --lang pl
 ```
 
 The Windows renderer smooths both edges and the moving tip of a

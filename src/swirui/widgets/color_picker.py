@@ -170,6 +170,8 @@ class ColorPicker(Widget):
         self._show_alpha = bool(show_alpha)
         self._font_family = family
         self._active_channel: ColorChannel = "hue"
+        self._channel_labels = _LABELS
+        self._channel_description = "Color channel"
         self._drag_channel: ColorChannel | None = None
         self._thumb_grab: tuple[float, float] | None = None
         self._focused = False
@@ -256,6 +258,23 @@ class ColorPicker(Widget):
             return self
         self._alpha = alpha
         self._publish_change(old, input_event=input_event)
+        return self
+
+    def set_channel_labels(
+        self, *, hue: str = "Hue", saturation: str = "Saturation",
+        value: str = "Value", alpha: str = "Alpha", description: str = "Color channel",
+    ) -> ColorPicker:
+        """Set captions and accessible slider names for this picker without changing its color."""
+        labels: dict[ColorChannel, str] = {
+            "hue": hue, "saturation": saturation, "value": value, "alpha": alpha,
+        }
+        if any(not isinstance(text, str) or not text.strip()
+               for text in (*labels.values(), description)):
+            raise ValueError("Channel labels and description must be nonempty strings.")
+        if labels != self._channel_labels or description != self._channel_description:
+            self._channel_labels = labels
+            self._channel_description = description
+            self.invalidate(reason="text")
         return self
 
     def activate_channel(self, channel: ColorChannel) -> ColorPicker:
@@ -426,8 +445,8 @@ class ColorPicker(Widget):
             AccessibilityNode(
                 key=f"{self.key}:a11y:{channel}",
                 role=AccessibilityRole.SLIDER,
-                name=_LABELS[channel],
-                description="Color channel",
+                name=self._channel_labels[channel],
+                description=self._channel_description,
                 enabled=self.enabled,
                 focusable=False,
                 focused=False,
@@ -472,7 +491,7 @@ class ColorPicker(Widget):
             _text(
                 f"{self.key}:label:{channel}",
                 Rect(track.x, label_y, max(0.0, track.width - 70.0), self._LABEL_HEIGHT),
-                _LABELS[channel],
+                self._channel_labels[channel],
                 11.0,
                 ink,
                 self._font_family,

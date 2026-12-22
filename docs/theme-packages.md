@@ -122,7 +122,9 @@ JSON path on the command line. The example edits packages with a gradient
 button style in both `dark` and `light`, and one of them as the default.
 It keeps the original default, metadata, other variants and surface settings.
 Undo and redo histories are separate for each appearance. Save the current
-draft with **Zapisz jako…** before opening another package.
+draft with **Save as…** before opening another package. The **EN / PL**
+selector changes the interface language independently of the theme.
+See [live translations](languages.md) for a working example.
 
 To use the control directly, give it a `ButtonStyle` containing 2–32 colors.
 The rail always runs horizontally so each stop stays reachable as you
@@ -205,8 +207,8 @@ emits a single event when the resulting color changes.
 | Shift + Page Down / Page Up | Opacity by one percentage point when enabled |
 
 [Gradient Lab](../examples/gradient_lab.py) connects the plane to a
-`GradientEditor`. Choose **Kąt i połysk** for angle and gloss or **Paleta
-kolorów** to return to the plane. The example compares HEX values before
+`GradientEditor`. Choose **Angle and gloss** to adjust the finish or **Color
+palette** to return to the plane. The example compares HEX values before
 writing back to the picker so that rounding to bytes never moves the handle
 during a drag. The ordered wgpu renderer evaluates the color at each pixel.
 Affine scenes and older native builds use sampled tiles.

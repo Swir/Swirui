@@ -18,7 +18,7 @@ from swirui.platforms import (
 
 
 @pytest.fixture
-def lab(tmp_path, monkeypatch):
+def lab(tmp_path, monkeypatch, request):
     dark = replace(
         ui.FUTURE_DARK, control_radius=17.25, font_family="Arial",
         surface_style=ui.SurfaceStyle(kind="glass", reflection=.8181, tilt_x=-7.5),
@@ -40,11 +40,86 @@ def lab(tmp_path, monkeypatch):
     script = Path(__file__).parents[1] / "examples" / "gradient_lab.py"
     monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
     monkeypatch.setattr(ui.App, "run", lambda self: 0)
-    monkeypatch.setattr(sys, "argv", [str(script), str(path)])
+    monkeypatch.setattr(sys, "argv", [str(script), str(path), *getattr(request, "param", [])])
     demo = run_path(str(script))
     with demo["app"]:
         yield demo, package
     assert ui.ThemePackage.load(path) == package
+
+
+def test_language_switch_preserves_edits_and_translates_readouts_in_one_scene(lab):
+    demo, package = lab
+    language, editor = demo["language_switch"], demo["editor"]
+    assert language.selected_index == 0 and demo["light"].text == "Light mode"
+    assert demo["CAPTIONS"]["en"].keys() == demo["CAPTIONS"]["pl"].keys()
+    editor.selected_index = 1
+    editor.selected_color = "#AB3410"
+    demo["mode"].emit("click")
+    assert demo["position"].text == "Position   17.7%"
+    edited = editor.value
+    generations = []
+    demo["window"].on("scene_changed", lambda _: generations.append(demo["selection"].text))
+    language.selected_index = 1
+    assert generations == ["Kolor 2 z 4"]
+    assert demo["mode"].text == "Paleta kolorów" and not demo["plane"].visible
+    assert demo["position"].text == "Pozycja   17,7%"
+    assert demo["degrees"].text == "117,238°"
+    assert demo["strength"].text == "72,5%"
+    assert demo["angle"].accessible_name == "Kąt"
+    assert demo["save"].accessible_name == "Zapisz jako…"
+    assert editor.value == edited and editor.selected_index == 1
+    demo["undo"].emit("click")
+    assert editor.value == package.default.button_style and not demo["undo"].enabled
+    demo["strings"].language = "en"
+    assert language.selected_index == 0 and demo["mode"].text == "Color palette"
+    demo["redo"].emit("click")
+    assert editor.value == edited and not demo["redo"].enabled
+
+
+@pytest.mark.parametrize("lab", [["--lang", "pl"]], indirect=True)
+def test_polish_start_keyboard_switch_and_file_feedback(lab, tmp_path, monkeypatch):
+    demo, package = lab
+    language, window = demo["language_switch"], demo["window"]
+    assert language.selected_index == 1 and language.accessible_name == "Język"
+    assert demo["selection"].text == "Kolor 1 z 4"
+    snapshot = demo["plane"].accessibility_snapshot()
+    assert [c.name for c in snapshot.children] == ["Barwa", "Nasycenie", "Jasność", "Krycie"]
+    assert all(c.description == "Kanał koloru" for c in snapshot.children)
+    output = tmp_path / "stored.json"
+    titles = []
+
+    def save_as(*args, title):
+        titles.append(title)
+        return output
+
+    monkeypatch.setattr(ui.Window, "choose_save_file", save_as)
+    demo["save"].emit("click")
+    assert titles == ["Zapisz motyw"] and "Zapisano" in demo["status"].text
+    window.focus_component(language)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x25,
+    ))
+    assert language.selected_index == 0 and window.focused_component is language
+    assert demo["status"].text == "Theme saved with all variants."
+    assert demo["plane"].accessibility_snapshot().children[0].name == "Hue"
+    demo["save"].emit("click")
+    assert titles[-1] == "Save theme" and ui.ThemePackage.load(output) == package
+    assert not demo["undo"].enabled
+
+
+def test_translation_preserves_invalid_input_caret_and_validation(lab):
+    demo, package = lab
+    field = demo["color"]
+    demo["window"].focus_component(field)
+    field.value = "#FA0"
+    caret = field.caret_index
+    demo["language_switch"].selected_index = 1
+    assert field.value == "#FA0" and field.caret_index == caret
+    assert "Wpisz kolor" in demo["status"].text and not demo["save"].enabled
+    assert demo["editor"].value == package.default.button_style
+    assert not demo["undo"].enabled
+    demo["strings"].language = "en"
+    assert "Enter a color" in demo["status"].text and not demo["save"].enabled
 
 
 def test_lab_preserves_unedited_tokens_across_variants(lab, tmp_path, monkeypatch):
@@ -213,6 +288,7 @@ def test_layout_keeps_interactive_controls_inside_the_window(lab, width, height)
     assert demo["editor"].bounds.width >= 370
     assert demo["add"].bounds.bottom < demo["angle"].bounds.y
     assert demo["preview"].bounds.right < demo["open_button"].bounds.x
+    assert demo["language_switch"].bounds.right < demo["light"].bounds.x
 
 
 @pytest.mark.parametrize("edited", [False, True])

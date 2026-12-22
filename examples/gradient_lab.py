@@ -15,6 +15,81 @@ from swirui.widgets import Image, ImageFit
 
 OPAL = Path(__file__).with_name("themes") / "opal.swirui-theme.json"
 
+CAPTIONS = {
+    "en": {
+        "language": "Language",
+        "next": "Next color   →",
+        "light": "Light mode",
+        "rail": "Gradient stops",
+        "rail_help": "Up and Down select a stop. Left and Right move it.",
+        "hex": "HEX color with optional alpha",
+        "add": "Add color",
+        "remove": "Remove",
+        "plane": "Stop color",
+        "plane_help": "Arrows change saturation and brightness. Page Up and Page Down "
+                      "change hue. Hold Shift with those keys for opacity.",
+        "hue": "Hue", "saturation": "Saturation", "value": "Brightness", "alpha": "Opacity",
+        "channel": "Color channel",
+        "angle": "Angle",
+        "gloss": "Gloss",
+        "finish": "Angle and gloss",
+        "palette": "Color palette",
+        "undo": "Undo",
+        "redo": "Redo",
+        "open": "Open theme…",
+        "save": "Save as…",
+        "open_title": "Open theme",
+        "save_title": "Save theme",
+        "selection": "Color {number} of {total}",
+        "position": "Position   {value}",
+        "backdrop": "Check contrast against the background",
+        "contrast": "Text contrast",
+        "low": "Low contrast",
+        "plane_tip": "Arrows  ·  saturation and brightness     PgUp / PgDn  ·  hue",
+        "finish_tip": "Shift + ← →    move the selected stop by 0.1%",
+        "invalid": "Enter a color as #RRGGBB or #RRGGBBAA.",
+        "open_error": "Choose a theme with gradients in both variants.",
+        "saved": "Theme saved with all variants.",
+        "save_error": "Could not save the file.",
+    },
+    "pl": {
+        "language": "Język",
+        "next": "Następny kolor   →",
+        "light": "Jasny tryb",
+        "rail": "Kolory gradientu",
+        "rail_help": "Góra i dół wybierają kolor. Lewo i prawo zmieniają pozycję.",
+        "hex": "Kolor HEX z opcjonalnym kanałem alfa",
+        "add": "Dodaj kolor",
+        "remove": "Usuń",
+        "plane": "Kolor punktu",
+        "plane_help": "Strzałki zmieniają nasycenie i jasność. Page Up i Page Down "
+                      "zmieniają barwę, z Shift zmieniają krycie.",
+        "hue": "Barwa", "saturation": "Nasycenie", "value": "Jasność", "alpha": "Krycie",
+        "channel": "Kanał koloru",
+        "angle": "Kąt",
+        "gloss": "Połysk",
+        "finish": "Kąt i połysk",
+        "palette": "Paleta kolorów",
+        "undo": "Cofnij",
+        "redo": "Ponów",
+        "open": "Otwórz motyw…",
+        "save": "Zapisz jako…",
+        "open_title": "Otwórz motyw",
+        "save_title": "Zapisz motyw",
+        "selection": "Kolor {number} z {total}",
+        "position": "Pozycja   {value}",
+        "backdrop": "Sprawdź kontrast na tle",
+        "contrast": "Kontrast tekstu",
+        "low": "Niski kontrast",
+        "plane_tip": "Strzałki  ·  nasycenie i jasność     PgUp / PgDn  ·  barwa",
+        "finish_tip": "Shift + ← →    krok gradientu 0,1%",
+        "invalid": "Wpisz kolor w formacie #RRGGBB lub #RRGGBBAA.",
+        "open_error": "Wybierz motyw z gradientami dla obu wariantów.",
+        "saved": "Zapisano motyw razem ze wszystkimi wariantami.",
+        "save_error": "Nie udało się zapisać pliku.",
+    },
+}
+
 
 def read_package(path):
     package = ui.ThemePackage.load(path)
@@ -54,10 +129,14 @@ def orbit():
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("theme", type=Path, nargs="?", default=OPAL)
+parser.add_argument("--lang", choices=tuple(CAPTIONS), default="en", help="Interface language")
+args = parser.parse_args()
+strings = ui.Translations(CAPTIONS, language=args.lang)
+tr = strings.text
 try:
-    package = read_package(parser.parse_args().theme)
+    package = read_package(args.theme)
 except (ValueError, OSError) as error:
-    parser.error(str(error))
+    parser.error(f"{tr('open_error')} {error}")
 
 app = ui.App("Gradient Lab")
 window = app.add_window(ui.Window(title="SwirUI · Gradient Lab", width=1024, height=620,
@@ -86,45 +165,50 @@ def action(text, x, y, width):
 name = label("", 38, 64, 378, 56, height=82, min_font_size=18)
 sample = ui.ThemeSurface(bounds=Rect(38, 392, 376, 170), theme=package.default)
 contrast = label("", 66, 420, 320, 17, min_font_size=14)
-preview = ui.Button("Następny kolor   →", bounds=Rect(66, 466, 320, 64),
+preview = ui.Button(tr("next"), bounds=Rect(66, 466, 320, 64),
                     text_align="center", font_size=20, animations=clock)
 sample.add(contrast, preview)
 
-light = ui.Switch("Jasny wariant", bounds=Rect(814, 32, 170, 42), font_size=16)
+language_switch = ui.SegmentedControl(
+    tuple(code.upper() for code in strings.languages),
+    bounds=Rect(678, 34, 108, 38), selected_index=strings.languages.index(args.lang),
+    accessible_name=tr("language"), animations=clock,
+)
+light = ui.Switch(tr("light"), bounds=Rect(832, 32, 152, 42), font_size=16)
 position = label("", 806, 103, 178, 17, right=True)
 selection = label("", 492, 103, 300, 18)
 editor = ui.GradientEditor(
     package.default.button_style, bounds=Rect(492, 138, 492, 56),
-    accessible_name="Kolory gradientu",
-    accessible_description="Góra i dół wybierają kolor. Lewo i prawo zmieniają pozycję.",
+    accessible_name=tr("rail"), accessible_description=tr("rail_help"),
 )
 color = ui.Input("", bounds=Rect(492, 206, 184, 44), max_length=9, font_size=17,
-                 font_family="Consolas", accessible_name="Kolor HEX z opcjonalnym kanałem alfa")
-add = action("Dodaj kolor", 690, 206, 150)
-remove = action("Usuń", 852, 206, 132)
+                 font_family="Consolas", accessible_name=tr("hex"))
+add = action(tr("add"), 690, 206, 150)
+remove = action(tr("remove"), 852, 206, 132)
 plane = ui.ColorPlane(
-    bounds=Rect(492, 262, 492, 168), accessible_name="Kolor punktu",
-    accessible_description="Strzałki zmieniają nasycenie i jasność. Page Up i Page Down "
-                           "zmieniają barwę, z Shift zmieniają krycie.",
+    bounds=Rect(492, 262, 492, 168), accessible_name=tr("plane"),
+    accessible_description=tr("plane_help"),
 )
-angle = ui.Slider(bounds=Rect(492, 303, 492, 36), maximum=360, accessible_name="Kąt")
-gloss = ui.Slider(bounds=Rect(492, 381, 492, 36), accessible_name="Połysk")
+angle = ui.Slider(bounds=Rect(492, 303, 492, 36), maximum=360, accessible_name=tr("angle"))
+gloss = ui.Slider(bounds=Rect(492, 381, 492, 36), accessible_name=tr("gloss"))
 degrees = label("", 844, 274, 140, right=True)
 strength = label("", 844, 352, 140, right=True)
-finish = (label("Kąt", 492, 274, 260, 18), degrees, angle,
-          label("Połysk", 492, 352, 260, 18), strength, gloss)
+angle_label = label(tr("angle"), 492, 274, 260, 18)
+gloss_label = label(tr("gloss"), 492, 352, 260, 18)
+finish = (angle_label, degrees, angle, gloss_label, strength, gloss)
 for item in finish:
     item.visible = False
-mode = action("Kąt i połysk", 732, 442, 252)
-undo = action("Cofnij", 492, 442, 108)
-redo = action("Ponów", 612, 442, 108)
+mode = action(tr("finish"), 732, 442, 252)
+undo = action(tr("undo"), 492, 442, 108)
+redo = action(tr("redo"), 612, 442, 108)
 status = label("", 492, 496, 492, 15, min_font_size=12)
-open_button = action("Otwórz motyw…", 492, 538, 212)
-save = ui.Button("Zapisz jako…", bounds=Rect(718, 538, 266, 44), text_align="center",
+open_button = action(tr("open"), 492, 538, 212)
+save = ui.Button(tr("save"), bounds=Rect(718, 538, 266, 44), text_align="center",
                  font_size=17, corner_radius=12, animations=clock)
 root.add(
     label("SwirUI    /    Gradient Lab", 40, 30, 368, 19, min_font_size=15), name, sample,
-    label("Gradient", 492, 25, 290, 34, height=52, min_font_size=24), light, selection, position,
+    label("Gradient", 492, 25, 168, 34, height=52, min_font_size=24),
+    language_switch, light, selection, position,
     editor, color, add, remove, plane, *finish, undo, redo, mode,
     status, open_button, save,
 )
@@ -145,7 +229,7 @@ def layout(event):
                 x = split - 452 * scale
             left, right = round(x + box.x * scale), round(x + box.right * scale)
             if widget is light:
-                left = right - 170
+                left = right - 142
             top, bottom = round(box.y * h / 620), round(box.bottom * h / 620)
             widget.bounds = Rect(left, top, right - left, bottom - top)
 
@@ -162,6 +246,57 @@ window.on("resized", layout)
 window.on("shown", fit)
 syncing = False
 drag = None
+notice_key = None
+
+
+def show_status(key=None):
+    global notice_key
+    notice_key = key
+    status.text = tr(key or ("plane_tip" if plane.visible else "finish_tip"))
+
+
+def update_readouts():
+    style = editor.value
+    stops = style.gradient.stops
+    decimal = "," if strings.language == "pl" else "."
+    selection.text = tr("selection", number=editor.selected_index + 1, total=len(stops))
+    position.text = tr("position", value=f"{editor.selected_offset:.1%}".replace(".", decimal))
+    degrees.text = f"{style.angle:g}°".replace(".", decimal)
+    strength.text = f"{style.gloss:.1%}".replace(".0%", "%").replace(".", decimal)
+    if any(stop.color.a != 1 for stop in stops):
+        contrast.text = tr("backdrop")
+    else:
+        ratio = max(min(linear_contrast_ratio(s.color, ink) for s in stops)
+                    for ink in (Color(0, 0, 0), Color(1, 1, 1)))
+        text = tr("contrast" if ratio >= 4.5 else "low")
+        contrast.text = f"{text}     {ratio:.2f} ∶ 1".replace(".", decimal)
+
+
+def translate(language):
+    # Update captions in place. Never reapply a style or replace a partially typed HEX value.
+    language_switch.selected_index = strings.languages.index(language)
+    for widget, key in (
+        (preview, "next"), (light, "light"), (add, "add"), (remove, "remove"),
+        (angle_label, "angle"), (gloss_label, "gloss"), (undo, "undo"), (redo, "redo"),
+        (open_button, "open"), (save, "save"),
+    ):
+        widget.text = tr(key)
+    for widget, key in (
+        (language_switch, "language"), (editor, "rail"), (color, "hex"),
+        (plane, "plane"), (angle, "angle"), (gloss, "gloss"),
+    ):
+        widget.accessible_name = tr(key)
+    editor.accessible_description = tr("rail_help")
+    plane.accessible_description = tr("plane_help")
+    plane.set_channel_labels(hue=tr("hue"), saturation=tr("saturation"), value=tr("value"),
+                             alpha=tr("alpha"), description=tr("channel"))
+    mode.text = tr("finish" if plane.visible else "palette")
+    show_status(notice_key)
+    update_readouts()
+
+
+def select_language(event):
+    strings.language = strings.languages[language_switch.selected_index]
 
 
 def reset_history():
@@ -184,7 +319,6 @@ def refresh(*, keep_input=False):
             variant = "light" if light.checked else "dark"
             theme = package.themes[variant]
             style = theme.button_style
-            gradient = style.gradient
             sample.theme = save.theme = theme
             name.text = " ".join(package.name.split())
             editor.value = style
@@ -196,22 +330,11 @@ def refresh(*, keep_input=False):
             gloss.value = style.gloss * 100
             if not keep_input:
                 color.value = editor.selected_color
-            selection.text = f"Kolor {editor.selected_index + 1} z {len(style.colors)}"
-            position.text = f"Pozycja   {editor.selected_offset:.1%}".replace(".", ",")
-            degrees.text = f"{style.angle:g}°"
-            strength.text = f"{style.gloss:.1%}".replace(".0%", "%").replace(".", ",")
-            if any(stop.color.a != 1 for stop in gradient.stops):
-                contrast.text = "Sprawdź kontrast na tle"
-            else:
-                ratio = max(min(linear_contrast_ratio(s.color, ink) for s in gradient.stops)
-                            for ink in (Color(0, 0, 0), Color(1, 1, 1)))
-                text = "Kontrast tekstu" if ratio >= 4.5 else "Niski kontrast"
-                contrast.text = f"{text}     {ratio:.2f} ∶ 1".replace(".", ",")
+            update_readouts()
             save.enabled = True
             add.enabled, remove.enabled = len(style.colors) < 32, len(style.colors) > 2
             undo.enabled, redo.enabled = bool(past[light.checked]), bool(future[light.checked])
-            status.text = ("Strzałki  ·  nasycenie i jasność     PgUp / PgDn  ·  barwa"
-                           if plane.visible else "Shift + ← →    krok gradientu 0,1%")
+            show_status()
     finally:
         syncing = False
 
@@ -288,7 +411,7 @@ def switch_mode(event):
         plane.visible = not plane.visible
         for item in finish:
             item.visible = not plane.visible
-        mode.text = "Kąt i połysk" if plane.visible else "Paleta kolorów"
+        mode.text = tr("finish" if plane.visible else "palette")
         if save.enabled:
             refresh()
 
@@ -305,22 +428,22 @@ def edit_hex(event):
     if not syncing:
         if not re.fullmatch("#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", color.value):
             save.enabled = False
-            status.text = "Wpisz kolor w formacie #RRGGBB lub #RRGGBBAA."
+            show_status("invalid")
             return
         editor.selected_color = "#" + color.value.removeprefix("#")
         save.enabled = True
-        status.text = ""
+        show_status()
 
 
 def open_file(event):
     global package
     try:
-        path = window.choose_open_file(extension="json", title="Otwórz motyw")
+        path = window.choose_open_file(extension="json", title=tr("open_title"))
         if not path:
             return
         package = read_package(path)
     except (OSError, ValueError, NotImplementedError):
-        status.text = "Wybierz motyw z gradientami dla obu wariantów."
+        show_status("open_error")
         return
     reset_history()
     light.checked = package.default_theme == "light"
@@ -330,12 +453,12 @@ def open_file(event):
 def save_file(event):
     if save.enabled:
         try:
-            path = window.choose_save_file("gradient.swirui-theme.json", title="Zapisz motyw")
+            path = window.choose_save_file("gradient.swirui-theme.json", title=tr("save_title"))
             if path:
                 package.save(path)
-                status.text = "Zapisano motyw razem ze wszystkimi wariantami."
+                show_status("saved")
         except (OSError, ValueError, NotImplementedError):
-            status.text = "Nie udało się zapisać pliku."
+            show_status("save_error")
 
 
 reset_history()
@@ -359,6 +482,8 @@ redo.on("click", lambda _: travel(False))
 open_button.on("click", open_file)
 save.on("click", save_file)
 refresh()
+language_switch.on("changed", select_language)
+strings.subscribe(translate, immediate=True)
 ui.mount(window, root)
 interaction = ui.SurfaceInteraction(clock, sample, tilt_degrees=10)
 window.on("closed", lambda _: interaction.dispose())
