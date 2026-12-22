@@ -41,7 +41,9 @@ MESSAGES = {
         "before": "Original",
         "bad": "Enter six HEX digits", "off": "Off", "hue": "Hue", "saturation": "Saturation",
         "value": "Brightness", "channel": "Color channel",
-        "help": "Arrows adjust saturation and brightness. Page Up and Page Down adjust hue.",
+        "precision": "Hold Shift while dragging for finer control",
+        "help": "Arrows adjust saturation and brightness. Page Up and Page Down adjust hue. "
+                "Hold Shift while dragging for finer control.",
     },
     "pl": {
         "language": "Język", "light": "Światło", "radius": "Promień",
@@ -54,7 +56,9 @@ MESSAGES = {
         "before": "Oryginał",
         "bad": "Wpisz 6 cyfr HEX", "off": "Wył.", "hue": "Odcień", "saturation": "Nasycenie",
         "value": "Jasność", "channel": "Kanał koloru",
-        "help": "Strzałki zmieniają nasycenie i jasność. Page Up i Page Down zmieniają odcień.",
+        "precision": "Przytrzymaj Shift, aby dokładniej dobrać kolor",
+        "help": "Strzałki zmieniają nasycenie i jasność. Page Up i Page Down zmieniają odcień. "
+                "Przytrzymaj Shift podczas przeciągania, aby dokładniej dobrać kolor.",
     },
 }
 
@@ -199,7 +203,8 @@ def action(text, x, y, width, primary=False):
 
 reset = action("", 620, 557, 152)
 source = action("Python", 786, 557, 214, primary=True)
-plane = ui.ColorPlane(bounds=Rect(620, 171, 380, 269), show_alpha=False, stacked=True)
+plane = ui.ColorPlane(bounds=Rect(620, 171, 380, 269), show_alpha=False,
+                      stacked=True, drag_preview=True)
 hex_label = label("", 620, 446, 228, 15)
 hex_input = ui.Input("", bounds=Rect(620, 482, 182, 48), font_size=17, font_family="Consolas")
 swap = action("", 818, 482, 182)
@@ -318,6 +323,7 @@ def edit_pair(index):
         enabled.visible = False
         layout()
         heading.text = words.text("colors")
+        hint.text = words.text("precision")
         load_sample()
         window.focus_component(plane)
 
@@ -372,6 +378,7 @@ def finish(keep):
         for item in (*controls, reset, source):
             item.visible = True
         heading.text = words.text("light")
+        hint.text = words.text("hint")
         apply_palette()
         enabled.visible = True
         layout()
@@ -395,7 +402,7 @@ def translate(lang):
     profile.accessible_name = tr("mode")
     enabled.text, reset.text = tr("on"), tr("reset")
     code.accessible_name, disk.accessible_name = tr("code"), tr("preview")
-    hint.text = tr("hint")
+    hint.text = tr("precision" if editing is not None else "hint")
     dial.accessible_name, dial.accessible_description = tr("angle"), tr("hint")
     source.text = tr("edit") if code.visible else "Python"
     for key, (slider, caption, *_) in settings.items():

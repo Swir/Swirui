@@ -238,6 +238,19 @@ def test_cancelling_mid_drag_cannot_leak_the_old_pointer_into_a_new_editor(lab):
     assert _pair(lab) == original and plane.hex_value == original[1]
 
 
+def test_precision_hint_follows_language_and_color_editing(lab):
+    assert lab["plane"].drag_preview and "Shift" not in lab["hint"].text
+    lab["swatches"][1].emit("click")
+    assert "Shift" in lab["plane"].accessible_description
+    assert "Shift" in lab["hint"].text
+    english = lab["hint"].text
+    lab["language"].selected_index = 1
+    assert "Shift" in lab["hint"].text != english
+    lab["done"].emit("click")
+    assert lab["hint"].text == lab["dial"].accessible_description
+    assert "Shift" not in lab["hint"].text
+
+
 def test_original_preview_keeps_edits_until_done_and_tracks_the_session(lab):
     original = _pair(lab)
     disk, compare = lab["disk"], lab["compare"]

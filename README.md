@@ -197,6 +197,12 @@ in the selected preset for this session. **Reset** restores all presets
 and the original lighting. Select **Python** to reuse your design in an app.
 The generated code follows the dial even while the controls are hidden.
 
+**Fine-tune a color.** Hold Shift during a drag to move at one tenth
+the normal speed. Press or release Shift without letting go of the handle.
+The narrow swatch shows the color at the start of the drag. The wider
+swatch and HEX code show the current color. Turn this on in your own app
+with [`ColorPlane(drag_preview=True)`](docs/theme-packages.md#pick-a-color).
+
 Use [`ColorSwatch` with a stacked `ColorPlane`](docs/theme-packages.md#edit-a-color-in-a-narrow-panel)
 in your own editor. For a card with the default Iris lighting, start with
 the following example.

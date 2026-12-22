@@ -185,6 +185,7 @@ from swirui.rendering import Color, Rect
 plane = ui.ColorPlane(
     bounds=Rect(24, 20, 420, 168),
     value=Color.from_hex("#70D5F7D0"),
+    drag_preview=True,
     accessible_name="Button color",
 )
 plane.on("color_changed", lambda event: print(event.data["hex_value"]))
@@ -198,6 +199,21 @@ sRGB, like `ColorPicker`. For a linear shape fill, use
 `Color.from_srgb_hex(plane.hex_value)`. Choosing a hue on gray keeps it
 ready for the next increase in saturation. A change in two channels
 emits a single event when the resulting color changes.
+
+**Compare colors as you drag.** Set `drag_preview=True` on `ColorPlane`
+to see the starting color on the left and the new one on the right.
+The readout includes the current HEX code, with a checkerboard behind
+translucent swatches. Taller panels also show the channels being edited.
+If the readout would cover the handle or pointer, the picker moves it or
+hides it. Release the pointer to dismiss it. The default is off.
+
+![Comparing the original coral shadow with a cyan one in Halo Lab while adjusting hue](screenshots/color-drag-preview.png)
+
+In both `ColorPlane` and `ColorPicker`, click anywhere on the track to
+select a value directly. Hold Shift during a drag to adjust at one tenth
+the usual speed. You can press or release Shift partway through a gesture
+without moving the selection. This works on the two-dimensional field
+and on the individual tracks, including opacity.
 
 | Keys with the plane focused | Adjustment |
 | --- | --- |
@@ -234,7 +250,7 @@ glow = ui.ColorSwatch("#7345FF", bounds=Rect(12, 12, 162, 44),
                       accessible_name="Glow color")
 shadow = ui.ColorSwatch("#FF6379A0", bounds=Rect(186, 12, 162, 44),
                         accessible_name="Shadow color")
-plane = ui.ColorPlane(bounds=Rect(12, 68, 336, 240), stacked=True)
+plane = ui.ColorPlane(bounds=Rect(12, 68, 336, 240), stacked=True, drag_preview=True)
 panel.add(glow, shadow, plane)
 
 def select(sample):

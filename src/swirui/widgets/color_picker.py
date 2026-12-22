@@ -41,6 +41,8 @@ _VK_RIGHT = 0x27
 _VK_DOWN = 0x28
 _VK_C = 0x43
 _VK_V = 0x56
+# Win32 virtual keys and X11 keysyms. Cocoa supplies Shift on pointer events.
+_SHIFT_KEYS = frozenset({0x10, 0xA0, 0xA1, 0xFFE1, 0xFFE2})
 
 _BACKGROUND = Color.from_hex("#06101A")
 _SURFACE = Color.from_hex("#0A1824")
@@ -156,6 +158,8 @@ class ColorPicker(Widget):
     Gray retains the chosen hue. Black also retains the chosen saturation.
     Short panels arrange channels in two columns when each track has room.
     Click a channel caption or numeric readout to select it for keyboard adjustments.
+    Hold Shift while dragging for one tenth of the normal movement. A click
+    on a track still sets the channel directly, even with Shift held.
     Copy and paste the displayed RGB or RGBA hex code using Ctrl+C and Ctrl+V
     on Windows and X11, or Command+C and Command+V on macOS.
     Python remains the public API while every visual compiles into ordinary
@@ -214,6 +218,9 @@ class ColorPicker(Widget):
         self._channel_labels = _LABELS
         self._channel_description = "Color channel"
         self._drag_channel: ColorChannel | None = None
+        self._drag_position: Point | None = None
+        self._drag_track: Rect | None = None
+        self._drag_fine = False
         self._thumb_grab: tuple[float, float] | None = None
         self._focused = False
         super().__init__(
@@ -249,6 +256,8 @@ class ColorPicker(Widget):
         self.on("pointer_down", self._on_pointer_down)
         self.on("pointer_move", self._on_pointer_move)
         self.on("pointer_up", self._on_pointer_up)
+        self.on("key_down", self._on_drag_modifier)
+        self.on("key_up", self._on_drag_modifier)
         self.on("key_down", self._on_key_down)
         self.on("focus_gained", self._on_focus_gained)
         self.on("focus_lost", self._on_focus_lost)
@@ -731,17 +740,16 @@ class ColorPicker(Widget):
                 return channel, "track"
         return None
 
-    def _value_from_x(self, channel: ColorChannel, x: float) -> float:
-        track = self.track_bounds(channel)
+    def _drag_delta(self, distance: float, extent: float) -> float:
+        return distance / (10 * extent if self._drag_fine else extent)
+
+    def _value_from_x(self, track: Rect, x: float) -> float:
         if self._thumb_grab is not None:
             start_value, offset = self._thumb_grab
-            if track.width <= 0:
-                return start_value
-            # Project the grab point onto the current track in case the picker reflowed.
-            start_x = track.x + start_value * track.width + offset
-            return _clamp_unit(start_value + (x - start_x) / track.width)
-        if track.width <= 0.0:
-            return 0.0
+            # Compare offsets in the same order as _grab_thumb so a stationary
+            # fractional-DPI pointer gives exactly zero travel, even far outside.
+            dx = x - (track.x + start_value * track.width) - offset
+            return _clamp_unit(start_value + self._drag_delta(dx, track.width))
         return _clamp_unit((x - track.x) / track.width)
 
     def _on_pointer_down(self, event: Event) -> None:
@@ -765,42 +773,95 @@ class ColorPicker(Widget):
             event.prevent_default()
             if part == "caption":
                 return
+            track = self.track_bounds(channel)
+            if track.width <= 0 or track.height <= 0:
+                return
             self._drag_channel = channel
+            position = Point(platform.x, platform.y)
+            self._drag_position = position
+            self._drag_track = track
+            self._drag_fine = platform.shift
             self._thumb_grab = None
             if part == "thumb":
-                self._grab_thumb(channel, platform.x, platform.y)
+                self._grab_thumb(channel, track, position)
             if self.mounted_window is not None:
                 self.mounted_window.capture_pointer(self)
+            self._drag_changed()
             if part == "track" and self._drag_channel is not None:
-                self._drag_to(channel, platform.x, platform.y, event)
+                self._drag_to(channel, track, platform.x, platform.y, event)
+                if self._drag_fine:
+                    # A track press selects an absolute color before slowing subsequent motion.
+                    self._grab_thumb(channel, track, position)
 
-    def _grab_thumb(self, channel: ColorChannel, x: float, y: float) -> None:
-        track = self.track_bounds(channel)
+    def _grab_thumb(self, channel: ColorChannel, track: Rect, position: Point) -> None:
         start = self.channel_value(channel)
-        self._thumb_grab = (start, x - (track.x + start * track.width))
+        self._thumb_grab = (start, position.x - (track.x + start * track.width))
 
-    def _drag_to(self, channel: ColorChannel, x: float, y: float | None, event: Event) -> None:
-        self.set_channel_value(channel, self._value_from_x(channel, x), input_event=event)
+    def _drag_to(
+        self, channel: ColorChannel, track: Rect, x: float, y: float | None, event: Event,
+    ) -> None:
+        self.set_channel_value(channel, self._value_from_x(track, x), input_event=event)
+
+    def _drag_changed(self) -> None:
+        """Allow a preview to react to a gesture even when the color stays the same."""
+
+    def _set_drag_fine(self, fine: bool) -> bool:
+        channel, previous, track = self._drag_channel, self._drag_position, self._drag_track
+        if channel is None or previous is None or track is None or fine == self._drag_fine:
+            return False
+        # Use the previous sample's geometry. The next event may arrive after
+        # a layout change, with a new track width, height or origin.
+        self._grab_thumb(channel, track, previous)
+        self._drag_fine = fine
+        return True
+
+    def _on_drag_modifier(self, event: Event) -> None:
+        if self._drag_channel is None or event.source is not self or event.default_prevented:
+            return
+        platform = event.data.get("event")
+        if (isinstance(platform, PlatformEvent) and platform.key_code in _SHIFT_KEYS
+                and _keyboard_backend(self, event) != "cocoa"
+                and self._set_drag_fine(platform.kind == PlatformEventKind.KEY_DOWN)):
+            self._drag_changed()
+
+    def _move_drag(self, platform: PlatformEvent, event: Event) -> None:
+        channel, previous = self._drag_channel, self._drag_position
+        if not self.enabled or channel is None or previous is None or platform.x is None:
+            return
+        track = self.track_bounds(channel)
+        if track.width <= 0 or track.height <= 0:
+            return
+        position = Point(platform.x, previous.y if platform.y is None else platform.y)
+        changed = self._set_drag_fine(platform.shift)
+        self._drag_position = position
+        self._drag_track = track
+        self._drag_to(channel, track, platform.x, platform.y, event)
+        if self._drag_channel is not None and (changed or position != previous):
+            self._drag_changed()
+
+    def _end_drag(self) -> None:
+        if self._drag_channel is None:
+            return
+        self._drag_channel = None
+        self._drag_position = None
+        self._drag_track = None
+        self._drag_fine = False
+        self._thumb_grab = None
+        self._drag_changed()
 
     def _on_pointer_move(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_MOVE)
-        if (
-            not self.enabled
-            or self._drag_channel is None
-            or platform is None
-            or platform.x is None
-        ):
-            return
-        self._drag_to(self._drag_channel, platform.x, platform.y, event)
+        if platform is not None and self._drag_channel is not None:
+            with state_transaction():
+                self._move_drag(platform, event)
 
     def _on_pointer_up(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_UP)
         if platform is None or platform.button is not PointerButton.LEFT:
             return
-        if self._drag_channel is not None and platform.x is not None and self.enabled:
-            self._drag_to(self._drag_channel, platform.x, platform.y, event)
-        self._drag_channel = None
-        self._thumb_grab = None
+        with state_transaction():
+            self._move_drag(platform, event)
+            self._end_drag()
 
     def _on_key_down(self, event: Event) -> None:
         if event.source is not self or event.default_prevented:
@@ -875,18 +936,17 @@ class ColorPicker(Widget):
             self.invalidate(reason="focus_gained")
 
     def _on_focus_lost(self, _event: Event) -> None:
-        changed = self._focused or self._drag_channel is not None
-        self._focused = False
-        self._drag_channel = None
-        self._thumb_grab = None
-        if self.mounted_window is not None:
-            self.mounted_window.release_pointer_capture(self)
-        if changed:
-            self.invalidate(reason="focus_lost")
+        with state_transaction():
+            changed = self._focused or self._drag_channel is not None
+            self._focused = False
+            self._end_drag()
+            if self.mounted_window is not None:
+                self.mounted_window.release_pointer_capture(self)
+            if changed:
+                self.invalidate(reason="focus_lost")
 
     def _on_capture_lost(self, _event: Event) -> None:
-        self._drag_channel = None
-        self._thumb_grab = None
+        self._end_drag()
 
 
 __all__ = ["ColorChannel", "ColorPicker"]

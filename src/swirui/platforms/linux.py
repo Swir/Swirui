@@ -448,6 +448,7 @@ class LinuxX11PlatformBackend:
                     handle,
                     x=float(event.xmotion.x),
                     y=float(event.xmotion.y),
+                    shift=bool(event.xmotion.state & _ShiftMask),
                 ),
             )
         if event.type in (_ButtonPress, _ButtonRelease):
@@ -466,6 +467,7 @@ class LinuxX11PlatformBackend:
                     x=float(event.xbutton.x),
                     y=float(event.xbutton.y),
                     button=button,
+                    shift=bool(event.xbutton.state & _ShiftMask),
                 ),
             )
         if event.type in (_KeyPress, _KeyRelease):

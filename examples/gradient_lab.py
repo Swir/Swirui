@@ -27,7 +27,8 @@ CAPTIONS = {
         "remove": "Remove",
         "plane": "Stop color",
         "plane_help": "Arrows change saturation and brightness. Page Up and Page Down "
-                      "change hue. Hold Shift with those keys for opacity.",
+                      "change hue. Hold Shift with those keys for opacity. "
+                      "Drag with Shift for finer control.",
         "hue": "Hue", "saturation": "Saturation", "value": "Brightness", "alpha": "Opacity",
         "channel": "Color channel",
         "angle": "Angle",
@@ -45,7 +46,7 @@ CAPTIONS = {
         "backdrop": "Check contrast against the background",
         "contrast": "Text contrast",
         "low": "Low contrast",
-        "plane_tip": "Arrows  ·  saturation and brightness     PgUp / PgDn  ·  hue",
+        "plane_tip": "Shift + drag for finer control   ·   PgUp / PgDn for hue",
         "finish_tip": "Shift + ← →    move the selected stop by 0.1%",
         "invalid": "Enter a color as #RRGGBB or #RRGGBBAA.",
         "open_error": "Choose a theme with gradients in both variants.",
@@ -63,7 +64,8 @@ CAPTIONS = {
         "remove": "Usuń",
         "plane": "Kolor punktu",
         "plane_help": "Strzałki zmieniają nasycenie i jasność. Page Up i Page Down "
-                      "zmieniają barwę, z Shift zmieniają krycie.",
+                      "zmieniają barwę, z Shift zmieniają krycie. "
+                      "Przeciągaj z Shift, aby dokładniej dobrać kolor.",
         "hue": "Barwa", "saturation": "Nasycenie", "value": "Jasność", "alpha": "Krycie",
         "channel": "Kanał koloru",
         "angle": "Kąt",
@@ -81,7 +83,7 @@ CAPTIONS = {
         "backdrop": "Sprawdź kontrast na tle",
         "contrast": "Kontrast tekstu",
         "low": "Niski kontrast",
-        "plane_tip": "Strzałki  ·  nasycenie i jasność     PgUp / PgDn  ·  barwa",
+        "plane_tip": "Przeciągaj z Shift dla precyzji   ·   PgUp / PgDn zmieniają barwę",
         "finish_tip": "Shift + ← →    krok gradientu 0,1%",
         "invalid": "Wpisz kolor w formacie #RRGGBB lub #RRGGBBAA.",
         "open_error": "Wybierz motyw z gradientami dla obu wariantów.",
@@ -187,7 +189,7 @@ add = action(tr("add"), 690, 206, 150)
 remove = action(tr("remove"), 852, 206, 132)
 plane = ui.ColorPlane(
     bounds=Rect(492, 262, 492, 168), accessible_name=tr("plane"),
-    accessible_description=tr("plane_help"),
+    accessible_description=tr("plane_help"), drag_preview=True,
 )
 angle = ui.Slider(bounds=Rect(492, 303, 492, 36), maximum=360, accessible_name=tr("angle"))
 gloss = ui.Slider(bounds=Rect(492, 381, 492, 36), accessible_name=tr("gloss"))

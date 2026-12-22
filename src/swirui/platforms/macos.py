@@ -452,6 +452,7 @@ class MacOSCocoaPlatformBackend:
                     handle,
                     x=x,
                     y=y,
+                    shift=self._modifiers(event)[0],
                 ),
             )
 
@@ -484,6 +485,7 @@ class MacOSCocoaPlatformBackend:
                     x=x,
                     y=y,
                     button=button,
+                    shift=self._modifiers(event)[0],
                 ),
             )
 
