@@ -36,6 +36,68 @@ exist. Filesystem errors propagate as `OSError`; malformed or unsupported packag
 raise `ValueError`. Validate first, then apply; failed loading never changes an
 active theme.
 
+## Switch variants in your app
+
+Run this example from the repository root with the development build.
+The picker previews the start, middle and end of a button gradient, or
+the accent if there is no gradient. The app decides which panel to update.
+
+```python
+import swirui as ui
+from swirui.rendering import Rect
+
+looks = ui.ThemePackage.load("examples/themes/chroma.swirui-theme.json")
+app = ui.App("Chroma")
+window = app.add_window(ui.Window(width=460, height=240))
+picker = ui.ThemePicker(looks, bounds=Rect(105, 38, 250, 44))
+panel = ui.Panel(bounds=Rect(0, 0, 460, 240), theme=picker.selected_theme)
+sample = ui.Button("Next theme", text_align="center", bounds=Rect(105, 125, 250, 60))
+
+def apply_variant(event):
+    panel.theme = picker.selected_theme
+
+def advance(event):
+    index = picker.keys.index(picker.selected_key)
+    picker.selected_key = picker.keys[(index + 1) % len(picker.keys)]
+
+picker.on("changed", apply_variant)
+sample.on("click", advance)
+panel.add(picker, sample)
+ui.mount(window, panel)
+app.run()
+```
+
+Click the left or right half to step backward or forward. Left and Right
+wrap. Home and End jump to the first and last entries. Long names shorten
+in the middle while the accessibility tree retains their full spelling.
+
+By default the picker follows the order in the file. Pass
+`keys=("iris", "pearl")` to limit and order the choices. The initial key is
+`selected_key`, the package default if available, or the first available
+key. The `changed` event includes `value` and `old_value` when the key changes.
+
+To update a live preview, replace one existing variant. The original
+package stays intact. The edited theme goes through the same token checks
+as a newly constructed package. Other variants keep their identity. A
+missing key raises `KeyError`. Use the constructor to add or remove keys.
+For example, insert this before `app.run()` above.
+
+```python
+from dataclasses import replace
+
+key = picker.selected_key
+style = ui.ButtonStyle(("#63E5ED", "#80FFBB", "#C2CDFF"), angle=25, gloss=.6)
+edited = replace(picker.selected_theme, button_style=style)
+looks = picker.package.with_variant(key, edited)
+picker.set_package(looks, keys=picker.keys, selected_key=key)
+panel.theme = picker.selected_theme
+```
+
+Refreshing swatches under the same key does not emit another selection
+event. Assign the edited theme to the target panel in the same update.
+Calling `set_package(looks)` without options restores the full list and
+selects the package default. A failed replacement leaves the picker intact.
+
 ## File format version 1
 
 Basic themes use version 1. The development build also reads and writes
@@ -214,9 +276,12 @@ or off fades its intensity. Reduced motion applies the target immediately.
 
 Run `python examples/gradient_lab.py` for the four-stop [Opal
 theme](../examples/themes/opal.swirui-theme.json). You can also supply a
-JSON path on the command line. The example edits packages with a gradient
-button style in both `dark` and `light`, and one of them as the default.
-It keeps the original default, metadata, other variants and surface settings.
+JSON path on the command line. Gradient Lab lists each variant with a
+button gradient. If the default is a solid color, editing starts on the
+first gradient. The original default, metadata, other variants and
+surface settings stay intact. The usual light switch appears when the
+editable keys are exactly `dark` and `light`. Try the four looks in
+[`chroma.swirui-theme.json`](../examples/themes/chroma.swirui-theme.json).
 Undo and redo histories are separate for each appearance. Save the current
 draft with **Save as…** before opening another package. The **EN / PL**
 selector changes the interface language independently of the theme.

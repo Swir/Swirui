@@ -303,6 +303,23 @@ The active duration and the Pause button pick up the new finish mid-session.
 
 ![A running focus timer with Aurora on its selected duration and pause button](docs/screenshots/gradient-theme-focus.png)
 
+**Switch between your own themes.** Try [Chroma](examples/themes/chroma.swirui-theme.json)
+in the development build. Choose **tide**, **ember**, **iris** or **pearl**
+with the arrows next to the swatches. Edit one variant, save the package
+and open it in Focus. You can change colors while the timer is running.
+
+```sh
+python examples/gradient_lab.py examples/themes/chroma.swirui-theme.json
+python examples/aurora_focus.py examples/themes/chroma.swirui-theme.json
+```
+
+![Chroma in Gradient Lab with the tide variant selected and live swatches next to the name](docs/screenshots/chroma-gradient-lab.png)
+
+Use [`ThemePicker`](docs/theme-packages.md#switch-variants-in-your-app) for
+up to 32 named variants. Left and Right step through them. Home and End
+select the first and last. `ThemePackage.with_variant()` validates only
+the edited theme during a color drag. Saving still checks the whole package.
+
 **Offer a language choice in your own app.** Connect [`SegmentedControl`
 and `Translations`](docs/languages.md) to update labels, validation messages
 and accessible names together. The selector supports arrow keys, Home, End

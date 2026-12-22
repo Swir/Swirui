@@ -8,7 +8,8 @@ import os
 import re
 import tempfile
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, fields
+from copy import copy
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import cast
@@ -193,6 +194,25 @@ class ThemePackage:
     def default(self) -> Theme:
         """The default variant, ready to assign to a component."""
         return self.themes[self.default_theme]
+
+    def with_variant(self, key: str, theme: Theme) -> ThemePackage:
+        """Replace an existing variant, keeping the default key and all metadata.
+
+        Only the new theme needs package validation during live editing.
+        An unknown key raises KeyError. Use the constructor to add or remove keys.
+        """
+        if self.themes[key] is theme:
+            return self
+        variants = dict(self.themes)
+        variants[key] = theme
+        if type(self) is not ThemePackage:
+            # A derived package may impose additional invariants.
+            return replace(self, themes=variants)
+        _parse_theme(_theme_document(theme))
+        # Every other field belongs to this already validated frozen snapshot.
+        edited = copy(self)
+        object.__setattr__(edited, "themes", MappingProxyType(variants))
+        return edited
 
     def dumps(self) -> str:
         """Return deterministic UTF-8-compatible JSON, including all tokens."""

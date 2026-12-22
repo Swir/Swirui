@@ -269,7 +269,7 @@ def export_theme():
     light = current_light()
     theme = preview_theme(light)
     if package is not None:
-        return replace(package, themes={**package.themes, package.default_theme: theme})
+        return package.with_variant(package.default_theme, theme)
     day = glass_theme(light.glow_color, light.shadow_color, True)
     return ui.ThemePackage(
         f"Halo · {palette_name()}", {"dark": theme, "light": replace(day, card_lighting=light)},

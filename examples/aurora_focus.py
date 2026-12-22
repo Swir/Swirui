@@ -29,6 +29,8 @@ MESSAGES = {
         "startup_error": "Could not open the theme. {error}",
         "theme": "Theme    /    {name}",
         "light": "Light theme",
+        "variant": "Theme variant",
+        "variant_help": "Left and Right change variants. Home and End select the first or last.",
         "gradient": "Gradient",
         "ring_description": "Multicolored timer ring",
         "remaining": "Time remaining",
@@ -55,6 +57,8 @@ MESSAGES = {
         "startup_error": "Nie można otworzyć motywu. {error}",
         "theme": "Motyw    /    {name}",
         "light": "Jasny wariant",
+        "variant": "Wariant motywu",
+        "variant_help": "Lewo i prawo zmieniają wariant. Home i End wybierają pierwszy i ostatni.",
         "gradient": "Gradient",
         "ring_description": "Wielokolorowy pierścień czasu",
         "remaining": "Pozostały czas",
@@ -78,8 +82,7 @@ def button(text, variant=SECONDARY):
 
 
 def has_pair(package):
-    return (package.default_theme in ("dark", "light")
-            and {"dark", "light"} <= package.themes.keys())
+    return package.themes.keys() == {"dark", "light"}
 
 
 class FocusApp(ui.App):
@@ -140,13 +143,14 @@ class FocusApp(ui.App):
         self.play.on("click", self.toggle)
         self.clear = button("")
         self.clear.on("click", lambda _: self.reset(self.minutes))
-        self.light = ui.Switch("", checked=self.package.default_theme == "light",
-                               bounds=BOX, font_size=15)
+        self.light = ui.Switch("", bounds=BOX, font_size=15)
         self.light.on("changed", self.appearance)
+        self.variant_picker = ui.ThemePicker(self.package, bounds=BOX)
+        self.variant_picker.on("changed", self.appearance)
         self.gradient = ui.Switch("", bounds=BOX, font_size=15)
         self.gradient.on("changed", self.recolor_ring)
-        self.card.add(self.play, self.clear, self.light, self.gradient)
-        self.appearance()
+        self.card.add(self.play, self.clear, self.light, self.variant_picker, self.gradient)
+        self.configure_variants(self.package.default_theme)
         self.note_key = "theme"
         self.reset(25)
         detach_language = self.strings.subscribe(self.translate, immediate=True)
@@ -176,6 +180,8 @@ class FocusApp(ui.App):
             self.refresh.text = text("refresh")
             self.clear.text = text("reset")
             self.light.text = text("light")
+            self.variant_picker.accessible_name = text("variant")
+            self.variant_picker.accessible_description = text("variant_help")
             self.gradient.text = text("gradient")
             self.gradient.accessible_description = text("ring_description")
             self.ring.accessible_name = text("remaining")
@@ -213,13 +219,34 @@ class FocusApp(ui.App):
         self.detach_fit()
         fit_to_desktop(self, self.window, preferred=self.preferred_size)
 
-    def appearance(self, _event=None):
-        key = "light" if self.light.checked else "dark"
+    def variant_key(self):
+        if has_pair(self.package):
+            return "light" if self.light.checked else "dark"
+        return self.variant_picker.selected_key
+
+    def configure_variants(self, key):
         paired = has_pair(self.package)
-        if not paired and self.window.focused_component is self.light:
-            self.window.focus_component(self.refresh)
+        custom = not paired and len(self.package.themes) > 1
+        focused = self.window.focused_component
+        self.variant_picker.visible = custom
+        self.light.visible = not custom
         self.light.enabled = paired
-        self.root.theme = self.package.themes[key] if paired else self.package.default
+        # Both setters can emit changed. Apply the new palette and ring together once.
+        self.syncing_variants = True
+        try:
+            self.variant_picker.set_package(self.package, selected_key=key)
+            self.light.checked = key == "light"
+        finally:
+            self.syncing_variants = False
+        self.appearance()
+        if focused in (self.light, self.variant_picker) and not self.window.can_focus(focused):
+            active = self.variant_picker if custom else self.light
+            self.window.focus_component(active if self.window.can_focus(active) else self.refresh)
+
+    def appearance(self, _event=None):
+        if self.syncing_variants:
+            return
+        self.root.theme = self.package.themes[self.variant_key()]
         self.recolor_ring()
 
     def recolor_ring(self, _event=None):
@@ -254,14 +281,14 @@ class FocusApp(ui.App):
             self.show_note("load_error")
             return
         with ui.state_transaction():
+            key = self.variant_key()
+            # Enter a newly authored collection at its default. On later refreshes,
+            # keep the chosen key even if the variants have been reordered.
+            if (not refresh or key not in package.themes
+                    or (has_pair(self.package) and not has_pair(package))):
+                key = package.default_theme
             self.path, self.package = path, package
-            preserve = refresh and self.light.enabled and has_pair(package)
-            light = self.light.checked if preserve else package.default_theme == "light"
-            if light != self.light.checked:
-                # The changed listener already applies the new package and gradient.
-                self.light.checked = light
-            else:
-                self.appearance()
+            self.configure_variants(key)
             self.show_note("theme")
 
     def reset(self, minutes):
@@ -342,7 +369,7 @@ class FocusApp(ui.App):
             self.play.bounds = Rect(right, actions, 148, control_height + 4)
             self.clear.bounds = Rect(right + 158, actions, 116, control_height + 4)
             switches = y + 159 + 70 * room
-            self.light.bounds = Rect(right, switches, 148, 36)
+            self.light.bounds = self.variant_picker.bounds = Rect(right, switches, 148, 36)
             self.gradient.bounds = Rect(right + 158, switches, 116, 36)
 
     def show(self):

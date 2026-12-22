@@ -402,3 +402,102 @@ def test_switch_variant_finishes_color_drag_in_original_history(lab, edited):
         assert editor.value == original and not demo["undo"].enabled
         demo["redo"].emit("click")
         assert editor.value == day
+
+
+def _open_lab(demo, package, tmp_path, monkeypatch):
+    path = tmp_path / "incoming.json"
+    package.save(path)
+    monkeypatch.setattr(ui.Window, "choose_open_file", lambda *a, **kw: path)
+    demo["open_button"].emit("click")
+
+
+def test_custom_variants_keep_edits_stops_and_undo_per_key(lab, tmp_path, monkeypatch):
+    demo, _ = lab
+    package = ui.ThemePackage.load(
+        Path(__file__).parents[1] / "examples" / "themes" / "chroma.swirui-theme.json"
+    )
+    _open_lab(demo, package, tmp_path, monkeypatch)
+    picker, editor, window = demo["variant_picker"], demo["editor"], demo["window"]
+    assert picker.visible and not demo["light"].visible
+    assert picker.keys == ("tide", "ember", "iris", "pearl")
+    assert picker.selected_key == "tide"
+    editor.selected_index = 2
+    editor.selected_color = "#52CAC2"
+    tide = editor.value
+    assert picker.selected_theme.button_style == tide
+    window.focus_component(picker)
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x27,
+    ))
+    assert picker.selected_key == "ember" and editor.selected_index == 0
+    assert editor.value == package.themes["ember"].button_style
+    assert not demo["undo"].enabled
+    editor.selected_color = "#FF7304"
+    ember = editor.value
+    demo["strings"].language = "pl"
+    assert picker.accessible_name == "Wariant motywu" and picker.selected_key == "ember"
+    picker.selected_key = "tide"
+    assert editor.value == tide and editor.selected_index == 2
+    demo["undo"].emit("click")
+    assert editor.value == package.default.button_style and not demo["undo"].enabled
+    picker.selected_key = "ember"
+    assert editor.value == ember and not demo["redo"].enabled
+    picker.selected_key = "tide"
+    demo["redo"].emit("click")
+    picker.selected_key = "pearl"
+    destination = tmp_path / "result.json"
+    monkeypatch.setattr(ui.Window, "choose_save_file", lambda *a, **kw: destination)
+    demo["save"].emit("click")
+    saved = ui.ThemePackage.load(destination)
+    assert saved == package.with_variant(
+        "tide", replace(package.default, button_style=tide)
+    ).with_variant("ember", replace(package.themes["ember"], button_style=ember))
+
+
+def test_only_gradient_variants_are_editable_even_with_a_plain_default(lab, tmp_path, monkeypatch):
+    demo, pair = lab
+    pack = ui.ThemePackage("Mixed", {"print": ui.FUTURE_LIGHT, "tint": pair.default}, "print")
+    _open_lab(demo, pack, tmp_path, monkeypatch)
+    picker, editor = demo["variant_picker"], demo["editor"]
+    assert not demo["light"].visible and picker.visible and picker.keys == ("tint",)
+    assert editor.value == pair.default.button_style and picker.selected_key == "tint"
+    editor.selected_color = "#FFDDAA"
+    edited = editor.value
+    assert picker.package.default_theme == "print" and picker.package.default == pack.default
+    _open_lab(demo, ui.ThemePackage("Plain", {"print": ui.FUTURE_LIGHT}, "print"),
+              tmp_path, monkeypatch)
+    assert "gradient" in demo["status"].text and picker.selected_key == "tint"
+    assert editor.value == edited and demo["undo"].enabled
+    _open_lab(demo, pair, tmp_path, monkeypatch)
+    assert demo["light"].visible and demo["light"].checked and not picker.visible
+    assert editor.value == pair.default.button_style and not demo["undo"].enabled
+
+
+def test_switch_last_of_32_variants_during_drag_keeps_the_edit(lab, tmp_path, monkeypatch):
+    demo, original = lab
+    themes = {f"theme{i}": replace(original.default, control_radius=i) for i in range(32)}
+    _open_lab(demo, ui.ThemePackage("Mix", themes, "theme0"), tmp_path, monkeypatch)
+    window, plane, picker = demo["window"], demo["plane"], demo["variant_picker"]
+    box = plane.track_bounds("hue")
+
+    def pointer(kind, u):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=box.x + u * box.width,
+            y=box.y + box.height / 2, button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, .1)
+    pointer(PlatformEventKind.POINTER_MOVE, .7)
+    assert window.pointer_capture_component is plane
+    edited = demo["editor"].value
+    assert edited != original.default.button_style and not demo["undo"].enabled
+    picker.selected_key = "theme31"
+    assert window.pointer_capture_component is None
+    pointer(PlatformEventKind.POINTER_UP, .3)
+    assert picker.selected_key == "theme31" and not demo["undo"].enabled
+    assert demo["editor"].value == original.default.button_style
+    assert demo["sample"].theme.control_radius == 31
+    picker.selected_key = "theme0"
+    assert demo["editor"].value == edited
+    demo["undo"].emit("click")
+    assert demo["editor"].value == original.default.button_style and not demo["undo"].enabled

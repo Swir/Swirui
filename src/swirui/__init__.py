@@ -220,6 +220,7 @@ from .widgets import (
     Terminal,
     Text,
     TextArea,
+    ThemePicker,
     Timeline,
     TimelineChart,
     TimelineChartItem,
@@ -248,6 +249,7 @@ from .window import Window
 __all__ = [
     "SurfaceStyle",
     "SurfaceInteraction",
+    "ThemePicker",
     "ThemeSurface",
     "FUTURE_DARK",
     "FUTURE_LIGHT",

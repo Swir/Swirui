@@ -1,4 +1,4 @@
-"""Edit 2–32 stops in a pair of SwirUI button themes, preserving other variants."""
+"""Edit 2–32 stops in any gradient variant of a SwirUI theme package."""
 
 import argparse
 import re
@@ -17,6 +17,8 @@ OPAL = Path(__file__).with_name("themes") / "opal.swirui-theme.json"
 CAPTIONS = {
     "en": {
         "language": "Language",
+        "variant": "Theme variant",
+        "variant_help": "Left and Right change variants. Home and End jump to the first and last.",
         "next": "Next color   →",
         "light": "Light mode",
         "rail": "Gradient stops",
@@ -52,12 +54,14 @@ CAPTIONS = {
         "plane_tip": "Shift + drag for finer control   ·   PgUp / PgDn for hue",
         "finish_tip": "Shift + ← →    move the selected stop by 0.1%",
         "invalid": "Enter a color as #RRGGBB or #RRGGBBAA.",
-        "open_error": "Choose a theme with gradients in both variants.",
+        "open_error": "Choose a theme with at least one button gradient.",
         "saved": "Theme saved with all variants.",
         "save_error": "Could not save the file.",
     },
     "pl": {
         "language": "Język",
+        "variant": "Wariant motywu",
+        "variant_help": "Lewo i prawo zmieniają wariant. Home i End wybierają pierwszy i ostatni.",
         "next": "Następny kolor   →",
         "light": "Jasny tryb",
         "rail": "Kolory gradientu",
@@ -93,21 +97,22 @@ CAPTIONS = {
         "plane_tip": "Przeciągaj z Shift dla precyzji   ·   PgUp / PgDn zmieniają barwę",
         "finish_tip": "Shift + ← →    krok gradientu 0,1%",
         "invalid": "Wpisz kolor w formacie #RRGGBB lub #RRGGBBAA.",
-        "open_error": "Wybierz motyw z gradientami dla obu wariantów.",
+        "open_error": "Wybierz motyw z gradientem przycisku.",
         "saved": "Zapisano motyw razem ze wszystkimi wariantami.",
         "save_error": "Nie udało się zapisać pliku.",
     },
 }
 
 
+def gradient_keys(package):
+    return tuple(key for key, theme in package.themes.items()
+                 if theme.button_style and theme.button_style.colors)
+
+
 def read_package(path):
     package = ui.ThemePackage.load(path)
-    if package.default_theme not in ("light", "dark"):
-        raise ValueError("Expected a light or dark default.")
-    for key in ("dark", "light"):
-        theme = package.themes.get(key)
-        if not theme or not theme.button_style or not theme.button_style.colors:
-            raise ValueError("Both dark and light themes need gradient buttons.")
+    if not gradient_keys(package):
+        raise ValueError("No button gradients.")
     return package
 
 
@@ -172,7 +177,9 @@ def action(text, x, y, width):
 
 
 name = label("", 38, 64, 378, 56, height=82, min_font_size=18)
-sample = ui.ThemeSurface(bounds=Rect(38, 392, 376, 170), theme=package.default)
+variant_picker = ui.ThemePicker(package, keys=gradient_keys(package),
+                                bounds=Rect(798, 33, 186, 40))
+sample = ui.ThemeSurface(bounds=Rect(38, 392, 376, 170), theme=variant_picker.selected_theme)
 contrast = label("", 66, 420, 320, 17, min_font_size=14)
 repair = ui.Button(tr("repair"), bounds=Rect(284, 415, 102, 40), padding=6, font_size=15,
                    text_align="center", variant=ui.ButtonVariant.SECONDARY, corner_radius=12)
@@ -189,7 +196,7 @@ light = ui.Switch(tr("light"), bounds=Rect(832, 32, 152, 42), font_size=16)
 position = label("", 806, 103, 178, 17, right=True)
 selection = label("", 492, 103, 300, 18)
 editor = ui.GradientEditor(
-    package.default.button_style, bounds=Rect(492, 138, 492, 56),
+    variant_picker.selected_theme.button_style, bounds=Rect(492, 138, 492, 56),
     accessible_name=tr("rail"), accessible_description=tr("rail_help"),
 )
 color = ui.Input("", bounds=Rect(492, 206, 184, 44), max_length=9, font_size=17,
@@ -219,7 +226,7 @@ save = ui.Button(tr("save"), bounds=Rect(718, 538, 266, 44), text_align="center"
 root.add(
     label("SwirUI    /    Gradient Lab", 40, 30, 368, 19, min_font_size=15), name, sample,
     label("Gradient", 492, 25, 168, 34, height=52, min_font_size=24),
-    language_switch, light, selection, position,
+    language_switch, light, variant_picker, selection, position,
     editor, color, add, remove, plane, *finish, undo, redo, mode,
     status, open_button, save,
 )
@@ -326,9 +333,10 @@ def translate(language):
         widget.text = tr(key)
     for widget, key in (
         (language_switch, "language"), (editor, "rail"), (color, "hex"),
-        (plane, "plane"), (angle, "angle"), (gloss, "gloss"),
+        (plane, "plane"), (angle, "angle"), (gloss, "gloss"), (variant_picker, "variant"),
     ):
         widget.accessible_name = tr(key)
+    variant_picker.accessible_description = tr("variant_help")
     editor.accessible_description = tr("rail_help")
     repair.accessible_description = tr("repair_help")
     plane.accessible_description = tr("plane_help")
@@ -343,11 +351,28 @@ def select_language(event):
     strings.language = strings.languages[language_switch.selected_index]
 
 
-def reset_history():
-    global past, future, selected
-    past = [deque(maxlen=64), deque(maxlen=64)]
-    future = [deque(maxlen=64), deque(maxlen=64)]
-    selected = [0, 0]
+def load_variants(source):
+    global package, past, future, selected, syncing
+    keys = gradient_keys(source)
+    with ui.state_transaction():
+        if drag is not None:
+            window.release_pointer_capture()
+        focused = window.focused_component
+        package = source
+        past = {key: deque(maxlen=64) for key in keys}
+        future = {key: deque(maxlen=64) for key in keys}
+        selected = dict.fromkeys(keys, 0)
+        syncing = True
+        try:
+            variant_picker.set_package(package, keys=keys)
+            light.visible = set(keys) == {"dark", "light"}
+            variant_picker.visible = not light.visible
+            light.checked = variant_picker.selected_key == "light"
+        finally:
+            syncing = False
+        refresh()
+        if focused in (light, variant_picker) and not focused.visible:
+            window.focus_component(light if light.visible else variant_picker)
 
 
 def selected_rgba():
@@ -360,13 +385,13 @@ def refresh(*, keep_input=False):
     syncing = True
     try:
         with ui.state_transaction():
-            variant = "light" if light.checked else "dark"
+            variant = variant_picker.selected_key
             theme = package.themes[variant]
             style = theme.button_style
             sample.theme = theme
             name.text = " ".join(package.name.split())
             editor.value = style
-            editor.selected_index = selected[light.checked]
+            editor.selected_index = selected[variant]
             # Keep sub-byte HSV positions while dragging, including hue on a gray stop.
             if plane.hex_value != selected_rgba():
                 plane.set_hex(editor.selected_color)
@@ -377,7 +402,7 @@ def refresh(*, keep_input=False):
             save.enabled = True
             update_readouts()
             add.enabled, remove.enabled = len(style.colors) < 32, len(style.colors) > 2
-            undo.enabled, redo.enabled = bool(past[light.checked]), bool(future[light.checked])
+            undo.enabled, redo.enabled = bool(past[variant]), bool(future[variant])
             show_status()
     finally:
         syncing = False
@@ -385,7 +410,7 @@ def refresh(*, keep_input=False):
 
 def remember(before, variant=None):
     if variant is None:
-        variant = light.checked
+        variant = variant_picker.selected_key
     if before != editor.value:
         past[variant].append(before)
         future[variant].clear()
@@ -393,7 +418,7 @@ def remember(before, variant=None):
 
 def begin_drag(event):
     global drag
-    drag = light.checked, editor.value
+    drag = variant_picker.selected_key, editor.value
 
 
 def end_drag(event):
@@ -401,11 +426,17 @@ def end_drag(event):
     if drag is not None:
         (variant, before), drag = drag, None
         remember(before, variant)
-        if variant == light.checked:
+        if variant == variant_picker.selected_key:
             refresh()
 
 
 def switch_variant(event):
+    if syncing:
+        return
+    if event.source is light:
+        if light.visible:
+            variant_picker.selected_key = "light" if light.checked else "dark"
+        return
     with ui.state_transaction():
         # Finish the captured gesture before loading the other variant.
         if drag is not None:
@@ -415,20 +446,23 @@ def switch_variant(event):
 
 def travel(backwards):
     source, target = (past, future) if backwards else (future, past)
-    if drag is None and source[light.checked]:
-        target[light.checked].append(editor.value)
-        set_style(source[light.checked].pop())
+    key = variant_picker.selected_key
+    if drag is None and source[key]:
+        target[key].append(editor.value)
+        set_style(source[key].pop())
 
 
 def set_style(style):
     global package
-    key = "light" if light.checked else "dark"
+    key = variant_picker.selected_key
     theme = replace(package.themes[key], button_style=style)
-    package = replace(package, themes={**package.themes, key: theme})
-    selected[light.checked] = min(editor.selected_index, len(style.colors) - 1)
+    package = package.with_variant(key, theme)
+    selected[key] = min(editor.selected_index, len(style.colors) - 1)
     typed = "#" + color.value.removeprefix("#")
-    refresh(keep_input=window.focused_component is color
-            and typed == style.colors[selected[light.checked]])
+    with ui.state_transaction():
+        variant_picker.set_package(package, keys=variant_picker.keys, selected_key=key)
+        keep = window.focused_component is color and typed == style.colors[selected[key]]
+        refresh(keep_input=keep)
 
 
 def change(event):
@@ -446,7 +480,7 @@ def change(event):
 
 def choose(event):
     if not syncing:
-        selected[light.checked] = editor.selected_index
+        selected[variant_picker.selected_key] = editor.selected_index
         refresh()
 
 
@@ -482,18 +516,15 @@ def edit_hex(event):
 
 
 def open_file(event):
-    global package
     try:
         path = window.choose_open_file(extension="json", title=tr("open_title"))
         if not path:
             return
-        package = read_package(path)
+        source = read_package(path)
     except (OSError, ValueError, NotImplementedError):
         show_status("open_error")
         return
-    reset_history()
-    light.checked = package.default_theme == "light"
-    refresh()
+    load_variants(source)
 
 
 def save_file(event):
@@ -507,9 +538,9 @@ def save_file(event):
             show_status("save_error")
 
 
-reset_history()
-light.checked = package.default_theme == "light"
+load_variants(package)
 light.on("changed", switch_variant)
+variant_picker.on("changed", switch_variant)
 repair.on("click", adjust_contrast)
 preview.on("click", lambda _: setattr(editor, "selected_index",
                                      (editor.selected_index + 1) % len(editor.value.colors)))
@@ -528,7 +559,6 @@ undo.on("click", lambda _: travel(True))
 redo.on("click", lambda _: travel(False))
 open_button.on("click", open_file)
 save.on("click", save_file)
-refresh()
 language_switch.on("changed", select_language)
 strings.subscribe(translate, immediate=True)
 ui.mount(window, root)
