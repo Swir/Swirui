@@ -42,6 +42,7 @@ class SurfaceStyle:
     not a 3D viewport or a perspective transform of interactive child controls.
     For glass and acrylic, reflection controls the strength of a soft light
     strip on the tint and rounded rim. Tilt steers it independently of depth.
+    When provided, theme.card_lighting replaces the elevation shadow and glow.
     """
 
     kind: Literal["solid", "glass", "acrylic"] = "solid"
@@ -101,16 +102,23 @@ class SurfaceStyle:
                          projected.width, projected.height),
                     path=path, fill=layer_color, z_index=-80 + index, hit_testable=False,
                 ))
-        if self.elevation:
-            root.add(DropShadow(
+        if theme.card_lighting is not None:
+            shadow, glow = theme.card_lighting.effects()
+        else:
+            shadow = DropShadow(
                 color=Color(0, 0, 0, 0.32), offset=Point(0, self.elevation),
                 blur_radius=self.elevation * 2, steps=_edge_steps(self.elevation * 2),
-            ).to_scene_node(f"{key}:shadow", bounds, corner_radius=radius, z_index=-60))
-        if self.glow_radius and self.glow_opacity:
-            root.add(Glow(
+            ) if self.elevation else None
+            glow = Glow(
                 color=Color(accent.r, accent.g, accent.b, accent.a * self.glow_opacity),
                 blur_radius=self.glow_radius, steps=_edge_steps(self.glow_radius),
-            ).to_scene_node(f"{key}:glow", bounds, corner_radius=radius, z_index=-50))
+            ) if self.glow_radius and self.glow_opacity else None
+        if shadow is not None:
+            root.add(shadow.to_scene_node(
+                f"{key}:shadow", bounds, corner_radius=radius, z_index=-60,
+            ))
+        if glow is not None:
+            root.add(glow.to_scene_node(f"{key}:glow", bounds, corner_radius=radius, z_index=-50))
         border_width = min(self.border_width, min(bounds.width, bounds.height) * 0.25)
         if self.kind in ("glass", "acrylic"):
             tint = Color(tint.r, tint.g, tint.b, tint.a * self.tint_opacity)

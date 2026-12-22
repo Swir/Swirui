@@ -18,6 +18,10 @@ _PANEL_BACKGROUND = Color.from_hex("#0A1823")
 _PANEL_BORDER = Color.from_hex("#203D4F")
 _CARD_BACKGROUND = Color.from_hex("#0B1B28")
 _CARD_BORDER = Color.from_hex("#2A5166")
+_CARD_SHADOW = DropShadow(
+    color=Color(0.0, 0.0, 0.0, 0.32), offset=Point(0.0, 7.0),
+    blur_radius=18.0, spread=1.0, steps=8,
+)
 _TRANSPARENT = Color(0.0, 0.0, 0.0, 0.0)
 _SURFACE_Z = -20
 _BORDER_Z = -30
@@ -217,9 +221,10 @@ class Frame(Panel):
 class Card(Panel):
     """A content card with independent shadow and glow layers.
 
-    Use show_shadow=False to start without the default shadow. Replace either
-    effect at runtime or assign None to remove it. Effects extend beyond the
-    card without changing layout or the hit areas of its children.
+    Each unspecified effect follows theme.card_lighting. Use show_shadow=False
+    to start without a shadow. Assigning either effect at runtime overrides
+    that layer across theme changes, including assigning None to turn it off.
+    Effects extend beyond the card without changing layout or child hit areas.
     """
 
     _default_background = _CARD_BACKGROUND
@@ -243,6 +248,15 @@ class Card(Panel):
         accessible_name: str | None = None,
         accessible_description: str | None = None,
     ) -> None:
+        if shadow is not None and not isinstance(shadow, (DropShadow, DynamicShadow)):
+            raise TypeError("shadow must be a DropShadow, DynamicShadow or None.")
+        if glow is not None and not isinstance(glow, (Glow, Bloom)):
+            raise TypeError("glow must be a Glow, Bloom or None.")
+        # Panel binds its theme during construction, before the first mount.
+        self._inherit_shadow = show_shadow and shadow is None
+        self._inherit_glow = glow is None
+        self._shadow = (shadow or _CARD_SHADOW) if show_shadow else None
+        self._glow = glow
         super().__init__(
             bounds=bounds,
             key=key,
@@ -257,23 +271,17 @@ class Card(Panel):
             accessible_name=accessible_name,
             accessible_description=accessible_description,
         )
-        if shadow is not None and not isinstance(shadow, (DropShadow, DynamicShadow)):
-            raise TypeError("shadow must be a DropShadow, DynamicShadow or None.")
-        if glow is not None and not isinstance(glow, (Glow, Bloom)):
-            raise TypeError("glow must be a Glow, Bloom or None.")
-        self._glow = glow
-        self._shadow = (
-            None
-            if not show_shadow
-            else shadow
-            or DropShadow(
-                color=Color(0.0, 0.0, 0.0, 0.32),
-                offset=Point(0.0, 7.0),
-                blur_radius=18.0,
-                spread=1.0,
-                steps=8,
-            )
-        )
+
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if not (self._inherit_shadow or self._inherit_glow):
+            return
+        lighting = current.card_lighting if current else None
+        shadow, glow = lighting.effects() if lighting is not None else (_CARD_SHADOW, None)
+        if self._inherit_shadow:
+            self._shadow = shadow
+        if self._inherit_glow:
+            self._glow = glow
 
     @property
     def shadow(self) -> DropShadow | DynamicShadow | None:
@@ -283,6 +291,7 @@ class Card(Panel):
     def shadow(self, value: DropShadow | DynamicShadow | None) -> None:
         if value is not None and not isinstance(value, (DropShadow, DynamicShadow)):
             raise TypeError("shadow must be a DropShadow, DynamicShadow or None.")
+        self._inherit_shadow = False
         if value != self._shadow:
             self._shadow = value
             self.invalidate(reason="effect")
@@ -295,6 +304,7 @@ class Card(Panel):
     def glow(self, value: Glow | Bloom | None) -> None:
         if value is not None and not isinstance(value, (Glow, Bloom)):
             raise TypeError("glow must be a Glow, Bloom or None.")
+        self._inherit_glow = False
         if value != self._glow:
             self._glow = value
             self.invalidate(reason="effect")

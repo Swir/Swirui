@@ -1,19 +1,16 @@
-"""Tune a two-color eclipse and get the equivalent Python card."""
+"""Tune card lighting, preview it on glass and save a reusable SwirUI theme."""
 
 import argparse
 import re
-from math import cos, radians, sin
+from dataclasses import replace
+from functools import lru_cache
 from random import Random
 
 import swirui as ui
 from swirui.media import decode_image
 from swirui.rendering import (
-    Bloom,
     Color,
-    DropShadow,
-    Glow,
     LinearGradient,
-    Point,
     Rect,
     WgpuRenderer,
 )
@@ -42,6 +39,11 @@ MESSAGES = {
         "bad": "Enter six HEX digits", "off": "Off", "hue": "Hue", "saturation": "Saturation",
         "value": "Brightness", "channel": "Color channel",
         "precision": "Hold Shift while dragging for finer control",
+        "open": "Open…", "save": "Save as…", "card": "Show card", "dial": "Show dial",
+        "open_title": "Open a SwirUI theme", "save_title": "Save the theme with lighting",
+        "saved": "Saved", "opened": "Opened", "turn": "Rotate light 45°",
+        "open_error": "Could not open this theme", "save_error": "Could not save this theme",
+        "surface": "Card preview", "material": "Move over the card to explore its finish",
         "help": "Arrows adjust saturation and brightness. Page Up and Page Down adjust hue. "
                 "Hold Shift while dragging for finer control.",
     },
@@ -57,6 +59,11 @@ MESSAGES = {
         "bad": "Wpisz 6 cyfr HEX", "off": "Wył.", "hue": "Odcień", "saturation": "Nasycenie",
         "value": "Jasność", "channel": "Kanał koloru",
         "precision": "Przytrzymaj Shift, aby dokładniej dobrać kolor",
+        "open": "Otwórz…", "save": "Zapisz jako…", "card": "Pokaż kartę", "dial": "Pokrętło",
+        "open_title": "Otwórz motyw SwirUI", "save_title": "Zapisz motyw z oświetleniem",
+        "saved": "Zapisano", "opened": "Otwarto", "turn": "Obróć światło o 45°",
+        "open_error": "Nie udało się otworzyć motywu", "save_error": "Nie udało się zapisać motywu",
+        "surface": "Podgląd karty", "material": "Przesuń wskaźnik po karcie, aby zobaczyć odbicia",
         "help": "Strzałki zmieniają nasycenie i jasność. Page Up i Page Down zmieniają odcień. "
                 "Przytrzymaj Shift podczas przeciągania, aby dokładniej dobrać kolor.",
     },
@@ -83,53 +90,31 @@ def sky():
     return ("".join(svg) + "</svg>").encode()
 
 
-def paint(hex_color, opacity):
-    return Color.from_srgb_hex(hex_color).with_alpha(opacity)
-
-
-def lighting(pair, bloom, radius, power, offset, angle):
-    """Use two independent light sources with the same circular silhouette."""
-    direction = radians(angle)
-    displacement = Point(round(offset * cos(direction), 2), round(offset * sin(direction), 2))
-    shadow = DropShadow(color=paint(pair[1], power), offset=displacement,
-                        blur_radius=round(radius * .58, 2), steps=24)
-    effect = Bloom if bloom else Glow
-    halo = effect(color=paint(pair[0], power), blur_radius=radius, spread=1, steps=32)
-    return shadow, halo
-
-
 def python_card():
-    """Keep the runnable example readable even in the smallest code pane."""
-    shadow, glow = disk.shadow, disk.glow
-    lines = [
+    """Recreate the disk using reusable lighting, including the disabled state."""
+    light = current_light()
+    return "\n".join([
+        "from dataclasses import replace",
         "import swirui as ui",
         "import swirui.rendering as r",
-        "",
+        "light = ui.CardLighting(",
+        f'    glow_color="{light.glow_color}",',
+        f'    shadow_color="{light.shadow_color}",',
+        f'    profile="{light.profile}",',
+        f"    radius={light.radius!r},",
+        f"    intensity={light.intensity!r},",
+        f"    offset={light.offset!r},",
+        f"    angle={light.angle!r},",
+        f"    enabled={light.enabled})",
+        "theme = replace(ui.FUTURE_DARK,",
+        "                card_lighting=light)",
         "rgb = r.Color.from_srgb_hex",
-    ]
-    if shadow and glow:
-        a, b = pairs[palette_name()]
-        point = shadow.offset
-        lines += [
-            f"power = {shadow.color.a:g}",
-            "shadow = r.DropShadow(",
-            f'    rgb("{b}").with_alpha(power),',
-            f"    offset=r.Point({point.x:g}, {point.y:g}),",
-            f"    blur_radius={shadow.blur_radius:g}, steps=24)",
-            f"halo = r.{type(glow).__name__}(",
-            f'    rgb("{a}").with_alpha(power),',
-            f"    blur_radius={glow.blur_radius:g}, spread=1, steps=32)",
-        ]
-    lines += [
-        "",
         "card = ui.Card(",
         "    bounds=r.Rect(200, 200, 248, 248),",
         '    background=rgb("#07081A"),',
         '    border_color=rgb("#C7C9FF"),',
-        "    corner_radius=124,",
-        "    shadow=shadow, glow=halo)" if shadow and glow else "    show_shadow=False)",
-    ]
-    return "\n".join(lines)
+        "    theme=theme, corner_radius=124)",
+    ])
 
 
 def label(text, x, y, width, size=17, align="left", height=32):
@@ -138,8 +123,10 @@ def label(text, x, y, width, size=17, align="left", height=32):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("theme", nargs="?", help="SwirUI theme package to edit")
 parser.add_argument("--lang", choices=tuple(MESSAGES), default="en")
-words = ui.Translations(MESSAGES, language=parser.parse_args().lang)
+args = parser.parse_args()
+words = ui.Translations(MESSAGES, language=args.lang)
 app = ui.App("Halo Lab")
 window = app.add_window(ui.Window(title="SwirUI · Halo Lab", width=1040, height=640,
                                  min_width=784, min_height=500))
@@ -162,9 +149,11 @@ name = label("", 177, 264, 226, 48, "center", 70)
 reading = label("", 191, 340, 198, 16, "center")
 dial = ui.AngleDial(bounds=Rect(126, 156, 328, 328), value=45, z_index=2)
 language = ui.SegmentedControl(("EN", "PL"), bounds=Rect(438, 28, 108, 38), animations=clock)
-hint = label("", 40, 565, 500, 16, "center", 42)
-stage.add(disk, name, reading, dial, label("SwirUI    /    Halo Lab", 34, 30, 354, 19),
-          language, hint)
+hint = label("", 30, 504, 520, 16, "center", 40)
+shade = ui.Panel(bounds=Rect(18, 504, 544, 40), corner_radius=20,
+                 background=Color.from_srgb_hex("#080A19").with_alpha(.78))
+shade.visible = False
+stage.add(disk, name, reading, dial)
 
 heading = label("", 620, 16, 218, 32, height=52)
 enabled = ui.Switch("", bounds=Rect(866, 22, 134, 42), checked=True, font_size=16)
@@ -203,6 +192,19 @@ def action(text, x, y, width, primary=False):
 
 reset = action("", 620, 557, 152)
 source = action("Python", 786, 557, 214, primary=True)
+open_button = action("", 34, 557, 140)
+view = action("", 186, 557, 182)
+save = action("", 380, 557, 166)
+sample = ui.ThemeSurface(bounds=Rect(130, 213, 320, 214))
+sample.visible = False
+sample_name = label("", 158, 240, 172, 38, height=52)
+summary = label("", 158, 296, 264, 16)
+turn = action("", 158, 351, 264, primary=True)
+chips = [ui.Panel(bounds=Rect(x, 250, 32, 32), corner_radius=16, border_width=1)
+         for x in (368, 390)]
+sample.add(sample_name, summary, turn, *chips)
+stage.add(sample, label("SwirUI    /    Halo Lab", 34, 30, 354, 19),
+          language, shade, hint, open_button, view, save)
 plane = ui.ColorPlane(bounds=Rect(620, 171, 380, 269), show_alpha=False,
                       stacked=True, drag_preview=True)
 hex_label = label("", 620, 446, 228, 15)
@@ -219,30 +221,189 @@ design = [(widget, widget.bounds) for widget in root.walk(include_self=False)]
 editing = None
 original = None
 syncing = False
+package = None
+notice = None
+loading = False
+# A package may store fractional settings beyond the sliders' whole steps.
+precise = {}
 
 
 def palette_name():
     return tuple(PALETTES)[palette.selected_index]
 
 
-def update(_event=None):
+def current_light():
+    before = editing is not None and compare.checked
+    a, b = original if before else pairs[palette_name()]
+    return ui.CardLighting(
+        glow_color=a, shadow_color=b,
+        profile="bloom" if profile.selected_index else "glow",
+        radius=precise.get("radius", settings["radius"][0].value),
+        intensity=precise.get("power", settings["power"][0].value / 100),
+        offset=precise.get("offset", settings["offset"][0].value),
+        angle=precise.get("angle", settings["angle"][0].value),
+        enabled=enabled.checked,
+    )
+
+
+@lru_cache(maxsize=12)
+def glass_theme(glow, shadow, light=False):
+    base = ui.FUTURE_LIGHT if light else ui.FUTURE_DARK
+    return replace(
+        base, control_radius=21,
+        surface_style=ui.SurfaceStyle(
+            kind="glass", tint_opacity=.88, blur_radius=24, border_opacity=.8,
+            reflection=.55, depth_layers=3, depth_spacing=6, tilt_x=10, tilt_y=-12,
+        ),
+        button_style=ui.ButtonStyle(colors=(glow, shadow), angle=26, gloss=.7),
+    )
+
+
+def preview_theme(light):
+    base = package.default if package else glass_theme(light.glow_color, light.shadow_color)
+    return replace(base, card_lighting=light)
+
+
+def export_theme():
+    """Keep every other variant, field and token when editing an existing package."""
+    light = current_light()
+    theme = preview_theme(light)
+    if package is not None:
+        return replace(package, themes={**package.themes, package.default_theme: theme})
+    day = glass_theme(light.glow_color, light.shadow_color, True)
+    return ui.ThemePackage(
+        f"Halo · {palette_name()}", {"dark": theme, "light": replace(day, card_lighting=light)},
+        "dark",
+    )
+
+
+def show_hint(message=None):
+    global notice
+    notice = message
+    if message:
+        text = words.text(message)
+        if message in ("opened", "saved"):
+            source_name = package.name if package else f"Halo · {palette_name()}"
+            variant = package.default_theme if package else "dark"
+            title = " ".join(source_name.split())
+            text += f"   ·   {title[:18]}   /   {variant[:12]}"
+        hint.text = text
+    elif editing is not None:
+        hint.text = words.text("precision")
+    else:
+        hint.text = words.text("material" if sample.visible else "hint")
+    hint.visible = bool(message) or enabled.checked
+    shade.visible = hint.visible and sample.visible
+
+
+def load_package(path):
+    global package, loading
+    try:
+        candidate = ui.ThemePackage.load(path)
+    except (ValueError, OSError):
+        show_hint("open_error")
+        return
     with ui.state_transaction():
+        window.release_pointer_capture()
+        package = candidate
+        light = candidate.default.card_lighting
+        if light is not None:
+            loading = True
+            try:
+                for index, preset in enumerate(PALETTES):
+                    if package.name == f"Halo · {preset}":
+                        palette.selected_index = index
+                pairs[palette_name()] = light.glow_color, light.shadow_color
+                profile.selected_index = int(light.profile == "bloom")
+                precise.update(radius=light.radius, power=light.intensity, offset=light.offset,
+                               angle=light.angle)
+                for key, value in precise.items():
+                    if key == "power":
+                        value *= 100
+                    if key == "angle":
+                        value = round(value) % 360
+                    settings[key][0].value = value
+                enabled.checked = light.enabled
+            finally:
+                loading = False
+        apply_palette()
+        toggle_light()
+        if not sample.visible:
+            toggle_preview(None)
+        show_hint("opened")
+
+
+def open_file(_event):
+    if editing is not None:
+        return
+    try:
+        path = window.choose_open_file(extension="json", title=words.text("open_title"))
+        if path:
+            load_package(path)
+    except (ValueError, OSError, NotImplementedError):
+        show_hint("open_error")
+
+
+def save_file(_event):
+    if editing is not None:
+        return
+    try:
+        path = window.choose_save_file("halo.swirui-theme.json", title=words.text("save_title"))
+        if path:
+            export_theme().save(path)
+            show_hint("saved")
+    except (ValueError, OSError, NotImplementedError):
+        show_hint("save_error")
+
+
+def toggle_preview(_event):
+    with ui.state_transaction():
+        sample.visible = not sample.visible
+        disk.visible = name.visible = reading.visible = dial.visible = not sample.visible
+        view.text = words.text("dial" if sample.visible else "card")
+        show_hint()
+        update()
+
+
+def turn_light(_event):
+    if not turn.enabled:
+        return
+    angle = (current_light().angle + 45) % 360
+    with ui.state_transaction():
+        dial.value = round(angle) % 360
+        if angle != dial.value:
+            precise["angle"] = angle
+            update()
+
+
+def update(event=None):
+    if loading:
+        return
+    with ui.state_transaction():
+        if notice:
+            show_hint()
         name.text = palette_name()
-        values = {}
         for key, (slider, _, readout, _, unit) in settings.items():
-            values[key] = slider.value
-            readout.text = f"{slider.value:g}{unit}"
-        dial.value = values["angle"]
-        if enabled.checked:
-            before = editing is not None and compare.checked
-            pair = original if before else pairs[name.text]
-            reading.text = (words.text("before") if before
-                            else f'{dial.value}°    ·    {values["power"]:g}%')
-            values["power"] /= 100
-            disk.shadow, disk.glow = lighting(pair, profile.selected_index, **values)
+            if event is not None and event.source is slider:
+                precise.pop(key, None)
+            value = slider.value
+            if key in precise:
+                value = precise[key] * (100 if key == "power" else 1)
+            readout.text = f"{value:g}{unit}"
+        dial.value = settings["angle"][0].value
+        light = current_light()
+        disk.shadow, disk.glow = light.effects()
+        if light.enabled:
+            reading.text = (words.text("before") if editing is not None and compare.checked
+                            else f"{light.angle:g}°    ·    {light.intensity * 100:g}%")
         else:
             reading.text = words.text("off")
-            disk.shadow = disk.glow = None
+        if sample.visible:
+            sample.theme = preview_theme(light)
+            sample_name.text = name.text
+            summary.text = f"{light.profile.title()}    ·    {reading.text}"
+            for chip, color in zip(chips, (light.glow_color, light.shadow_color), strict=True):
+                chip.background = Color.from_srgb_hex(color)
         if code.visible:
             code.value = python_card()
 
@@ -256,6 +417,8 @@ def set_pair(pair):
 
 
 def apply_palette(_event=None):
+    if loading:
+        return
     with ui.state_transaction():
         pair = pairs[palette_name()]
         theme = THEMES[palette.selected_index]
@@ -278,7 +441,8 @@ def apply_palette(_event=None):
 def toggle_light(_event=None):
     with ui.state_transaction():
         dial.enabled = palette.enabled = profile.enabled = enabled.checked
-        hint.visible = enabled.checked
+        turn.enabled = enabled.checked
+        show_hint()
         for slider, *_ in settings.values():
             slider.enabled = enabled.checked
         for sample in swatches:
@@ -316,6 +480,7 @@ def edit_pair(index):
         if editing is None:
             original = pairs[palette_name()]
         editing = index
+        open_button.enabled = save.enabled = False
         for item in (*controls, reset, source):
             item.visible = False
         for item in editor:
@@ -323,7 +488,7 @@ def edit_pair(index):
         enabled.visible = False
         layout()
         heading.text = words.text("colors")
-        hint.text = words.text("precision")
+        show_hint()
         load_sample()
         window.focus_component(plane)
 
@@ -372,13 +537,14 @@ def finish(keep):
         sample = swatches[editing]
         sample.selected = False
         editing = original = None
+        open_button.enabled = save.enabled = True
         compare.checked = False
         for item in editor:
             item.visible = False
         for item in (*controls, reset, source):
             item.visible = True
         heading.text = words.text("light")
-        hint.text = words.text("hint")
+        show_hint()
         apply_palette()
         enabled.visible = True
         layout()
@@ -402,7 +568,11 @@ def translate(lang):
     profile.accessible_name = tr("mode")
     enabled.text, reset.text = tr("on"), tr("reset")
     code.accessible_name, disk.accessible_name = tr("code"), tr("preview")
-    hint.text = tr("precision" if editing is not None else "hint")
+    open_button.text, save.text = tr("open"), tr("save")
+    turn.text = tr("turn")
+    sample.accessible_name = tr("surface")
+    view.text = tr("dial" if sample.visible else "card")
+    show_hint(notice)
     dial.accessible_name, dial.accessible_description = tr("angle"), tr("hint")
     source.text = tr("edit") if code.visible else "Python"
     for key, (slider, caption, *_) in settings.items():
@@ -422,6 +592,8 @@ def translate(lang):
         reading.text = tr("off")
     elif compare.checked:
         reading.text = tr("before")
+    if sample.visible:
+        summary.text = f"{current_light().profile.title()}    ·    {reading.text}"
 
 
 def toggle_code(_event):
@@ -435,7 +607,13 @@ def toggle_code(_event):
 
 
 def defaults(_event):
+    global package
     with ui.state_transaction():
+        package = None
+        precise.clear()
+        if sample.visible:
+            toggle_preview(None)
+        show_hint()
         pairs.update(PALETTES)
         palette.selected_index = profile.selected_index = 0
         enabled.checked = True
@@ -465,6 +643,9 @@ def layout(_event=None):
             bottom = round(height * (box.bottom - shift) / 640)
             if widget is enabled or widget is compare:
                 left = right - 138
+            if widget in (sample, sample_name, summary, turn, *chips):
+                left, top = cx + box.x - 290, cy + box.y - 320
+                right, bottom = left + box.width, top + box.height
             if widget is disk or widget is dial:
                 radius = 124 if widget is disk else round(151 * fit_scale) + 13
                 left, top = cx - radius, cy - radius
@@ -503,10 +684,17 @@ root.on("key_down", escape, capture=True)
 language.on("changed", lambda e: setattr(words, "language", words.languages[e.data["index"]]))
 words.subscribe(translate, immediate=True)
 source.on("click", toggle_code)
+open_button.on("click", open_file)
+save.on("click", save_file)
+view.on("click", toggle_preview)
+turn.on("click", turn_light)
 reset.on("click", defaults)
 window.on("resized", layout)
 window.on("shown", fit)
 layout()
 apply_palette()
 ui.mount(window, root)
+feedback = ui.SurfaceInteraction(clock, sample, tilt_degrees=12)
+if args.theme:
+    load_package(args.theme)
 app.run()

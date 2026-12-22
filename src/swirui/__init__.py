@@ -33,6 +33,7 @@ from .animation import (
 from .animation_timeline import DelayAnimation, RepeatAnimation
 from .app import App
 from .appearance import ThemeController, ThemeMode
+from .card_lighting import CardLighting
 from .clipboard import ClipboardError, MemoryClipboard, TextClipboard
 from .core import (
     AccessibilityNode,
@@ -255,6 +256,7 @@ __all__ = [
     "TextClipboard",
     "ButtonStyle",
     "ButtonVariant",
+    "CardLighting",
     "Palette",
     "Theme",
     "ThemePackage",

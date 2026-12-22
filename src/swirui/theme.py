@@ -13,6 +13,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Literal
 
+from .card_lighting import CardLighting
 from .rendering.geometry import Color
 from .rendering.gradients import LinearGradient
 from .surface_style import SurfaceStyle
@@ -178,8 +179,11 @@ class Theme:
     monospace_family: str = "Cascadia Mono"
     surface_style: SurfaceStyle | None = None
     button_style: ButtonStyle | None = None
+    card_lighting: CardLighting | None = None
 
     def __post_init__(self) -> None:
+        if self.card_lighting is not None and not isinstance(self.card_lighting, CardLighting):
+            raise TypeError("Theme card_lighting must be a CardLighting or None.")
         if self.button_style is not None and not isinstance(self.button_style, ButtonStyle):
             raise TypeError("Theme button_style must be a ButtonStyle or None.")
         if self.surface_style is not None and not isinstance(self.surface_style, SurfaceStyle):

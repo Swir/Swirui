@@ -39,8 +39,8 @@ active theme.
 ## File format version 1
 
 Basic themes use version 1. The development build also reads and writes
-version 2 for material styles, version 3 for styles with reflections and
-version 4 for shared button styles.
+version 2 for material styles, version 3 for styles with reflections,
+version 4 for shared button styles and version 5 for card lighting.
 See [sharing and compatibility](custom-material-themes.md#sharing-and-compatibility)
 for the fields each format accepts.
 
@@ -97,7 +97,7 @@ keep their own appearance. A local `fill_gradient` or `gloss` takes priority
 independently. Set either to `None` to inherit that value again. Use
 `ButtonStyle(gloss=.6)` to light the solid accent without adding a gradient.
 
-One non-null button style selects format 4 for the entire package.
+One non-null button style selects at least format 4 for the entire package.
 Each variant then contains the format 3 fields, including `surface_style`,
 and a `button_style` that is null or an object with exactly four fields.
 
@@ -113,6 +113,55 @@ the gradient along the shortest arc and adjusts gloss. Gradients with
 different stop counts share the union of their offsets. If that needs
 more than 32 stops the gradient switches at completion. Either variant's
 reduced motion setting makes the whole switch immediate.
+
+## Card lighting
+
+Use **Show card** in [Halo Lab](../examples/halo_lab.py) to see the glow
+and shadow around an interactive card. **Save as…** creates dark and light
+variants. **Open…** lets you edit just the default variant of an existing
+package, preserving its other styles, variants and metadata. If that variant
+has no lighting, the preview uses your current dial settings. **Reset**
+returns to the built-in presets and starts a fresh package.
+
+Apply a [saved design](../examples/themes/halo.swirui-theme.json) to a
+whole panel, or change just its lighting in Python.
+
+```python
+from dataclasses import replace
+import swirui as ui
+from swirui.rendering import Rect
+
+theme = ui.ThemePackage.load("examples/themes/halo.swirui-theme.json").default
+panel = ui.Panel(bounds=Rect(0, 0, 640, 520), theme=theme)
+card = ui.Card(bounds=Rect(160, 160, 320, 200))
+panel.add(card)
+light = ui.CardLighting(glow_color="#157FFF", shadow_color="#32FFD0", angle=315)
+panel.theme = replace(theme, card_lighting=light)
+```
+
+`Card` inherits the shadow and halo independently. An explicit effect takes
+priority. Use `show_shadow=False` at creation or set `card.shadow = None`
+or `card.glow = None` later to omit an effect. On a `ThemeSurface`, lighting
+replaces the material's elevation shadow and glow, preserving its depth and
+reflection. Setting `enabled=False` suppresses both effects and keeps the
+settings. Setting `card_lighting=None` restores the ordinary theme defaults.
+
+Any variant with lighting selects format 5, even if disabled. Every variant
+then includes all format 4 fields and `card_lighting`, either null or an
+object with exactly these fields.
+
+| Fields | Values |
+| --- | --- |
+| `glow_color`, `shadow_color` | Opaque sRGB `#RRGGBB` strings |
+| `profile` | `"glow"` or `"bloom"` |
+| `radius`, `offset` | 4–192 and 0–64 logical pixels respectively |
+| `intensity` | Shared opacity from 0 to 1 |
+| `angle` | Clockwise degrees from the right, 0 inclusive to 360 exclusive |
+| `enabled` | Boolean |
+
+`ThemeTransition` blends the colors in linear light and turns the shadow
+along the shorter arc. Profiles switch at the end. Switching lighting on
+or off fades its intensity. Reduced motion applies the target immediately.
 
 ## Edit a gradient
 

@@ -7,6 +7,7 @@ from dataclasses import fields, replace
 from typing import cast
 
 from .animation import AnimationStatus, Easing, Tween, ease_in_out_cubic
+from .card_lighting import CardLighting
 from .rendering.geometry import Color, linear_contrast_ratio, mix_linear_colors
 from .surface_style import SurfaceStyle
 from .theme import ButtonStyle, ColorRole, Palette, Theme
@@ -20,6 +21,48 @@ _TEXT_BACKGROUNDS = {
     "warning": ("surface", "raised"),
     "error": ("surface", "raised"),
 }
+
+
+def _mix_angle(start: float, end: float, progress: float) -> float:
+    # Reduce before subtracting so even very large finite angles stay finite.
+    angle = start % 360
+    delta = end % 360 - angle
+    if abs(delta) > 180:
+        delta += -360 if delta > 0 else 360
+    return (angle + progress * delta) % 360
+
+
+def _mix_lighting(
+    source: CardLighting | None, target: CardLighting | None, progress: float,
+) -> CardLighting | None:
+    if source == target:
+        return source
+    # A dormant preset can have unrelated colors and geometry. Fade the
+    # visible preset in place, keeping the hidden settings for the endpoint.
+    if source is None or not source.enabled or not source.intensity:
+        if target is None or not target.enabled or not target.intensity:
+            return source
+        return replace(target, intensity=target.intensity * progress)
+    if target is None or not target.enabled or not target.intensity:
+        return replace(source, intensity=source.intensity * (1 - progress))
+
+    def swatch(start: str, end: str) -> str:
+        if start == end:
+            return start
+        a, b = Color.from_srgb_hex(start), Color.from_srgb_hex(end)
+        return mix_linear_colors(a, b, progress).to_srgb_hex()
+
+    angle = _mix_angle(source.angle, target.angle, progress)
+    return replace(
+        source,
+        glow_color=swatch(source.glow_color, target.glow_color),
+        shadow_color=swatch(source.shadow_color, target.shadow_color),
+        radius=source.radius + progress * (target.radius - source.radius),
+        offset=source.offset + progress * (target.offset - source.offset),
+        intensity=source.intensity + progress * (target.intensity - source.intensity),
+        # The remainder of a tiny negative fraction can round up to 360.
+        angle=0 if angle == 360 else angle,
+    )
 
 
 def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle | None:
@@ -44,12 +87,7 @@ def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle |
         accent = target.surface_color("accent")
         return replace(start, colors=tuple(mix(s.color, accent) for s in left.stops), gloss=gloss)
 
-    # Reduce before subtracting so even very large finite angles stay finite.
-    angle = start.angle % 360
-    delta = end.angle % 360 - angle
-    if abs(delta) > 180:
-        delta += -360 if delta > 0 else 360
-    angle = (angle + progress * delta) % 360
+    angle = _mix_angle(start.angle, end.angle, progress)
     if len(left.stops) == len(right.stops):
         pairs = tuple(zip(left.stops, right.stops, strict=True))
         colors = tuple(mix(a.color, b.color) for a, b in pairs)
@@ -98,8 +136,10 @@ class ThemeTransition:
     """Interpolate colors, radius and the continuous settings of matching materials.
 
     RGB is blended in premultiplied linear light, then encoded to palette HEX.
-    Button gradients rotate along the shortest arc. Different stop counts use
-    shared offsets or switch at completion if more than 32 would be needed.
+    Button gradients and card lighting rotate along the shortest arc.
+    Different stop counts use shared offsets or switch at completion if more
+    than 32 would be needed. Card lighting fades in and out in place. Between
+    two active lights, the glow or bloom profile switches at completion.
     Font families, material kinds and discrete layer/grain counts switch at completion.
     Endpoints are the exact authored Theme objects. Either endpoint requesting
     reduced motion makes the transition immediate. By default, opaque text
@@ -171,7 +211,8 @@ class ThemeTransition:
         radius = ((1 - progress) * self.from_value.control_radius
                   + progress * self.to_value.control_radius)
         style = _mix_material(self.from_value.surface_style, self.to_value.surface_style, progress)
+        light = _mix_lighting(self.from_value.card_lighting, self.to_value.card_lighting, progress)
         self.update(replace(self.from_value, palette=palette, control_radius=radius,
-                            surface_style=style,
+                            surface_style=style, card_lighting=light,
                             button_style=_mix_buttons(self.from_value, self.to_value, progress),
                             motion_duration=self.to_value.motion_duration))

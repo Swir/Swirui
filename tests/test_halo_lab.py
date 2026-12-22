@@ -331,3 +331,129 @@ def test_widest_halo_fits_the_stage_at_minimum_window_size(lab):
     # 124 px disk radius + 1 px spread + 192 px halo.
     available = min(x - stage.x, stage.right - x, y - stage.y, stage.bottom - y)
     assert 317 * disk.visual_scale <= available
+
+
+def test_save_then_reopen_exact_lighting_and_preview_in_either_language(lab, tmp_path, monkeypatch):
+    dest = tmp_path / "Światło motywu.swirui-theme.json"
+    monkeypatch.setattr(ui.Window, "choose_save_file", lambda *a, **kw: str(dest))
+    monkeypatch.setattr(ui.Window, "choose_open_file", lambda *a, **kw: str(dest))
+    lab["palette"].selected_index = 1
+    lab["swatches"][1].emit("click")
+    assert not lab["save"].enabled and not lab["open_button"].enabled
+    lab["save"].emit("click")
+    assert not dest.exists()
+    lab["plane"].set_hex("#AC64FF")
+    lab["done"].emit("click")
+    lab["settings"]["power"][0].value = 87
+    lab["profile"].selected_index = 1
+    lab["view"].emit("click")
+    assert lab["sample"].visible and not lab["dial"].visible
+    lab["turn"].emit("click")
+    expected = ui.CardLighting(glow_color="#157FFF", shadow_color="#AC64FF", profile="bloom",
+                               intensity=.87, angle=90)
+    assert lab["sample"].theme.card_lighting == expected
+    lab["save"].emit("click")
+    assert "Saved" in lab["hint"].text
+    source = ui.ThemePackage.load(dest)
+    assert set(source.themes) == {"dark", "light"}
+    assert all(t.card_lighting == expected for t in source.themes.values())
+    assert source.default == lab["sample"].theme
+    lab["reset"].emit("click")
+    assert lab["current_light"]() == ui.CardLighting() and lab["dial"].visible
+    lab["open_button"].emit("click")
+    assert lab["sample"].visible and lab["sample"].theme == source.default
+    assert lab["current_light"]() == expected
+    assert lab["palette"].selected_index == 1
+    assert expected.effects() == (lab["disk"].shadow, lab["disk"].glow)
+    lab["language"].selected_index = 1
+    assert "Otwarto" in lab["hint"].text
+    assert lab["view"].text == "Pokrętło" and lab["save"].text == "Zapisz jako…"
+    lab["source"].emit("click")
+    _check_snippet(lab)
+
+
+def test_edit_a_package_preserves_variants_and_fractional_tokens(lab, tmp_path):
+    from dataclasses import replace
+
+    light = ui.CardLighting(
+        "#2a5aff", "#30abcd", "bloom", 82.125, .53789, 42.98123, 359.875, enabled=False,
+    )
+    theme = replace(
+        ui.FUTURE_DARK, card_lighting=light, reduced_motion=True, control_radius=12.25,
+        button_style=ui.ButtonStyle(colors=("#304080", "#2ABBFF"), angle=15.32),
+        surface_style=ui.SurfaceStyle(kind="acrylic", depth_layers=2, reflection=.6),
+    )
+    package = ui.ThemePackage("Night", {"print": ui.FUTURE_LIGHT, "night": theme}, "night",
+                              author="SwirUI", description="Preserve me", version="7.2")
+    source = tmp_path / "source.json"
+    package.save(source)
+    lab["load_package"](source)
+    assert lab["export_theme"]() == package and lab["sample"].theme == theme
+    assert lab["disk"].shadow is lab["disk"].glow is None
+    assert not lab["turn"].enabled and lab["save"].enabled
+    lab["enabled"].checked = True
+    lab["source"].emit("click")
+    _check_snippet(lab)
+    assert lab["export_theme"]().default.card_lighting == replace(light, enabled=True)
+    lab["source"].emit("click")
+    lab["settings"]["radius"][0].value = 84
+    expected = replace(theme, card_lighting=replace(light, enabled=True, radius=84))
+    assert lab["export_theme"]() == replace(package, themes={**package.themes, "night": expected})
+    lab["turn"].emit("click")
+    rotated = replace(light, enabled=True, radius=84, angle=44.875)
+    assert lab["sample"].theme.card_lighting == rotated
+    assert lab["export_theme"]().default.card_lighting == rotated
+    assert lab["dial"].value == 45
+    assert ui.ThemePackage.load(source) == package
+
+
+def test_add_light_to_old_theme_without_overwriting_its_style(lab, tmp_path):
+    from dataclasses import replace
+
+    old = replace(ui.FUTURE_LIGHT, surface_style=ui.SurfaceStyle(kind="glass", tilt_x=21),
+                  button_style=ui.ButtonStyle(gloss=.35))
+    path = tmp_path / "before.json"
+    ui.ThemePackage("Original", {"day": old}, "day").save(path)
+    lab["palette"].selected_index = 2
+    light = lab["current_light"]()
+    lab["load_package"](path)
+    assert lab["sample"].theme == replace(old, card_lighting=light)
+    assert lab["export_theme"]().default == lab["sample"].theme
+
+
+def test_failed_or_cancelled_dialog_preserves_the_design(lab, tmp_path, monkeypatch):
+    invalid = tmp_path / "invalid.json"
+    invalid.write_text("{}", encoding="utf-8")
+    before = lab["export_theme"]()
+    for action in ("save", "open_button"):
+        method = "choose_save_file" if action == "save" else "choose_open_file"
+        monkeypatch.setattr(ui.Window, method, lambda *a, **kw: None)
+        lab[action].emit("click")
+        assert lab["export_theme"]() == before
+    monkeypatch.setattr(ui.Window, "choose_open_file", lambda *a, **kw: str(invalid))
+    lab["open_button"].emit("click")
+    assert "Could not open" in lab["hint"].text and not lab["sample"].visible
+    monkeypatch.setattr(ui.Window, "choose_save_file", lambda *a, **kw: str(tmp_path))
+    lab["save"].emit("click")
+    assert "Could not save" in lab["hint"].text and lab["export_theme"]() == before
+
+
+@pytest.mark.parametrize("size", [(784, 500), (1040, 640), (1440, 960)])
+def test_live_card_is_clear_of_actions_and_edits_use_the_same_light(lab, size):
+    lab["window"].resize(*size)
+    lab["view"].emit("click")
+    card = lab["sample"]
+    assert lab["language"].bounds.bottom < card.bounds.y
+    assert card.bounds.bottom < lab["hint"].bounds.y
+    assert lab["hint"].bounds.bottom < lab["view"].bounds.y
+    assert lab["turn"].bounds.intersection(card.bounds) == lab["turn"].bounds
+    lab["swatches"][0].emit("click")
+    original = card.theme
+    lab["plane"].set_hex("#FF2211")
+    assert card.theme.card_lighting.glow_color == "#FF2211"
+    lab["compare"].checked = True
+    assert card.theme == original
+    lab["cancel"].emit("click")
+    assert card.theme == original
+    lab["view"].emit("click")
+    assert not card.visible and lab["dial"].visible

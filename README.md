@@ -197,6 +197,20 @@ in the selected preset for this session. **Reset** restores all presets
 and the original lighting. Select **Python** to reuse your design in an app.
 The generated code follows the dial even while the controls are hidden.
 
+**Try the light on glass.** Choose **Show card** and move over the card
+to see its reflection shift. Select **Rotate light 45°** to move the shadow.
+**Save as…** writes a [theme with reusable lighting](docs/theme-packages.md#card-lighting).
+Open it in Focus to see how it works around a different shape. Both examples
+accept a file path and `--lang pl`. Try the included Iris theme with this
+branch's development build.
+
+```sh
+python examples/halo_lab.py examples/themes/halo.swirui-theme.json
+python examples/aurora_focus.py examples/themes/halo.swirui-theme.json
+```
+
+![Halo Lab preview of Iris lighting on a glass card in Windows](docs/screenshots/halo-card.png)
+
 **Fine-tune a color.** Hold Shift during a drag to move at one tenth
 the normal speed. Press or release Shift without letting go of the handle.
 The narrow swatch shows the color at the start of the drag. The wider
