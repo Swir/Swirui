@@ -8,7 +8,7 @@ struct RectInstance {
     color: vec4<f32>,
     radii: vec4<f32>,
     clip: vec4<f32>,
-    material: vec4<f32>, // outline, reflection, tilt XY or a tagged ring / track / ribbon / field
+    material: vec4<f32>, // outline, reflection, tilt XY or a tagged material
 };
 
 @group(0) @binding(0)
@@ -284,6 +284,32 @@ fn color_field(input: VertexOutput) -> vec4<f32> {
     return vec4<f32>(linear_rgb, alpha);
 }
 
+// Integral of the retained exp(-2.5*x*x) layer weights from x to 1, normalized
+// by their total. Factor out both endpoints and fit the remainder at five
+// Chebyshev nodes in x*x. Maximum absolute error is below 0.000012.
+fn gaussian_tail(depth: f32) -> f32 {
+    let x = 1.0 - depth;
+    let z = x * x;
+    let p = 0.83048952 + z * (-0.69322979 + z * (0.43521032
+            + z * (-0.18958952 + z * 0.04201484)));
+    return depth * (1.0 - x * (1.0 + x) * p);
+}
+
+fn soft_effect(input: VertexOutput, distance: f32, aa: f32) -> vec4<f32> {
+    let blur = input.material.x;
+    if distance <= -max(blur, aa) {
+        return input.color;
+    }
+    let weight = gaussian_tail(clamp(-distance, 0.0, blur) / blur);
+    // Accumulate transmittance, preserving straight RGB. Keep pow defined
+    // even for an opaque center sampled right at the transparent edge.
+    let peak = input.color.a;
+    let alpha = 1.0 - pow(max(1.0 - peak, 0.000001), weight);
+    // A halo narrower than a pixel converges to the ordinary antialiased edge.
+    let edge = 1.0 - smoothstep(-aa, aa, distance);
+    return vec4<f32>(input.color.rgb, mix(peak * edge, alpha, smoothstep(0.0, aa, blur)));
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let distance = rounded_rect_distance(input.local, input.size, input.radii);
@@ -292,8 +318,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let ring = input.material.w <= -2.0;
     let field = input.material.w == 1.25;
     let silk = input.material.w == 1.5;
+    let soft = input.material.w == 1.75;
     let track = input.material.w >= 2.0;
-    let width = select(input.material.x, 0.0, ring || field || silk || track);
+    let width = select(input.material.x, 0.0, ring || field || silk || soft || track);
     var inner_distance = 0.0;
     if width > 0.0 {
         let inset = vec2<f32>(width);
@@ -317,6 +344,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     if silk {
         return silk_ribbon(input);
+    }
+    if soft {
+        return soft_effect(input, distance, aa.x);
     }
     var coverage = 1.0 - smoothstep(-aa.x, aa.x, distance);
     if track {

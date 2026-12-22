@@ -179,6 +179,41 @@ A magnetic button follows the pointer with a spring. Repeated mouse messages
 at the same position let the motion finish smoothly. Try the glass preview
 and switch its accent with a click. [Magnetic hover example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#add-magnetic-hover-to-a-button).
 
+**Aim a light with the mouse or keyboard.** Run
+[`python examples/halo_lab.py`](examples/halo_lab.py) on this branch.
+Drag the dot around the disk to turn the colored shadow. Choose **Glow**
+or **Bloom**, then tune radius, intensity and offset. Select **Python** to
+get the code for the current card. You can keep turning the dial with
+the code open. Switch between English and Polish with **EN / PL**, or
+start in Polish with `python examples/halo_lab.py --lang pl`.
+
+![Halo Lab on Windows showing a violet glow and a coral shadow at 45 degrees](docs/screenshots/halo-lab.png)
+
+```python
+import swirui as ui
+from swirui.rendering import Color, DropShadow, Glow, Point, Rect
+
+rgb = Color.from_srgb_hex
+card = ui.Card(
+    bounds=Rect(200, 200, 248, 248), corner_radius=124,
+    background=rgb("#07081A"), border_color=rgb("#C7C9FF"),
+    shadow=DropShadow(color=rgb("#FF6379").with_alpha(.9),
+                      offset=Point(22.63, 22.63), blur_radius=88.16, steps=24),
+    glow=Glow(color=rgb("#7345FF").with_alpha(.9), blur_radius=152, spread=1, steps=32),
+)
+```
+
+Set `card.glow` or `card.shadow` while the window is open. Assign `None`
+to remove either effect. Use `show_shadow=False` to omit the default shadow
+when creating a card. On the updated ordered wgpu path, a soft glow or
+shadow uses one rectangle with a continuous fade. Bloom uses two. Older
+native modules and scenes with affine transforms retain the sampled layers.
+
+Use `ui.AngleDial(bounds=Rect(0, 0, 160, 160), value=45)` in your own app.
+Its `changed` event reports `old_value` and `value` in whole degrees clockwise
+from the right. Arrow keys move one degree and Page Up/Down move ten.
+The dial wraps at 360°. Home and End jump to 0° and 359°.
+
 **Design a gradient button on this branch.** Run
 [`python examples/gradient_studio.py`](examples/gradient_studio.py). Enter three
 hex colors, move the middle stop and rotate the gradient. Drag **Gloss** to

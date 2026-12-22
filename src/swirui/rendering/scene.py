@@ -408,6 +408,13 @@ class _ColorTile(SceneNode):
 
 
 @dataclass(slots=True)
+class _EffectBand(SceneNode):
+    """Fallback rectangle. The outer layer carries color, relative blur and layer alphas."""
+
+    soft_effect: tuple[Color, float, tuple[float, ...]] | None = None
+
+
+@dataclass(slots=True)
 class _RingWedge(SceneNode):
     """A fallback path. The first wedge carries the ring and all share its palette."""
 

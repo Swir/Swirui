@@ -47,8 +47,8 @@ class Bloom:
 
     ``blur_radius`` and ``spread`` are logical DIPs. ``intensity`` scales the
     source color alpha without changing its RGB channels. ``steps`` is the total
-    retained layer budget across the wide spill and compact core, so quality
-    profiles change GPU work predictably while preserving effect extent.
+    retained layer budget across the wide spill and compact core. On supporting
+    wgpu builds each band uses one instance, including at cinematic quality.
 
     This primitive is source-driven rather than a whole-frame luminance-threshold
     pass: callers choose the surface that emits light. That makes it useful for

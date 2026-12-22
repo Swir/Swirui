@@ -8,6 +8,7 @@ from .advanced_charts import (
     ScatterPoint,
     ScatterSeries,
 )
+from .angle_dial import AngleDial
 from .autocomplete import Autocomplete, AutocompleteProvider
 from .badges import Badge, Chip
 from .bar_chart import BarChart
@@ -104,6 +105,7 @@ __all__ = [
     "Accordion",
     "AdaptiveNavigation",
     "AdaptiveNavigationSpec",
+    "AngleDial",
     "AreaChart",
     "Autocomplete",
     "AutocompleteProvider",

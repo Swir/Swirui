@@ -38,6 +38,8 @@ const SILK_TAG: f32 = 1.5; // Above reflection tilt and below the first track ta
 const RING_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 3;
 const RING_TAG: f32 = -2.0; // Outside the legal range of reflection tilt.
 const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
+// A soft shadow/glow uses the same full record, with [blur, 0, 0, tag].
+const SOFT_EFFECT_TAG: f32 = 1.75; // Between silk and the first track tag.
 // Fields carry opacity, kind, grid columns, grid rows and a required tag.
 const COLOR_FIELD_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 5;
 const COLOR_FIELD_TAG: f32 = 1.25; // Between reflection tilt and silk.
@@ -1854,7 +1856,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                  {RECTANGLE_INSTANCE_FLOATS} with clipping, \
                  {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with an outline, \
                  {SILK_INSTANCE_FLOATS} for a silk ribbon, \
-                 {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection, \
+                 {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection or soft falloff, \
                  {COLOR_FIELD_INSTANCE_FLOATS} for a color field, \
                  {TRACK_HEADER_FLOATS} plus 2 to 32 gradient track stops, or \
                  {RING_INSTANCE_FLOATS} for a ring plus optional RGBA colors."
@@ -1936,6 +1938,23 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                     ));
                 }
                 colors += sides;
+            }
+            continue;
+        }
+        if rectangle.len() == REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
+            && rectangle[19] == SOFT_EFFECT_TAG
+        {
+            // The physical blur is a GPU divisor. It can reach the midpoint
+            // of the shorter side because no inner outline is constructed.
+            let blur = rectangle[16];
+            if !blur.is_normal()
+                || blur <= 0.0
+                || blur > rectangle[2].min(rectangle[3]) * 0.5
+                || rectangle[17..19] != [0.0; 2]
+            {
+                return Err(PyValueError::new_err(
+                    "Soft effects require a positive normal blur up to half the shorter side and zero padding.",
+                ));
             }
             continue;
         }
@@ -2367,6 +2386,60 @@ mod tests {
             let mut rect = clipped_rectangle();
             rect.extend(settings);
             assert!(validate_rectangles(&[rect]).is_err());
+        }
+    }
+
+    #[test]
+    fn soft_effects_keep_the_full_record_and_neighboring_palette_offsets() {
+        let mut halo = clipped_rectangle();
+        halo[7] = 0.375;
+        halo.extend([25.0, 0.0, 0.0, SOFT_EFFECT_TAG]);
+        let batch = [gradient_track(2), halo, gradient_track(3)];
+        assert_eq!(validate_rectangles(&batch).unwrap(), 5);
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 5 * RECTANGLE_GPU_STRIDE);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), TRACK_TAG + 15.0);
+        for (i, value) in batch[1].iter().enumerate() {
+            assert_eq!(read(20 + i), *value);
+        }
+        assert_eq!(read(59), TRACK_TAG + 19.0);
+    }
+
+    #[test]
+    fn soft_effects_require_an_exact_tag_normal_blur_and_zero_padding() {
+        for (width, height) in [(100.0, 50.0), (50.0, 100.0)] {
+            let mut effect = clipped_rectangle();
+            effect[2] = width;
+            effect[3] = height;
+            effect.extend([1.0, 0.0, 0.0, SOFT_EFFECT_TAG]);
+            for blur in [f32::MIN_POSITIVE, 0.125, 25.0] {
+                effect[16] = blur;
+                assert_eq!(
+                    validate_rectangles(std::slice::from_ref(&effect)).unwrap(),
+                    1
+                );
+            }
+            effect[16] = 1.0;
+            for (index, value) in [
+                (7, 1.1),
+                (8, -1.0),
+                (14, effect[12]),
+                (16, 0.0),
+                (16, -0.5),
+                (16, f32::from_bits(1)),
+                (16, f32::NAN),
+                (16, 25.01),
+                (17, 0.25),
+                (18, -0.25),
+                (19, SILK_TAG),
+                (19, SOFT_EFFECT_TAG.next_up()),
+                (19, TRACK_TAG),
+            ] {
+                let mut bad = effect.clone();
+                bad[index] = value;
+                assert!(validate_rectangles(&[bad]).is_err());
+            }
         }
     }
 

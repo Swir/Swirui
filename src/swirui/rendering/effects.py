@@ -1,11 +1,7 @@
-"""Retained visual-effect primitives built from verified GPU scene nodes.
+"""Retained soft shadows and glows.
 
-Visual effects deliberately compose SwirUI's existing instanced rounded-rectangle
-pipeline instead of introducing parallel rendering paths. Drop shadows, elevation-
-aware dynamic shadows and glows all expand into deterministic non-interactive
-rounded-rectangle layers whose alpha follows a normalized Gaussian-like falloff.
-The resulting subtrees remain retained, HiDPI-aware, clip/compositing compatible
-and batchable by the persistent native wgpu renderer.
+Ordered wgpu draws each soft lobe as a single rounded rectangle with a continuous
+fade. The retained bands preserve the sampled appearance on other renderers.
 """
 
 from __future__ import annotations
@@ -17,7 +13,7 @@ from functools import lru_cache
 from swirui.core.config import VisualQuality
 
 from .geometry import Color, CornerRadius, Point, Rect
-from .scene import SceneNode, SceneNodeKind
+from .scene import SceneNode, SceneNodeKind, _EffectBand
 
 _DEFAULT_EFFECT_STEPS = 12
 _MAX_EFFECT_STEPS = 64
@@ -102,7 +98,7 @@ def _effect_layers(
     blur_radius: float,
     spread: float,
     steps: int,
-) -> tuple[tuple[Rect, CornerRadius, Color], ...]:
+) -> tuple[tuple[tuple[Rect, CornerRadius, Color], ...], tuple[float, ...]]:
     """Share immutable paint between frames, never mutable scene nodes."""
     weights: tuple[float, ...]
     if blur_radius == 0.0:
@@ -126,7 +122,7 @@ def _effect_layers(
         )
         fill = Color(color.r, color.g, color.b, color.a * weights[index - 1] / total_weight)
         layers.append((_expanded_bounds(bounds, offset, extent), corners, fill))
-    return tuple(layers)
+    return tuple(layers), tuple(fill.a for _, _, fill in layers)
 
 
 def _gaussian_layers(
@@ -159,18 +155,25 @@ def _gaussian_layers(
         hit_testable=False,
     )
 
-    layers = _effect_layers(bounds, corner_radius, color, offset, blur_radius, spread, steps)
+    layers, alphas = _effect_layers(
+        bounds, corner_radius, color, offset, blur_radius, spread, steps,
+    )
+    # Only the first (outermost) band carries the full effect. The ratio survives
+    # visual scaling. Each alpha is needed to compose inherited opacity correctly.
+    band = _EffectBand if len(layers) > 1 else SceneNode
     for index, (layer_bounds, radius, fill) in enumerate(layers):
-        group.children.append(
-            SceneNode(
-                key=f"{key}:layer:{index}",
-                kind=SceneNodeKind.RECTANGLE,
-                bounds=layer_bounds,
-                fill=fill,
-                corner_radius=radius,
-                hit_testable=False,
-            )
+        node = band(
+            key=f"{key}:layer:{index}",
+            kind=SceneNodeKind.RECTANGLE,
+            bounds=layer_bounds,
+            fill=fill,
+            corner_radius=radius,
+            hit_testable=False,
         )
+        if index == 0 and isinstance(node, _EffectBand):
+            ratio = blur_radius / min(layer_bounds.width, layer_bounds.height)
+            node.soft_effect = color, ratio, alphas
+        group.children.append(node)
     return group
 
 
@@ -178,9 +181,9 @@ def _gaussian_layers(
 class DropShadow:
     """A retained rounded-rectangle drop shadow.
 
-    ``blur_radius`` and ``spread`` are expressed in logical DIPs. The effect is
-    tessellated once into a small stack of rounded rectangle instances, allowing
-    the existing native rectangle pipeline to batch it with ordinary UI surfaces.
+    ``blur_radius`` and ``spread`` are expressed in logical DIPs. The ordered
+    native renderer integrates the fade across the blur radius and preserves
+    the combined center opacity of the retained layers.
     Decorative shadow nodes opt out of SceneGraph hit testing so visual overflow
     never steals pointer input from nearby controls.
     """

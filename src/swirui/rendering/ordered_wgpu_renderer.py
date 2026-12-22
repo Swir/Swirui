@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import prod
 from struct import pack
 from typing import Any, cast
 
@@ -13,10 +14,11 @@ from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
 from .geometry import Rect
 from .gradients import LinearGradient, _GradientFace
-from .scene import Scene, SceneNodeKind, _ColorTile, _RingWedge, _SilkBand
+from .scene import Scene, SceneNodeKind, _ColorTile, _EffectBand, _RingWedge, _SilkBand
 from .wgpu_renderer import (
     ClipRect,
     ColorFieldInstance,
+    FilledRectangle,
     ImageInstance,
     RectangleInstance,
     RingHeader,
@@ -142,6 +144,7 @@ class WgpuRenderer(_AffineTextRenderer):
         native_gloss = native_tracks and getattr(self._native, "supports_button_gloss", False)
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
         native_fields = getattr(self._native, "supports_color_fields", False)
+        native_effects = getattr(self._native, "supports_soft_effects", False)
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -152,6 +155,11 @@ class WgpuRenderer(_AffineTextRenderer):
 
         for node, opacity, inherited_clip in scene.walk_composited():
             bounds = node.bounds
+            effect = None
+            if native_effects and isinstance(node, _EffectBand):
+                effect = node.soft_effect
+                if effect is None:
+                    continue
             field = None
             if native_fields and isinstance(node, _ColorTile):
                 field = node.color_field
@@ -203,6 +211,30 @@ class WgpuRenderer(_AffineTextRenderer):
                 split(None)
                 needs_ordering = True
             previous_rank = rank
+            if effect is not None:
+                needs_ordering = True
+                scale = window.scale
+                edges = self._clip_tuple(clip, scale)
+                size = min(bounds.width, bounds.height) * scale
+                if size < 2.0 ** -126 or not _has_f32_area(edges):
+                    continue
+                color, ratio, alphas = effect
+                # Each fallback layer inherits opacity before source-over blending.
+                alpha = 1.0 - prod(1.0 - a * opacity for a in alphas)
+                radius = node.corner_radius
+                outer: FilledRectangle = (
+                    bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale,
+                    color.r, color.g, color.b, alpha,
+                    radius.top_left * scale, radius.top_right * scale,
+                    radius.bottom_right * scale, radius.bottom_left * scale, *edges,
+                )
+                blur = min(ratio, .5) * size
+                # A subnormal blur can become a zero divisor in the shader.
+                if blur < 2.0 ** -126:
+                    rectangles[-1].append(outer)
+                else:
+                    rectangles[-1].append((*outer, blur, 0., 0., 1.75))
+                continue
             if field is not None:
                 needs_ordering = True
                 scale = window.scale
