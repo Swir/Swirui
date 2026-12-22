@@ -181,6 +181,48 @@ def test_channel_captions_are_local_to_each_picker_and_do_not_edit_the_color() -
     assert not changes and picker.value == original
 
 
+@pytest.mark.parametrize("alpha", [False, True])
+def test_stacked_picker_shares_full_width_and_routes_each_strip(alpha: bool) -> None:
+    window, plane, changes = _mount(show_alpha=alpha)
+    plane.bounds = Rect(18, 14, 265, 198)
+    original = plane.hex_value
+    plane.stacked = True
+    box, hue = plane.plane_bounds(), plane.track_bounds("hue")
+    assert box.width == hue.width == 237 and box.x == hue.x and box.bottom < hue.y
+    assert plane.hex_value == original and not changes
+    assert not any(n.text for n in plane.build_scene_node().walk())
+    _pointer(window, DOWN, box.right, box.y)
+    _pointer(window, UP, box.right, box.y)
+    assert plane.hex_value.startswith("#00FF00")
+    _pointer(window, DOWN, hue.x + hue.width * .5, hue.y + 8)
+    _pointer(window, UP, hue.x + hue.width * .5, hue.y + 8)
+    assert plane.hex_value.startswith("#00FFFF")
+    if alpha:
+        opacity = plane.track_bounds("alpha")
+        assert opacity.width == hue.width and opacity.y > hue.bottom
+        _pointer(window, DOWN, opacity.right, opacity.y + 6)
+        _pointer(window, UP, opacity.right, opacity.y + 6)
+        assert plane.hex_value == "#00FFFFFF"
+    else:
+        assert plane.hex_value == "#00FFFF"
+    previous = plane.hex_value
+    plane.stacked = False
+    assert plane.plane_bounds().right < plane.track_bounds("hue").x
+    assert plane.hex_value == previous
+
+
+def test_moving_strips_below_the_plane_keeps_a_grab_at_the_same_color() -> None:
+    window, plane, changes = _mount()
+    box = plane.plane_bounds()
+    _pointer(window, DOWN, box.x + box.width * .5, box.y + box.height * (1 - 128 / 255))
+    plane.stacked = True
+    box = plane.plane_bounds()
+    _pointer(window, MOVE, box.x + box.width * .5, box.y + box.height * (1 - 128 / 255))
+    assert not changes and window.pointer_capture_component is plane
+    _pointer(window, UP, box.right, box.bottom)
+    assert len(changes) == 1 and plane.hex_value == "#00000080"
+
+
 def test_disabled_plane_and_tracks_ignore_input() -> None:
     window, plane, changes = _mount()
     window.focus_component(plane)

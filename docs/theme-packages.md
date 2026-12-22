@@ -213,6 +213,57 @@ writing back to the picker so that rounding to bytes never moves the handle
 during a drag. The ordered wgpu renderer evaluates the color at each pixel.
 Affine scenes and older native builds use sampled tiles.
 
+## Edit a color in a narrow panel
+
+Set `stacked=True` to place full-width hue and opacity strips below the
+color plane. The stacked layout leaves the color sample and HEX display
+to your app. Change `plane.stacked` when the window resizes to move the
+strips without replacing the picker or resetting its color.
+
+![Halo Lab editing the shadow with a full-width color plane](screenshots/halo-colors.png)
+
+Use a `ColorSwatch` button to preview a color. This panel lets you pick
+either sample and edit it with the same control.
+
+```python
+import swirui as ui
+from swirui.rendering import Rect
+
+panel = ui.Panel(bounds=Rect(0, 0, 360, 320), theme=ui.FUTURE_DARK)
+glow = ui.ColorSwatch("#7345FF", bounds=Rect(12, 12, 162, 44),
+                      accessible_name="Glow color")
+shadow = ui.ColorSwatch("#FF6379A0", bounds=Rect(186, 12, 162, 44),
+                        accessible_name="Shadow color")
+plane = ui.ColorPlane(bounds=Rect(12, 68, 336, 240), stacked=True)
+panel.add(glow, shadow, plane)
+
+def select(sample):
+    glow.selected = sample is glow
+    shadow.selected = sample is shadow
+    plane.accessible_name = sample.accessible_name
+    plane.value = sample.value
+
+def edit(event):
+    sample = glow if glow.selected else shadow
+    sample.value = event.data["value"]
+
+glow.on("click", lambda _: select(glow))
+shadow.on("click", lambda _: select(shadow))
+plane.on("color_changed", edit)
+select(glow)
+```
+
+Mount `panel` in your window. Tab to either sample and press Enter or Space
+to select it. The check mark follows `selected` independently of keyboard
+focus. Narrow buttons show just the sample. A checkerboard shows through
+translucent colors. The button exposes its HEX value to accessibility tools.
+
+`sample.set_hex("#1580FF80")` sets a translucent color. Both `sample.value`
+and `plane.value` use encoded sRGB. The swatch emits `color_changed` with
+`old_value`, `value` and `hex_value`. For a shape fill, decode the HEX value
+with `Color.from_srgb_hex(sample.hex_value)`. The [Halo Lab example](../examples/halo_lab.py)
+also shows live HEX validation, color swapping and reversible edits.
+
 ## Try a package
 
 With the native Windows build installed, from the repository root:

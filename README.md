@@ -182,12 +182,24 @@ and switch its accent with a click. [Magnetic hover example](https://github.com/
 **Aim a light with the mouse or keyboard.** Run
 [`python examples/halo_lab.py`](examples/halo_lab.py) on this branch.
 Drag the dot around the disk to turn the colored shadow. Choose **Glow**
-or **Bloom**, then tune radius, intensity and offset. Select **Python** to
-get the code for the current card. You can keep turning the dial with
-the code open. Switch between English and Polish with **EN / PL**, or
-start in Polish with `python examples/halo_lab.py --lang pl`.
+or **Bloom**, then tune radius, intensity and offset. The preview scales
+to fit the largest halo, so moving a slider keeps the disk still. Switch
+between English and Polish with **EN / PL** or start in Polish with
+`python examples/halo_lab.py --lang pl`.
 
 ![Halo Lab on Windows showing a violet glow and a coral shadow at 45 degrees](docs/screenshots/halo-lab.png)
+
+**Make your own palette.** Select **Glow color** or **Shadow color**.
+Drag in the color field or enter six HEX digits. Pick the other swatch to
+edit both colors together. **Original** previews the pair you started
+with. **Cancel** or Escape restores that pair. **Done** keeps both colors
+in the selected preset for this session. **Reset** restores all presets
+and the original lighting. Select **Python** to reuse your design in an app.
+The generated code follows the dial even while the controls are hidden.
+
+Use [`ColorSwatch` with a stacked `ColorPlane`](docs/theme-packages.md#edit-a-color-in-a-narrow-panel)
+in your own editor. For a card with the default Iris lighting, start with
+the following example.
 
 ```python
 import swirui as ui

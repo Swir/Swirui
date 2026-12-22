@@ -39,6 +39,10 @@ def _check_snippet(lab):
     assert card.corner_radius == preview.corner_radius
 
 
+def _pair(lab):
+    return tuple(swatch.hex_value for swatch in lab["swatches"])
+
+
 @pytest.mark.parametrize("lab", [["--lang", "pl"]], indirect=True)
 def test_language_switch_preserves_the_edited_preview_and_code(lab):
     language, disk = lab["language"], lab["disk"]
@@ -147,6 +151,146 @@ def test_disabling_effects_preserves_adjustments_for_reactivation(lab):
     assert lab["settings"]["offset"][0].value == 32
 
 
+def test_editing_both_lights_is_live_and_cancel_restores_the_whole_pair(lab):
+    glow, shadow = lab["swatches"]
+    disk, plane = lab["disk"], lab["plane"]
+    lab["settings"]["power"][0].value = 37
+    original_pair = _pair(lab)
+    original_effects = disk.glow, disk.shadow
+    tools = [lab[key] for key in ("plane", "hex_input", "swap", "done", "cancel")]
+    adjustments = [lab[key] for key in ("source", "reset", "palette", "profile")]
+    adjustments.extend(row[0] for row in lab["settings"].values())
+    glow.emit("click")
+    assert all(item.visible for item in tools) and not any(item.visible for item in adjustments)
+    assert glow.selected and not shadow.selected and not plane.show_alpha
+    assert plane.hex_value == glow.hex_value
+    plane.set_hex("#0a83be")
+    assert _pair(lab) == ("#0A83BE", original_pair[1])
+    assert disk.glow.color == Color.from_srgb_hex("#0A83BE").with_alpha(.37)
+    assert disk.shadow == original_effects[1]
+    shadow.emit("click")
+    assert shadow.selected and not glow.selected and plane.hex_value == shadow.hex_value
+    lab["hex_input"].value = "ef1c32"
+    assert plane.hex_value == shadow.hex_value == "#EF1C32"
+    assert disk.shadow.color == Color.from_srgb_hex("#EF1C32").with_alpha(.37)
+    lab["swap"].emit("click")
+    assert _pair(lab) == ("#EF1C32", "#0A83BE")
+    assert disk.glow.color == Color.from_srgb_hex("#EF1C32").with_alpha(.37)
+    assert disk.shadow.color == Color.from_srgb_hex("#0A83BE").with_alpha(.37)
+    lab["cancel"].emit("click")
+    assert _pair(lab) == original_pair and (disk.glow, disk.shadow) == original_effects
+    assert not any(item.visible for item in tools) and all(item.visible for item in adjustments)
+
+
+@pytest.mark.parametrize("partial", ["#fa", "a0x044"])
+def test_invalid_hex_survives_translation_and_resize_until_the_plane_repairs_it(lab, partial):
+    field, plane, disk = lab["hex_input"], lab["plane"], lab["disk"]
+    lab["swatches"][1].emit("click")
+    field.value = "#ac00f3"
+    assert _pair(lab)[1] == plane.hex_value == "#AC00F3"
+    valid = _pair(lab), disk.glow, disk.shadow
+    field.value = partial
+    assert not lab["done"].enabled
+    lab["language"].selected_index = 1
+    lab["window"].resize(784, 500)
+    assert field.value == partial and not lab["done"].enabled
+    assert (_pair(lab), disk.glow, disk.shadow) == valid
+    active = lab["swatches"][1].accessibility_snapshot()
+    assert active.selected and active.value_text == "#AC00F3"
+    plane.set_hex("#D33117")
+    assert lab["done"].enabled and _pair(lab)[1] == "#D33117"
+    assert field.value.lstrip("#").upper() == "D33117"
+    lab["done"].emit("click")
+    assert not plane.visible and _pair(lab)[1] == "#D33117"
+
+
+@pytest.mark.parametrize("target", ["hex_input", "plane"])
+def test_escape_cancels_edits_from_either_color_control(lab, target):
+    original = _pair(lab)
+    lab["swatches"][0].emit("click")
+    lab["plane"].set_hex("#292B86")
+    lab["swap"].emit("click")
+    assert _pair(lab) != original
+    if target == "hex_input":
+        lab["hex_input"].value = "#a2"
+    _press(lab["window"], lab[target], 0x1B)
+    assert _pair(lab) == original and not lab["plane"].visible and lab["source"].visible
+
+
+def test_cancelling_mid_drag_cannot_leak_the_old_pointer_into_a_new_editor(lab):
+    window, plane = lab["window"], lab["plane"]
+    original = _pair(lab)
+    lab["swatches"][0].emit("click")
+    box = plane.plane_bounds()
+
+    def point(kind, x):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=x, y=box.y + 20, button=PointerButton.LEFT,
+        ))
+
+    point(PlatformEventKind.POINTER_DOWN, box.x + 15)
+    assert window.pointer_capture_component is plane and _pair(lab) != original
+    _press(window, plane, 0x1B)
+    assert window.pointer_capture_component is None and _pair(lab) == original
+    lab["swatches"][1].emit("click")
+    point(PlatformEventKind.POINTER_MOVE, box.right - 15)
+    point(PlatformEventKind.POINTER_UP, box.right - 15)
+    assert _pair(lab) == original and plane.hex_value == original[1]
+
+
+def test_original_preview_keeps_edits_until_done_and_tracks_the_session(lab):
+    original = _pair(lab)
+    disk, compare = lab["disk"], lab["compare"]
+    before = disk.glow, disk.shadow
+    assert not compare.visible
+    lab["swatches"][0].emit("click")
+    lab["hex_input"].value = "#012345"
+    after = disk.glow, disk.shadow
+    assert before != after and compare.visible
+    compare.checked = True
+    lab["language"].selected_index = 1
+    assert lab["reading"].text == "Oryginał"
+    assert _pair(lab) == ("#012345", original[1]) and (disk.glow, disk.shadow) == before
+    lab["done"].emit("click")
+    assert not compare.visible and not compare.checked and (disk.glow, disk.shadow) == after
+    lab["swatches"][1].emit("click")
+    lab["plane"].set_hex("#000000")
+    compare.checked = True
+    assert (disk.glow, disk.shadow) == after
+    lab["swap"].emit("click")
+    assert not compare.checked and (disk.glow, disk.shadow) != after
+    lab["cancel"].emit("click")
+    assert (disk.glow, disk.shadow) == after
+
+
+def test_committed_colors_belong_to_the_palette_and_export_with_the_card(lab):
+    disk, palette, enabled = lab["disk"], lab["palette"], lab["enabled"]
+    initial = _pair(lab), disk.glow, disk.shadow
+    lab["profile"].selected_index = 1
+    lab["settings"]["radius"][0].value = 136
+    for swatch, value in zip(lab["swatches"], ("#374DE2", "#F48013"), strict=True):
+        swatch.emit("click")
+        lab["hex_input"].value = value
+    lab["done"].emit("click")
+    assert _pair(lab) == ("#374DE2", "#F48013") and isinstance(disk.glow, Bloom)
+    edited = _pair(lab), disk.glow, disk.shadow
+    palette.selected_index = 1
+    assert _pair(lab) == ("#157FFF", "#32FFD0")
+    palette.selected_index = 0
+    assert (_pair(lab), disk.glow, disk.shadow) == edited
+    lab["source"].emit("click")
+    _check_snippet(lab)
+    enabled.checked = False
+    assert disk.glow is disk.shadow is None
+    _check_snippet(lab)
+    enabled.checked = True
+    assert (_pair(lab), disk.glow, disk.shadow) == edited
+    _check_snippet(lab)
+    lab["source"].emit("click")
+    lab["reset"].emit("click")
+    assert (_pair(lab), disk.glow, disk.shadow) == initial
+
+
 @pytest.mark.parametrize("size", [(784, 500), (784, 720), (1440, 900)])
 def test_resize_keeps_controls_inside_and_the_preview_round(lab, size):
     window = lab["window"]
@@ -156,9 +300,21 @@ def test_resize_keeps_controls_inside_and_the_preview_round(lab, size):
         assert 0 <= box.x < box.right <= window.width
         assert 0 <= box.y < box.bottom <= window.height
     disk, dial = lab["disk"].bounds, lab["dial"].bounds
-    assert disk.width == disk.height < dial.width == dial.height
+    assert disk.width == disk.height and dial.width == dial.height
+    assert disk.width * lab["disk"].visual_scale < dial.width
     assert disk.x + disk.right == dial.x + dial.right
     assert disk.y + disk.bottom == dial.y + dial.bottom
     assert lab["language"].bounds.bottom < dial.y < dial.bottom < lab["hint"].bounds.y
     assert lab["stage"].bounds.right <= lab["palette"].bounds.x
     assert lab["reset"].bounds.right < lab["source"].bounds.x
+
+
+def test_widest_halo_fits_the_stage_at_minimum_window_size(lab):
+    lab["window"].resize(784, 500)
+    lab["settings"]["radius"][0].value = 192
+    disk, stage = lab["disk"], lab["stage"].bounds
+    x = (disk.bounds.x + disk.bounds.right) / 2
+    y = (disk.bounds.y + disk.bounds.bottom) / 2
+    # 124 px disk radius + 1 px spread + 192 px halo.
+    available = min(x - stage.x, stage.right - x, y - stage.y, stage.bottom - y)
+    assert 317 * disk.visual_scale <= available
