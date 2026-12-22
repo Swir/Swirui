@@ -344,11 +344,11 @@ class GradientEditor(_SliderBase):
         index = self._swatch_at(pointer.x, pointer.y)
         if index is not None:
             return index
-        return self._nearest_stop(self._value_from_x(pointer.x))
+        return self._nearest_stop(self._value_at(pointer.x))
 
     def _on_pointer_move(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
-        point = event.data.get("window_event", native)
+        point = event.data.get("window_event", event.data.get("event"))
         if (self._hovered and not self._dragging and event.source is self
                 and (self._has_swatches() or self._tip_row())
                 and native is not None and isinstance(point, PlatformEvent)):

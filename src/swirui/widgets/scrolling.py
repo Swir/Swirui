@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 from swirui.core import AccessibilityRole, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind
@@ -257,39 +256,8 @@ class ScrollView(Widget):
         return children
 
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
-        # Reverse the runtime order: rotation, visual offset, scale, content translation.
-        scale = self.visual_scale
-        if scale == 0.0:
-            # A collapsed viewport has no invertible geometry, even during capture.
-            return replace(event, x=None, y=None)
-        offset = self.visual_offset
-        bounds = self.bounds
-        x, y = event.x, event.y
-        rotation = self.visual_rotation
-        if rotation != 0.0:
-            if x is None or y is None:
-                # Inverse rotation needs both axes; never invent a missing coordinate.
-                return replace(event, x=None, y=None)
-            center_x = bounds.x + bounds.width / 2 + offset.x
-            center_y = bounds.y + bounds.height / 2 + offset.y
-            dx, dy = x - center_x, y - center_y
-            cosine, sine = math.cos(rotation), math.sin(rotation)
-            x = center_x + cosine * dx + sine * dy
-            y = center_y - sine * dx + cosine * dy
-        if x is not None:
-            x = x - offset.x - bounds.x
-            if scale != 1.0:
-                half_width = bounds.width / 2
-                x = (x - half_width) / scale + half_width
-        if y is not None:
-            y = y - offset.y - bounds.y
-            if scale != 1.0:
-                half_height = bounds.height / 2
-                y = (y - half_height) / scale + half_height
-        return replace(
-            event,
-            x=None if x is None else x + self._scroll_x,
-            y=None if y is None else y + self._scroll_y,
+        return self._inverse_visual_event(
+            event, origin=self.bounds, scroll_x=self._scroll_x, scroll_y=self._scroll_y
         )
 
     def _on_key_down(self, event: Event) -> None:

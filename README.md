@@ -169,6 +169,32 @@ as the tip appears. Smaller controls keep their compact layout. Empty,
 multiline and oversized readings stay hidden so a number never loses
 its sign or unit. Set `value_tip = None` to reclaim the row.
 
+**Build a color mixer with vertical sliders on this branch.** Run
+`python examples/chroma_mixer.py` or add `--lang pl` for Polish. Pick a
+preset, then drag the red, green and blue handles. The preview uses the
+same hex value you can pass to `FUTURE_DARK.with_accent("#A37BFF")`.
+
+![Chroma showing a violet material, three RGB faders and seven accent presets](docs/screenshots/chroma-mixer.png)
+
+```python
+from swirui import Slider
+from swirui.rendering import LinearGradient, Rect
+
+blue = Slider(
+    bounds=Rect(24, 24, 72, 240), orientation="vertical",
+    maximum=255, value=180, glass_thumb=True, accessible_name="Blue",
+    fill_gradient=LinearGradient.from_srgb_hex("#30369C", "#77DDFF", angle=270),
+    value_tip=lambda value: f"{value:g}",
+)
+```
+
+Both `Slider` and `RangeSlider` default to `orientation="horizontal"`.
+With `"vertical"`, the minimum sits at the bottom and the maximum at
+the top. The value tip stays upright. Use a 270° gradient to run the
+colors from bottom to top. Up increases the value and Down decreases it.
+Tab visits each range handle. Changing orientation during a drag releases
+the pointer and keeps the current values.
+
 **Try glass handles on this branch.** Set `glass_thumb=True` on a `Slider`
 or `RangeSlider`. The lens shows the theme accent or the color under that
 handle on the full gradient. Changing either limit leaves the other handle's
@@ -1666,6 +1692,7 @@ examples/core_widgets_demo.py
 examples/core_toggles_demo.py
 examples/range_progress_demo.py
 examples/orbit.py
+examples/chroma_mixer.py
 examples/core_surfaces_demo.py
 examples/core_scroll_view_demo.py
 examples/expander_accordion_demo.py

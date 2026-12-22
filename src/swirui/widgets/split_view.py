@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from swirui.core import AccessibilityRole, Component, Event
@@ -13,6 +12,7 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .runtime import _translate_scene_subtree
 
 if TYPE_CHECKING:
     from swirui.window import Window
@@ -319,7 +319,7 @@ class SplitView(Widget):
             child = node_by_key.get(component.key)
             if child is None:
                 continue
-            self._translate_subtree(child, dx=pane_bounds.x, dy=pane_bounds.y)
+            _translate_scene_subtree(child, dx=pane_bounds.x, dy=pane_bounds.y)
             wrapper = SceneNode(
                 key=f"{self.key}:pane:{label}",
                 kind=SceneNodeKind.GROUP,
@@ -381,8 +381,7 @@ class SplitView(Widget):
     def _map_child_pointer_event(self, child: Component, event: PlatformEvent) -> PlatformEvent:
         # A captured drag keeps its pane's origin even after crossing the divider.
         pane = self.first_pane_bounds if child is self._first else self.second_pane_bounds
-        return replace(event, x=None if event.x is None else event.x - pane.x,
-                       y=None if event.y is None else event.y - pane.y)
+        return self._inverse_visual_event(event, origin=pane)
 
     def _on_pointer_enter(self, event: Event) -> None:
         if self.enabled and self._event_targets_divider(event):
@@ -570,6 +569,7 @@ class SplitView(Widget):
         return isinstance(scene_target, SceneNode) and scene_target.key == self.key
 
     def _axis_coordinate(self, event: PlatformEvent) -> float | None:
+        event = self._inverse_visual_event(event)
         return event.x if self._orientation == "horizontal" else event.y
 
     def _clamp_ratio(self, value: float) -> float:
@@ -602,13 +602,6 @@ class SplitView(Widget):
         if normalized not in {"horizontal", "vertical"}:
             raise ValueError("orientation must be 'horizontal' or 'vertical'.")
         return normalized
-
-    @classmethod
-    def _translate_subtree(cls, node: SceneNode, *, dx: float, dy: float) -> None:
-        bounds = node.bounds
-        node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
-        for child in node.children:
-            cls._translate_subtree(child, dx=dx, dy=dy)
 
     @staticmethod
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from swirui.window import Window
 
 ThumbName = Literal["lower", "upper"]
+_Orientation = Literal["horizontal", "vertical"]
 
 _VK_HOME = 0x24
 _VK_END = 0x23
@@ -58,6 +59,10 @@ _TIP_FONT = 14.0
 _THUMB_MARKS = {
     "lower": Path2D.polygon(Point(0, 3), Point(5, 0), Point(5, 6)),
     "upper": Path2D.polygon(Point(0, 0), Point(5, 3), Point(0, 6)),
+}
+_VERTICAL_MARKS = {
+    "lower": Path2D.polygon(Point(0, 0), Point(5, 0), Point(2.5, 6)),
+    "upper": Path2D.polygon(Point(0, 6), Point(2.5, 0), Point(5, 6)),
 }
 
 
@@ -150,6 +155,7 @@ class _SliderBase(Widget, _SliderSteps):
     _dragging: bool
     _drag_anchor: tuple[float, float] | None = None
     _supports_fine_drag = False
+    _vertical = False
     _focus: Color
     _track: Color
     _accent: Color
@@ -232,8 +238,15 @@ class _SliderBase(Widget, _SliderSteps):
         if pointer is not None and window is not None and self.parent is not None:
             path = window._component_path_for_component(self)
             if path:
-                return window._pointer_events_for_path(pointer, path)[-1]
-        return pointer
+                pointer = window._pointer_events_for_path(pointer, path)[-1]
+        return self._inverse_visual_event(pointer) if pointer is not None else None
+
+    def _axis_position(self, x: float | None, y: float | None) -> float | None:
+        # Values increase to the right or upwards. Use the same signed distance
+        # for picking, thumb travel and Shift precision on either axis.
+        if self._vertical:
+            return -y if y is not None else None
+        return x
 
     def _on_pointer_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
@@ -254,26 +267,31 @@ class _SliderBase(Widget, _SliderSteps):
 
     def _press_at(self, event: Event, x: float, y: float | None) -> None:
         window = self.mounted_window
-        self._last_drag_x = x
+        position = self._axis_position(x, y)
+        if position is None:
+            return
+        self._last_position = position
         self._fine_travel = 0.0
         self._dragging = True
         if window is not None:
             window.capture_pointer(self)
         if self._dragging:
-            raw = self._value_from_x(x)
+            raw = self._value_at(position)
             start = self._select_drag_thumb(raw)
             thumb = self._thumb_bounds(start)
             grabbed = y is not None and thumb.contains(Point(x, y))
-            self._drag_anchor = (x, start) if grabbed else None
+            self._drag_anchor = (position, start) if grabbed else None
             with state_transaction():
                 self._update_drag(start if grabbed else raw, event)
                 self.invalidate(reason="pointer_down")
 
     def _on_pointer_move(self, event: Event) -> None:
-        native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
-        if (self._dragging and self.enabled and not event.default_prevented
-                and native is not None and native.x is not None):
-            self._update_drag(self._drag_value(native.x, fine=native.shift), event)
+        if self._dragging and self.enabled and not event.default_prevented:
+            native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
+            if native is not None:
+                position = self._axis_position(native.x, native.y)
+                if position is not None:
+                    self._update_drag(self._drag_value(position, fine=native.shift), event)
 
     def _on_pointer_up(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_UP)
@@ -281,10 +299,11 @@ class _SliderBase(Widget, _SliderSteps):
             return
         self._dragging = False
         with state_transaction():
-            if self._hovered and native.x is not None:
-                self._hover_event = event.data.get("window_event", native)
-            if self.enabled and not event.default_prevented and native.x is not None:
-                self._update_drag(self._drag_value(native.x, fine=native.shift), event)
+            position = self._axis_position(native.x, native.y)
+            if self._hovered and position is not None:
+                self._hover_event = event.data.get("window_event", event.data["event"])
+            if self.enabled and not event.default_prevented and position is not None:
+                self._update_drag(self._drag_value(position, fine=native.shift), event)
             self.invalidate(reason="pointer_up")
 
     @abstractmethod
@@ -295,21 +314,21 @@ class _SliderBase(Widget, _SliderSteps):
     def _update_drag(self, value: float, event: Event) -> None:
         """Apply the raw value to the handle being dragged."""
 
-    def _drag_value(self, x: float, *, fine: bool) -> float:
+    def _drag_value(self, position: float, *, fine: bool) -> float:
         if self._supports_fine_drag:
             # Slow only the distance travelled while Shift is held. Keep the
             # offset on release and accumulate sub-step motion before snapping.
             if fine:
-                self._fine_travel += x - self._last_drag_x
-            self._last_drag_x = x
-            x -= .9 * self._fine_travel
+                self._fine_travel += position - self._last_position
+            self._last_position = position
+            position -= .9 * self._fine_travel
         if self._drag_anchor is None:
-            return self._value_from_x(x)
-        grab_x, start = self._drag_anchor
-        left, right, _ = self._track_geometry()
-        if x == grab_x or right <= left:
+            return self._value_at(position)
+        grab, start = self._drag_anchor
+        low, high, _ = self._track_geometry()
+        if position == grab or high <= low:
             return start
-        delta = (x - grab_x) / (right - left) * (self._maximum - self._minimum)
+        delta = (position - grab) / (high - low) * (self._maximum - self._minimum)
         return min(self._maximum, max(self._minimum, start + delta))
 
     def _on_capture_lost(self, _event: Event) -> None:
@@ -338,11 +357,12 @@ class _SliderBase(Widget, _SliderSteps):
             if self.mounted_window is not None:
                 self.mounted_window.release_pointer_capture(self)
 
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
+    def _platform_event(self, event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
         native = event.data.get("event")
         if isinstance(native, PlatformEvent) and native.kind is kind:
-            return native
+            if kind is PlatformEventKind.KEY_DOWN:
+                return native
+            return self._inverse_visual_event(native)
         return None
 
     def _tip_row(self) -> float:
@@ -353,12 +373,23 @@ class _SliderBase(Widget, _SliderSteps):
 
     def _thumb_span(self) -> float:
         # Avoid consuming the entire travel of an unusually short rail.
+        if self._vertical:
+            length = self.bounds.height - self._tip_row()
+            diameter = 26. if self._glass_thumb and length > 26 else self.thumb_size
+            return min(diameter, length, self.bounds.width)
         if self._glass_thumb and self.bounds.width > 26:
             return min(26., self.bounds.height)
         return self.thumb_size
 
     def _track_geometry(self) -> tuple[float, float, float]:
+        """Return the signed minimum, maximum and cross-axis center of the rail."""
         inset = min(self._thumb_span() / 2.0, self.bounds.width / 2.0)
+        if self._vertical:
+            return (
+                -self.bounds.bottom + inset,
+                -self.bounds.y - self._tip_row() - inset,
+                self.bounds.x + self.bounds.width / 2,
+            )
         return (
             self.bounds.x + inset,
             self.bounds.right - inset,
@@ -366,20 +397,27 @@ class _SliderBase(Widget, _SliderSteps):
         )
 
     def _add_track(self, root: SceneNode, lower: float, upper: float) -> None:
-        left, right, center_y = self._track_geometry()
-        track = Rect(left, center_y - self.track_height / 2, max(0.0, right - left),
-                     self.track_height)
+        low, high, center = self._track_geometry()
+        length = max(0., high - low)
+        edge = center - self.track_height / 2
+        if self._vertical:
+            track = Rect(edge, -high, self.track_height, length)
+        else:
+            track = Rect(low, edge, length, self.track_height)
         radius = CornerRadius.uniform(self.track_height / 2)
         root.add(SceneNode(
             f"{self.key}:track", SceneNodeKind.RECTANGLE, track,
             fill=self._track if self.enabled else self._track_disabled,
             corner_radius=radius, hit_testable=False,
         ))
-        start = track.x + track.width * self._ratio(lower)
-        end = track.x + track.width * self._ratio(upper)
-        if end <= start or track.height <= 0:
+        start = low + length * self._ratio(lower)
+        end = low + length * self._ratio(upper)
+        if end <= start or self.track_height <= 0:
             return
-        filled = Rect(start, track.y, end - start, track.height)
+        if self._vertical:
+            filled = Rect(edge, -end, self.track_height, end - start)
+        else:
+            filled = Rect(start, edge, end - start, self.track_height)
         key = f"{self.key}:fill"
         if self.enabled and self._fill_gradient is not None:
             fill = _gradient_track_fill(self._fill_gradient, key, track, filled, radius)
@@ -393,8 +431,9 @@ class _SliderBase(Widget, _SliderSteps):
         root.add(fill)
 
     def _thumb_bounds(self, value: float) -> Rect:
-        left, right, center_y = self._track_geometry()
-        center_x = left + (right - left) * self._ratio(value)
+        low, high, center = self._track_geometry()
+        position = low + (high - low) * self._ratio(value)
+        center_x, center_y = (center, -position) if self._vertical else (position, center)
         size = min(self._thumb_span(), self.bounds.height, self.bounds.width)
         return Rect(center_x - size / 2.0, center_y - size / 2.0, size, size)
 
@@ -441,13 +480,17 @@ class _SliderBase(Widget, _SliderSteps):
         length_sq = dx * dx + dy * dy
         if not math.isfinite(length_sq) or not length_sq:
             return self._accent
-        t = ((self._ratio(value) - start.x) * dx + (.5 - start.y) * dy) / length_sq
+        ratio = self._ratio(value)
+        x, y = (.5, 1 - ratio) if self._vertical else (ratio, .5)
+        t = ((x - start.x) * dx + (y - start.y) * dy) / length_sq
         return ramp.color_at(t) if math.isfinite(t) else self._accent
 
     def _add_halo(self, root: SceneNode, key: str, bounds: Rect, ink: Color | None = None) -> None:
         # Stay inside this control, including at the two ends and in compact rows.
         room = min(bounds.x - self.bounds.x, self.bounds.right - bounds.right,
                    self.bounds.bottom - bounds.bottom)
+        if self._vertical:
+            room = min(room, bounds.y - self.bounds.y - self._tip_row())
         if room < 1 or bounds.width <= 0:
             return
         spread = min(room, 8.0 if self._dragging else 6.0)
@@ -497,8 +540,9 @@ class _SliderBase(Widget, _SliderSteps):
                     root.add(SceneNode(f"{key}:badge", SceneNodeKind.RECTANGLE, plate,
                                        fill=_DARK, corner_radius=CornerRadius.uniform(5),
                                        z_index=z + 1, hit_testable=False))
+                marks = _VERTICAL_MARKS if self._vertical else _THUMB_MARKS
                 root.add(SceneNode(f"{key}:direction", SceneNodeKind.PATH, mark,
-                                   path=_THUMB_MARKS[direction], z_index=z + 1,
+                                   path=marks[direction], z_index=z + 1,
                                    fill=_WHITE if ink is not None else gap,
                                    hit_testable=False))
         if ink is not None:
@@ -511,18 +555,35 @@ class _SliderBase(Widget, _SliderSteps):
                            corner_radius=CornerRadius.uniform(bounds.width / 2),
                            z_index=z, hit_testable=False))
 
-    def _value_from_x(self, x: float) -> float:
-        left, right, _ = self._track_geometry()
-        if right <= left or x <= left:
+    def _value_at(self, position: float) -> float:
+        low, high, _ = self._track_geometry()
+        if high <= low or position <= low:
             return self._minimum
-        if x >= right:
+        if position >= high:
             return self._maximum
-        ratio = (x - left) / (right - left)
+        ratio = (position - low) / (high - low)
         return self._minimum + ratio * (self._maximum - self._minimum)
 
 
 class _FilledSliderBase(_SliderBase):
     _supports_fine_drag = True
+
+    @property
+    def orientation(self) -> _Orientation:
+        """Values increase rightwards on horizontal rails and upwards on vertical rails."""
+        return "vertical" if self._vertical else "horizontal"
+
+    @orientation.setter
+    def orientation(self, value: _Orientation) -> None:
+        if value not in ("horizontal", "vertical"):
+            raise ValueError("orientation must be 'horizontal' or 'vertical'.")
+        if value != self.orientation:
+            self._vertical = value == "vertical"
+            if self._dragging:
+                self._dragging = False
+                if self.mounted_window is not None:
+                    self.mounted_window.release_pointer_capture(self)
+            self.invalidate(reason="effect")
 
     @property
     def glass_thumb(self) -> bool:
@@ -552,7 +613,7 @@ class _FilledSliderBase(_SliderBase):
 
 
 class Slider(_FilledSliderBase):
-    """Focusable horizontal slider with retained GPU geometry."""
+    """Focusable slider with retained GPU geometry."""
 
     def __init__(
         self,
@@ -562,6 +623,7 @@ class Slider(_FilledSliderBase):
         minimum: float = 0.0,
         maximum: float = 100.0,
         step: float = 1.0,
+        orientation: _Orientation = "horizontal",
         fill_gradient: LinearGradient | None = None,
         glass_thumb: bool = False,
         value_tip: Callable[[float], str] | None = None,
@@ -595,6 +657,7 @@ class Slider(_FilledSliderBase):
             accessible_description=accessible_description,
         )
         self._bind_theme(theme, _slider_theme_styles())
+        self.orientation = orientation
         self.fill_gradient = fill_gradient
         self.glass_thumb = glass_thumb
         self.value_tip = value_tip
@@ -673,7 +736,7 @@ class Slider(_FilledSliderBase):
 
 
 class RangeSlider(_FilledSliderBase):
-    """Two-thumb horizontal slider for selecting a bounded interval."""
+    """Two-thumb slider for selecting a bounded interval."""
 
     _thumb_names = ("Lower limit", "Upper limit")
 
@@ -687,6 +750,7 @@ class RangeSlider(_FilledSliderBase):
         minimum: float = 0.0,
         maximum: float = 100.0,
         step: float = 1.0,
+        orientation: _Orientation = "horizontal",
         fill_gradient: LinearGradient | None = None,
         glass_thumb: bool = False,
         value_tip: Callable[[float], str] | None = None,
@@ -728,6 +792,7 @@ class RangeSlider(_FilledSliderBase):
         )
         self._bind_theme(theme, _slider_theme_styles())
         self.thumb_names = thumb_names
+        self.orientation = orientation
         self.fill_gradient = fill_gradient
         self.glass_thumb = glass_thumb
         self.value_tip = value_tip
@@ -894,22 +959,22 @@ class RangeSlider(_FilledSliderBase):
         pointer = self._local_hover_event()
         if pointer is None:
             return self._active_thumb
-        if pointer.x is None:
-            return None
-        return self._nearest_thumb(self._value_from_x(pointer.x))
+        position = self._axis_position(pointer.x, pointer.y)
+        return None if position is None else self._nearest_thumb(self._value_at(position))
 
     def _on_pointer_move(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
-        point = event.data.get("window_event", native)
+        point = event.data.get("window_event", event.data.get("event"))
         last = self._hover_event
-        if (self._hovered and event.source is self and native is not None and native.x is not None
+        position = self._axis_position(native.x, native.y) if native is not None else None
+        if (self._hovered and event.source is self and position is not None
                 and isinstance(point, PlatformEvent)
                 and (last is None or (point.x, point.y) != (last.x, last.y))):
             previous = self._preview_thumb()
             self._hover_event = point
             # The routed event is already local. Only the previous point needs remapping.
             preview = self._active_thumb if self._dragging else self._nearest_thumb(
-                self._value_from_x(native.x)
+                self._value_at(position)
             )
             switch_tip = (self._tip_from_keys and self._focused and self._tip_row()
                           and preview != self._active_thumb)

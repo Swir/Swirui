@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 from swirui.core import AccessibilityRole, Component, Event
+from swirui.platforms import PlatformEvent
 from swirui.rendering.geometry import CornerRadius, Point, Rect, Size
 from swirui.rendering.gradients import (
     LinearGradient,
@@ -364,6 +365,56 @@ class Widget(Component):
             return
         self._visual_rotation = normalized
         self.invalidate(reason="visual_rotation")
+
+    def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
+        return self._inverse_visual_event(event)
+
+    def _inverse_visual_event(
+        self,
+        event: PlatformEvent,
+        *,
+        origin: Rect | None = None,
+        scroll_x: float = 0.0,
+        scroll_y: float = 0.0,
+    ) -> PlatformEvent:
+        """Undo this widget's painting, optionally mapping into local content DIPs.
+
+        Keep the original event for untransformed widgets. Fold the dialog, pane
+        or viewport translation into the same event copy when entering content.
+        """
+        scale, offset, rotation = self.visual_scale, self.visual_offset, self.visual_rotation
+        if (origin is None and scale == 1.0 and rotation == 0.0
+                and offset.x == offset.y == scroll_x == scroll_y == 0.0):
+            return event
+        x, y = event.x, event.y
+        if scale == 0.0 or (rotation != 0.0 and (x is None or y is None)):
+            # Captured releases still need delivery even without usable geometry.
+            return replace(event, x=None, y=None)
+        bounds = self.bounds
+        if rotation != 0.0 and x is not None and y is not None:
+            # The runtime rotates around the already translated center.
+            center_x = bounds.x + bounds.width / 2 + offset.x
+            center_y = bounds.y + bounds.height / 2 + offset.y
+            dx, dy = x - center_x, y - center_y
+            cosine, sine = math.cos(rotation), math.sin(rotation)
+            x = center_x + cosine * dx + sine * dy
+            y = center_y - sine * dx + cosine * dy
+        left, top = (0.0, 0.0) if origin is None else (origin.x, origin.y)
+        if x is not None:
+            x = x - offset.x - left
+            if scale != 1.0:
+                center_x = bounds.x - left + bounds.width / 2
+                x = (x - center_x) / scale + center_x
+        if y is not None:
+            y = y - offset.y - top
+            if scale != 1.0:
+                center_y = bounds.y - top + bounds.height / 2
+                y = (y - center_y) / scale + center_y
+        return replace(
+            event,
+            x=None if x is None else x + scroll_x,
+            y=None if y is None else y + scroll_y,
+        )
 
     @property
     def layout_constraints(self) -> LayoutConstraints:
