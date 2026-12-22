@@ -216,6 +216,16 @@ class _SliderBase(Widget):
             self._hover_event = None
             self.invalidate(reason="pointer_leave")
 
+    def _local_hover_event(self) -> PlatformEvent | None:
+        # Remap the window point when an ancestor scrolls under a stationary pointer.
+        pointer = self._hover_event
+        window = self.mounted_window
+        if pointer is not None and window is not None and self.parent is not None:
+            path = window._component_path_for_component(self)
+            if path:
+                return window._pointer_events_for_path(pointer, path)[-1]
+        return pointer
+
     def _on_pointer_down(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (event.source is not self or event.default_prevented or not self.enabled
@@ -231,15 +241,19 @@ class _SliderBase(Widget):
         ):
             return
         self._tip_from_keys = False
+        self._press_at(event, native.x, native.y)
+
+    def _press_at(self, event: Event, x: float, y: float | None) -> None:
+        window = self.mounted_window
         self._dragging = True
         if window is not None:
             window.capture_pointer(self)
         if self._dragging:
-            raw = self._value_from_x(native.x)
+            raw = self._value_from_x(x)
             start = self._select_drag_thumb(raw)
             thumb = self._thumb_bounds(start)
-            grabbed = native.y is not None and thumb.contains(Point(native.x, native.y))
-            self._drag_anchor = (native.x, start) if grabbed else None
+            grabbed = y is not None and thumb.contains(Point(x, y))
+            self._drag_anchor = (x, start) if grabbed else None
             with state_transaction():
                 self._update_drag(start if grabbed else raw, event)
                 self.invalidate(reason="pointer_down")
@@ -782,15 +796,9 @@ class RangeSlider(_FilledSliderBase):
             return self._active_thumb
         if not self._hovered:
             return None
-        pointer = self._hover_event
+        pointer = self._local_hover_event()
         if pointer is None:
             return self._active_thumb
-        # Remap the window point when an ancestor scrolls under a stationary pointer.
-        window = self.mounted_window
-        if window is not None and self.parent is not None:
-            path = window._component_path_for_component(self)
-            if path:
-                pointer = window._pointer_events_for_path(pointer, path)[-1]
         if pointer.x is None:
             return None
         return self._nearest_thumb(self._value_from_x(pointer.x))

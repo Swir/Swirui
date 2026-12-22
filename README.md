@@ -278,8 +278,9 @@ either command to start in Polish.
 
 Gradient Lab opens [Opal](examples/themes/opal.swirui-theme.json), with four colors
 over dark glass and a separate palette over light acrylic. Choose **Open
-theme…** to load a Gradient Studio file. Select a stop and drag the circle
-to change saturation and brightness together. The two strips set hue and
+theme…** to load a Gradient Studio file. Click a color below the gradient
+to select it without moving it, even when several stops share a pixel.
+Drag the circle to change saturation and brightness together. The two strips set hue and
 opacity. Choose **Angle and gloss** to adjust the lighting. **Undo** reverses
 one whole drag, including a diagonal move across the color plane.
 **Save as…** saves the complete package with its original default variant.
@@ -287,7 +288,8 @@ one whole drag, including a diagonal move across the color plane.
 ![Gradient Lab on Windows with Opal's saturation and brightness plane, hue and opacity strips and live preview](docs/screenshots/gradient-lab.png)
 
 Use [`GradientEditor`](docs/theme-packages.md#edit-a-gradient) in your own
-window for 2–32 stops. With keyboard focus on the rail, press Up or Down
+window for 2–32 stops. Set `show_swatches=True` to add the same row of
+colors to your editor. With keyboard focus on the rail, press Up or Down
 to select a color, then Left or Right to move it. Hold Shift for fine steps.
 For a standalone picker, add [`ColorPlane`](docs/theme-packages.md#pick-a-color)
 to any panel and listen for `color_changed`. The arrow keys move its circle.

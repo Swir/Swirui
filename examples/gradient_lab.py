@@ -22,7 +22,7 @@ CAPTIONS = {
         "next": "Next color   →",
         "light": "Light mode",
         "rail": "Gradient stops",
-        "rail_help": "Up and Down select a stop. Left and Right move it.",
+        "rail_help": "Click a swatch or use Up and Down to select. Left and Right move the stop.",
         "hex": "HEX color with optional alpha",
         "add": "Add color",
         "remove": "Remove",
@@ -65,7 +65,7 @@ CAPTIONS = {
         "next": "Następny kolor   →",
         "light": "Jasny tryb",
         "rail": "Kolory gradientu",
-        "rail_help": "Góra i dół wybierają kolor. Lewo i prawo zmieniają pozycję.",
+        "rail_help": "Kliknij próbkę lub użyj strzałek góra i dół. Lewo i prawo przesuwają punkt.",
         "hex": "Kolor HEX z opcjonalnym kanałem alfa",
         "add": "Dodaj kolor",
         "remove": "Usuń",
@@ -193,10 +193,11 @@ language_switch = ui.SegmentedControl(
     accessible_name=tr("language"), animations=clock,
 )
 light = ui.Switch(tr("light"), bounds=Rect(832, 32, 152, 42), font_size=16)
-position = label("", 806, 103, 178, 17, right=True)
-selection = label("", 492, 103, 300, 18)
+position = label("", 806, 86, 178, 17, right=True)
+selection = label("", 492, 86, 300, 18)
 editor = ui.GradientEditor(
-    variant_picker.selected_theme.button_style, bounds=Rect(492, 138, 492, 56),
+    variant_picker.selected_theme.button_style, bounds=Rect(492, 117, 492, 80),
+    show_swatches=True,
     accessible_name=tr("rail"), accessible_description=tr("rail_help"),
 )
 color = ui.Input("", bounds=Rect(492, 206, 184, 44), max_length=9, font_size=17,

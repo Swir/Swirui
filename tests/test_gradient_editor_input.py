@@ -165,3 +165,70 @@ def test_returning_to_an_implicit_stop_keeps_even_spacing_and_original_serializa
     assert editor.value.offsets is not None
     _pointer(window, thumb, PlatformEventKind.POINTER_UP, x)
     assert editor.value.offsets is None
+
+
+@pytest.mark.parametrize("key,index", [(0x24, 0), (0x23, 2), (0x26, 0), (0x28, 2)])
+def test_keyboard_selection_ends_grip_without_moving_the_new_stop(controls, key, index):
+    window, editor, _ = controls
+    original = replace(_STYLE, offsets=(0., .312345, 1.))
+    editor.value = original
+    thumb = editor._thumb_bounds(.312345)
+    x = thumb.x + thumb.width / 2
+    changes = []
+    editor.on("changed", changes.append)
+    _pointer(window, thumb, PlatformEventKind.POINTER_DOWN, x)
+    assert editor.selected_index == 1 and window.pointer_capture_component is editor
+    _key(window, key)
+    assert editor.selected_index == index and window.pointer_capture_component is None
+    _pointer(window, thumb, PlatformEventKind.POINTER_MOVE, x + 40)
+    _pointer(window, thumb, PlatformEventKind.POINTER_UP, x)
+    assert editor.value is original and not changes
+
+
+@pytest.mark.parametrize("key", [0x25, 0x27, 0x2D, 0x0D, 0x2E, 0x08])
+def test_keyboard_edit_survives_late_pointer_events(controls, key):
+    window, editor, _ = controls
+    thumb = editor._thumb_bounds(.3)
+    x = thumb.x + thumb.width / 2
+    _pointer(window, thumb, PlatformEventKind.POINTER_DOWN, x)
+    _key(window, key, shift=True)
+    edited = editor.value
+    assert edited != _STYLE and window.pointer_capture_component is None
+    _pointer(window, thumb, PlatformEventKind.POINTER_MOVE, x + 30)
+    _pointer(window, thumb, PlatformEventKind.POINTER_UP, x)
+    assert editor.value == edited
+
+
+def test_unhandled_keys_leave_the_grip_live(controls):
+    window, editor, _ = controls
+    thumb = editor._thumb_bounds(.3)
+    x = thumb.x + thumb.width / 2
+    _pointer(window, thumb, PlatformEventKind.POINTER_DOWN, x)
+    _key(window, 0x27, ctrl=True)
+    _key(window, 0x41)
+    assert editor.value == _STYLE and window.pointer_capture_component is editor
+    _pointer(window, thumb, PlatformEventKind.POINTER_UP, x + 30)
+    assert editor.selected_offset > .3
+
+
+@pytest.mark.parametrize("action", ["refocus", "replace", "reselect"])
+def test_capture_lost_handler_can_redirect_pending_key(controls, action):
+    window, editor, other = controls
+    replacement = ButtonStyle(("#123456", "#FEDCBA"))
+
+    def redirect(_):
+        if action == "refocus":
+            window.focus_component(other)
+        elif action == "replace":
+            editor.value = replacement
+        else:
+            editor.selected_index = 0
+
+    editor.on("pointer_capture_lost", redirect)
+    thumb = editor._thumb_bounds(.3)
+    _pointer(window, thumb, PlatformEventKind.POINTER_DOWN, thumb.x + thumb.width / 2)
+    _key(window, 0x25 if action == "replace" else 0x27)
+    assert window.pointer_capture_component is None
+    assert window.focused_component is (other if action == "refocus" else editor)
+    assert editor.value == (replacement if action == "replace" else _STYLE)
+    assert editor.selected_index == (0 if action == "reselect" else 1)

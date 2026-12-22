@@ -335,6 +335,36 @@ def test_lab_cancel_invalid_open_and_incomplete_hex_keep_the_last_good_design(
     assert output.read_bytes() == before and demo["editor"].value == edited
 
 
+def test_drag_then_keyboard_nudge_have_independent_undo_steps(lab):
+    demo, _ = lab
+    editor, window = demo["editor"], demo["window"]
+    original = editor.value
+    thumb = editor._thumb_bounds(original.offsets[1])
+    x, y = thumb.x + thumb.width / 2, thumb.y + thumb.height / 2
+
+    def pointer(kind, delta):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=(x + delta) * window.scale, y=y * window.scale,
+            button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, 0)
+    pointer(PlatformEventKind.POINTER_MOVE, 42)
+    dragged = editor.value
+    assert dragged != original and window.pointer_capture_component is editor
+    window._apply_platform_event(PlatformEvent(
+        PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x27, shift=True,
+    ))
+    nudged = editor.value
+    assert nudged.offsets[1] == pytest.approx(dragged.offsets[1] + .001)
+    pointer(PlatformEventKind.POINTER_UP, 0)
+    assert editor.value == nudged
+    for action, expected in (("undo", dragged), ("undo", original),
+                             ("redo", dragged), ("redo", nudged)):
+        demo[action].emit("click")
+        assert editor.value == expected
+
+
 def test_undo_and_redo_follow_each_variant_independently(lab):
     demo, package = lab
     editor = demo["editor"]

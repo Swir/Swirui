@@ -337,8 +337,10 @@ from swirui.rendering import Rect
 
 style = ButtonStyle(("#62E7DD", "#94AEFF", "#FFACC8"), angle=24, gloss=.8)
 root = Component(theme=replace(FUTURE_DARK, button_style=style))
-rail = GradientEditor(style, bounds=Rect(24, 20, 400, 56), selected_index=1)
-preview = Button("Continue", bounds=Rect(24, 90, 200, 50), text_align="center")
+rail = GradientEditor(
+    style, bounds=Rect(24, 20, 400, 80), selected_index=1, show_swatches=True,
+)
+preview = Button("Continue", bounds=Rect(24, 114, 200, 50), text_align="center")
 
 def update(event):
     root.theme = replace(root.theme, button_style=event.data["value"])
@@ -354,6 +356,18 @@ Use `#RRGGBB` or `#RRGGBBAA`. Offsets must stay strictly ordered in [0, 1].
 The `selection_changed` event reports the old and new indices as `old_index`
 and `index`. Listen to `changed` as well when displaying the selected color,
 since replacing a color can leave the index unchanged.
+
+With `show_swatches=True`, each stop gets an equal share of the lower row.
+Click a swatch to select its color without changing the gradient, even if
+all the handles line up on one pixel. Drag on the upper rail to reposition a
+stop. Pressing an editing key during a drag finishes that drag first, so
+releasing the pointer later keeps your keyboard edit.
+
+Allow at least 56 logical pixels in height and 8 in width per stop, or 82
+in height to include a `value_tip` above the rail. In smaller spaces the
+editor hides the extra row automatically. `rail.swatch_bounds(index)` returns
+the clickable rectangle, or `None` when the swatches are hidden. The default
+is a single rail.
 
 | Key on the focused rail | Action |
 | --- | --- |
