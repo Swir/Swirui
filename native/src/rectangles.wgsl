@@ -114,6 +114,22 @@ fn reflect_panel(input: VertexOutput, distance: f32) -> vec3<f32> {
     return mix(base, vec3<f32>(1.0), input.material.y * shine);
 }
 
+// The ring already filters coverage at the tip and at twelve o'clock.
+// Sample the ramp inside the arc. Keeping this loop separate
+// avoids inlining the full 2D track filter into every ring sample on DX12.
+fn sweep_color(base: u32, count: u32, t: f32) -> vec4<f32> {
+    let end = base + 2u * count;
+    for (var i = base + 2u; i < end; i += 2u) {
+        let right = palette[i].x;
+        if t <= right {
+            let left = palette[i - 2u].x;
+            let fraction = saturate((t - left) / (right - left));
+            return mix(palette[i - 1u], palette[i + 1u], fraction);
+        }
+    }
+    return palette[end - 1u];
+}
+
 // A ring shares one instance with the rectangle batch. The low byte of
 // material.z is the polygon side count. The next byte is the optional
 // number of continuous stops. Older faceted palettes leave it at zero.
@@ -169,22 +185,12 @@ fn progress_ring(input: VertexOutput) -> vec4<f32> {
             // sweep. Clip each part to the actual arc before sampling it.
             // An incomplete turn must not leak the final color at its start.
             let tail = clamp(0.5 - p.x - (1.0 - progress) * tau * r, 0.0, amount);
-            let parts = vec2<f32>(amount - tail, tail);
-            var ink = vec4<f32>(0.0);
-            for (var i = 0u; i < 2u; i++) {
-                let length_px = parts[i];
-                if length_px > 0.0 {
-                    let span = length_px / (tau * r);
-                    let t = select(span * 0.5, progress - span * 0.5, i == 1u);
-                    ink += length_px * associated(sample_gradient(base, stops, t, vec2<f32>(span, 0.0)));
-                }
-            }
-            fill = vec4<f32>(ink.rgb / max(ink.a, 0.000001), ink.a / amount);
+            let first = associated(palette[base + 1u]);
+            let last = associated(palette[base + 2u * stops - 1u]);
+            let ink = mix(first, last, tail / amount);
+            fill = vec4<f32>(ink.rgb / max(ink.a, 0.000001), ink.a);
         } else {
-            // The tangent of the circle projects the physical pixel onto
-            // the same normalized scale used by straight gradient tracks.
-            let span = abs(p.yx) / max(tau * r * r, 1.0);
-            fill = sample_gradient(base, stops, min(angle / tau, progress), span);
+            fill = sweep_color(base, stops, min(angle / tau, progress));
         }
     }
     let alpha = mix(track.a, fill.a, amount);
@@ -278,16 +284,13 @@ fn track_gradient(input: VertexOutput) -> vec4<f32> {
     let length_squared = dot(axis, axis);
     let t = dot(uv - input.color.xy, axis) / length_squared;
     let projection = abs(axis / input.size) / length_squared;
-    return sample_gradient(u32(input.material.w - 2.0), u32(input.material.z), t, projection);
-}
-
-fn sample_gradient(base: u32, count: u32, t: f32, projection: vec2<f32>) -> vec4<f32> {
     let unit = max(max(projection.x, projection.y), 1e-30);
     let ratio = min(projection.x, projection.y) / unit;
     // A shoulder narrower than float precision at the far edge collapses.
     let skew = select(ratio, 0.0, ratio < 0.000001);
     let extent = 0.5 * (1.0 + skew) * unit;
-    let end = base + 2u * count;
+    let base = u32(input.material.w - 2.0);
+    let end = base + 2u * u32(input.material.z);
     var offset = palette[base].x;
     var color = palette[base + 1u];
     if t - offset <= -extent { return color; }
