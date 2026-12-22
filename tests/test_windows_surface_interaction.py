@@ -84,6 +84,58 @@ def test_gradient_button_preserves_radius_focus_gap_and_disabled_face(monkeypatc
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
+@pytest.mark.parametrize("solid", [True, False])
+def test_gloss_reverses_only_the_button_bevel_on_press(monkeypatch, solid):
+    renderer = WgpuRenderer()
+    app = App(renderer=renderer)
+    monkeypatch.setattr(app.platform_backend, "show_window", lambda handle: None)
+    window = app.add_window(Window(width=320, height=240))
+    gray = Color(.25, .25, .25)
+    ramp = LinearGradient.two_color(gray, Color(.5, .3, .4))
+    button = Button(
+        "", bounds=Rect(32, 32, 240, 64), corner_radius=13, theme=FUTURE_DARK,
+        background=gray, focused_background=gray if solid else None,
+        fill_gradient=None if solid else ramp,
+    )
+    mount(window, button)
+    try:
+        app.start()
+        window.focus_component(button)
+        context = renderer._contexts[window.native_handle.value]
+
+        def frame(strength):
+            button.gloss = strength
+            renderer.render(window, button)
+            assert renderer.last_path_count == 0
+            width, _, pixels = context.read_scene_rgba()
+
+            def rgb(x, y):
+                offset = 4 * (int(y * window.scale) * width + int(x * window.scale))
+                return tuple(pixels[offset:offset + 3])
+
+            return rgb
+
+        for pressed in (False, True):
+            if pressed:
+                window._apply_platform_event(PlatformEvent(
+                    PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x20,
+                ))
+                assert button.pressed
+            flat, gloss = frame(0), frame(1)
+            lit_y, shaded_y = (90, 37) if pressed else (37, 90)
+            assert sum(gloss(95, lit_y)) > sum(flat(95, lit_y)) + 15
+            assert sum(gloss(95, shaded_y)) < sum(flat(95, shaded_y)) - 15
+            for x in (60, 95, 152, 239):
+                for y in (33, 34, 56, 64, 72):
+                    # Same focus ring, gap and label area in both frames.
+                    assert gloss(x, y) == flat(x, y)
+        button.enabled = False
+        assert frame(0)(95, 37) == frame(1)(95, 37)
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu required")
 def test_glass_blurs_a_thin_line_without_replicas_and_keeps_foreground_sharp(monkeypatch):
     renderer = WgpuRenderer()
     app = App(renderer=renderer)

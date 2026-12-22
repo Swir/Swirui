@@ -282,6 +282,7 @@ fn _swirui_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("supports_progress_rings", true)?;
     module.add("supports_gradient_progress_rings", true)?;
     module.add("supports_gradient_tracks", true)?;
+    module.add("supports_button_gloss", true)?;
     module.add("supports_silk_ribbons", true)?;
     module.add_function(wrap_pyfunction!(core_version, module)?)?;
     module.add_function(wrap_pyfunction!(enabled_backends, module)?)?;

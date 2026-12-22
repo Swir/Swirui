@@ -1,4 +1,4 @@
-"""Design a three-stop Button face and try it with the keyboard or pointer."""
+"""Tune color and beveled reflections, then reuse the generated Python button."""
 
 import re
 from dataclasses import replace
@@ -35,31 +35,34 @@ reverse = ui.IconButton("⇄", bounds=Rect(384, 454, 58, 58), animations=clock,
                         font_size=26, accessible_name="Reverse colors")
 glass.add(contrast, cycle, reverse)
 panel = ui.ThemeSurface(bounds=Rect(506, 110, 406, 430))
-heading = ui.Label("Color stops", bounds=Rect(532, 135, 225, 37), font_size=24)
+heading = ui.Label("Button style", bounds=Rect(532, 135, 225, 37), font_size=24)
 source = ui.Button("Python", bounds=Rect(776, 132, 110, 38), text_align="center",
-                   variant=ui.ButtonVariant.SECONDARY)
+                   variant=ui.ButtonVariant.SECONDARY, animations=clock)
 code = ui.TextArea(bounds=Rect(532, 184, 354, 326), read_only=True, font_size=14,
                    font_family="Cascadia Mono", accessible_name="Python button example")
 code.visible = False
 fields = [
-    ui.Input(value, bounds=Rect(532 + 122 * i, 250, 110, 42), max_length=7,
+    ui.Input(value, bounds=Rect(532 + 122 * i, 244, 110, 42), max_length=7,
              accessible_name=f"{label} hex color", font_size=16)
     for i, (label, value) in enumerate(zip(
         ("Start", "Middle", "End"), palettes["Aurora"], strict=True,
     ))
 ]
-middle = ui.Slider(bounds=Rect(532, 351, 354, 42), minimum=5, maximum=95, value=45,
+middle = ui.Slider(bounds=Rect(532, 332, 354, 36), minimum=5, maximum=95, value=45,
                    step=1, accessible_name="Middle stop in percent")
-angle = ui.Slider(bounds=Rect(532, 456, 354, 42), minimum=0, maximum=180, value=18,
+angle = ui.Slider(bounds=Rect(532, 406, 354, 36), minimum=0, maximum=180, value=18,
                   step=1, accessible_name="Direction in degrees")
-percent = ui.Label("", bounds=Rect(774, 319, 112, 32), font_size=19, text_align="right")
-degrees = ui.Label("", bounds=Rect(774, 423, 112, 32), font_size=19, text_align="right")
+gloss = ui.Slider(bounds=Rect(532, 480, 354, 36), minimum=0, maximum=100, value=80,
+                  step=1, accessible_name="Button gloss in percent")
+percent = ui.Label("", bounds=Rect(774, 304, 112, 30), font_size=18, text_align="right")
+degrees = ui.Label("", bounds=Rect(774, 378, 112, 30), font_size=18, text_align="right")
+strength = ui.Label("", bounds=Rect(774, 452, 112, 30), font_size=18, text_align="right")
 
 
 def toggle_code(_event: Event) -> None:
     with ui.state_transaction():
         code.visible = not code.visible
-        heading.text = "Python" if code.visible else "Color stops"
+        heading.text = "Python" if code.visible else "Button style"
         source.text = "Edit" if code.visible else "Python"
         for item in editors:
             item.visible = not code.visible
@@ -71,6 +74,9 @@ def refresh(_event: Event | None = None) -> None:
         root.theme = replace(base, reduced_motion=reduced.checked, control_radius=14)
         root.background = base.surface_color("canvas")
         degrees.text, percent.text = f"{angle.value:g}°", f"{middle.value:g}%"
+        strength.text = f"{gloss.value:g}%"
+        for button in (cycle, reverse, source, *presets):
+            button.gloss = gloss.value / 100
         source.enabled = all(re.fullmatch("#?[0-9A-Fa-f]{6}", field.value) for field in fields)
         if not source.enabled:
             contrast.text = "Enter six hex digits for each color"
@@ -100,7 +106,7 @@ button = Button(
     "Continue", text_align="center",
     bounds=Rect(24, 24, 304, 58),
     corner_radius=14, font_size=20,
-    fill_gradient=face,
+    fill_gradient=face, gloss={cycle.gloss:g},
 )"""
 
 
@@ -119,21 +125,22 @@ def next_palette(_event: Event) -> None:
 cycle.on("click", next_palette)
 source.on("click", toggle_code)
 reverse.on("click", lambda _: set_colors(tuple(field.value for field in reversed(fields))))
-for widget in (light, reduced, middle, angle, *fields):
+for widget in (light, reduced, middle, angle, gloss, *fields):
     widget.on("changed", refresh)
 panel.add(heading, source, code)
-editors = []
+presets = []
 for i, (title, colors) in enumerate(palettes.items()):
     preset = ui.Button(title, key=title, bounds=Rect(532 + 122 * i, 184, 110, 46),
                        text_align="center", fill_gradient=LinearGradient.from_srgb_hex(*colors),
                        animations=clock)
     preset.on("click", lambda _, values=colors: set_colors(values))
-    editors.append(preset)
-editors.extend((
-    *fields, ui.Label("Midpoint", bounds=Rect(532, 319, 234, 32), font_size=19),
-    percent, middle, ui.Label("Direction", bounds=Rect(532, 423, 234, 32), font_size=19),
-    degrees, angle,
-))
+    presets.append(preset)
+editors = (
+    *presets, *fields,
+    ui.Label("Midpoint", bounds=Rect(532, 304, 234, 30), font_size=18), percent, middle,
+    ui.Label("Direction", bounds=Rect(532, 378, 234, 30), font_size=18), degrees, angle,
+    ui.Label("Gloss", bounds=Rect(532, 452, 234, 30), font_size=18), strength, gloss,
+)
 panel.add(*editors)
 root.add(
     ui.Label("Gradient studio", bounds=Rect(38, 18, 480, 60), font_size=38), light, reduced,

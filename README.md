@@ -181,7 +181,9 @@ and switch its accent with a click. [Magnetic hover example](https://github.com/
 
 **Design a gradient button on this branch.** Run
 [`python examples/gradient_studio.py`](examples/gradient_studio.py). Enter three
-hex colors, move the middle stop and rotate the gradient. Choose **Python**
+hex colors, move the middle stop and rotate the gradient. Drag **Gloss** to
+see how the edges catch light. Press and hold Space on a focused button
+to reverse the lighting. Choose **Python**
 to get the code for your current design. **Edit** returns to the same settings.
 
 ![Gradient studio with editable hex colors and two live buttons over frosted glass](docs/screenshots/gradient-studio.png)
@@ -194,13 +196,20 @@ face = LinearGradient.from_srgb_hex(
     "#53F1CD", "#61C8FF", "#BC95FF", angle=18, offsets=(0, .45, 1),
 )
 button = Button("Continue", bounds=Rect(24, 24, 304, 58),
-                text_align="center", fill_gradient=face)
+                text_align="center", font_size=20, corner_radius=14,
+                fill_gradient=face, gloss=.8)
 ```
 
 `from_srgb_hex` converts RRGGBB or RRGGBBAA swatches to linear light.
 Omit `offsets` for even spacing. Angles run clockwise in the unit square
 from left to right at 0° to top to bottom at 90°. Assign another gradient
 to `button.fill_gradient` at runtime or set it to `None` for a solid face.
+
+Set `button.gloss` between `0` (flat, the default) and `1` (full reflection)
+on a solid or gradient `Button` or `IconButton`. Light follows the rounded
+edges, leaving the center clear for the label. The effect uses the ordered
+wgpu renderer in this branch. Older native modules, affine scenes and
+gradients that need the portable path renderer keep their flat colors.
 
 `Button` and `IconButton` choose black or white text for opaque gradients
 using the weakest contrast across all stops. A ramp spanning light and dark
@@ -209,7 +218,8 @@ face. For translucent stops, the button keeps its usual text color. An
 explicit `foreground` always wins.
 
 Pass `animations=clock` with the window's `AnimationController` for smooth
-hover and press feedback. Reduced motion applies the change immediately.
+gradient and reflection changes on hover and press. Reduced motion applies
+the change immediately.
 Explicit state colors such as `pressed_background` take precedence in that
 state. A disabled button uses its solid disabled style.
 

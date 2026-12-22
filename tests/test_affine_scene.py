@@ -151,6 +151,31 @@ def test_rotated_parent_identity_child_broad_phase_preserves_painter_order() -> 
     assert scene.hit_test(visual_hit) is front
 
 
+def test_hit_path_skips_decorative_leaves_but_keeps_their_interactive_children() -> None:
+    visits = []
+
+    class Decoration(SceneNode):
+        def _hit_path(self, point, parent_transform, inherited_clips):
+            visits.append(self.key)
+            return super()._hit_path(point, parent_transform, inherited_clips)
+
+    bounds = Rect(0, 0, 100, 50)
+    root = SceneNode("root", SceneNodeKind.GROUP, bounds)
+    button = SceneNode("button", SceneNodeKind.RECTANGLE, bounds)
+    band = Decoration("band", SceneNodeKind.RECTANGLE, bounds, hit_testable=False)
+    overlay = Decoration("overlay", SceneNodeKind.GROUP, bounds, hit_testable=False,
+                         transform=Affine2D.translation(20, 0), clip_to_bounds=True)
+    root.add(button, band, overlay)
+    point = Point(30, 10)
+    assert root.hit_path(point) == (root, button)
+    assert visits == []
+
+    icon = SceneNode("icon", SceneNodeKind.RECTANGLE, Rect(5, 5, 10, 10))
+    overlay.add(icon)
+    assert root.hit_path(point) == (root, overlay, icon)
+    assert visits == ["overlay"]
+
+
 def test_nested_transforms_compose_child_then_parent_in_visual_order() -> None:
     parent = SceneNode(
         key="parent",

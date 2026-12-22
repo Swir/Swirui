@@ -154,10 +154,12 @@ class LinearGradient:
 
 
 @dataclass(slots=True)
-class _TrackBand(SceneNode):
-    """Portable path for a track. Only the first band carries the complete gradient."""
+class _GradientFace(SceneNode):
+    """A fallback band or solid rectangle with optional per-pixel lighting."""
 
     gradient: LinearGradient | None = None
+    gloss: float = 0.0
+    light: float = 0.0
 
 
 def _supports_track_palette(gradient: LinearGradient) -> bool:

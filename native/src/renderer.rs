@@ -43,6 +43,8 @@ const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 
 const TRACK_HEADER_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
 const TRACK_STOP_FLOATS: usize = 8;
 const TRACK_TAG: f32 = 2.0;
+// Input only. Both materials use TRACK_TAG + palette offset on the GPU.
+const GLOSS_TRACK_TAG: f32 = 3.0;
 // RectInstance in rectangles.wgsl uses five 16-byte lanes, including material settings.
 const RECTANGLE_GPU_STRIDE: usize = 5 * std::mem::size_of::<[f32; 4]>();
 const COLOR_STRIDE: usize = std::mem::size_of::<[f32; 4]>();
@@ -1766,7 +1768,14 @@ fn validate_gradient_track(rectangle: &[f32]) -> PyResult<()> {
         ));
     }
     let stops = rectangle[TRACK_HEADER_FLOATS..].chunks_exact(TRACK_STOP_FLOATS);
-    if rectangle[16..20] != [0.0, 0.0, stops.len() as f32, TRACK_TAG] {
+    let valid_material = match rectangle[19] {
+        TRACK_TAG => rectangle[16] == 0.0 && rectangle[17] == 0.0,
+        GLOSS_TRACK_TAG => {
+            rectangle[16] > 0.0 && rectangle[16] <= 1.0 && (-1.0..=1.0).contains(&rectangle[17])
+        }
+        _ => false,
+    };
+    if !valid_material || rectangle[18] != stops.len() as f32 {
         return Err(PyValueError::new_err(
             "Invalid gradient track header or stop count.",
         ));
@@ -2449,6 +2458,56 @@ mod tests {
             track.extend([offset, 0.0, 0.0, 0.0, 1.0, offset, 0.25, 0.5]);
         }
         track
+    }
+
+    #[test]
+    fn glossy_buttons_share_track_offsets_and_preserve_light() {
+        let mut face = gradient_track(3);
+        face[16..20].copy_from_slice(&[0.75, -0.5, 3.0, GLOSS_TRACK_TAG]);
+        let batch = [gradient_track(2), face, gradient_track(2)];
+        let lanes: usize = 4 + 6 + 4;
+        assert_eq!(
+            validate_rectangles(&batch).unwrap(),
+            3 + lanes.div_ceil(COLORS_PER_RECORD)
+        );
+        let bytes = rectangle_bytes(&batch);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), TRACK_TAG + 15.0);
+        assert_eq!(read(36), 0.75);
+        assert_eq!(read(37), -0.5);
+        assert_eq!(read(38), 3.0);
+        assert_eq!(read(39), TRACK_TAG + 19.0);
+        assert_eq!(read(59), TRACK_TAG + 25.0);
+        let palette = batch.iter().flat_map(|item| &item[TRACK_HEADER_FLOATS..]);
+        for (i, value) in palette.enumerate() {
+            assert_eq!(read(60 + i), *value);
+        }
+    }
+
+    #[test]
+    fn glossy_buttons_require_positive_gloss_and_signed_unit_light() {
+        let mut face = gradient_track(2);
+        face[16..20].copy_from_slice(&[1.0, 1.0, 2.0, GLOSS_TRACK_TAG]);
+        for light in [-1.0, 0.0, 1.0] {
+            face[17] = light;
+            validate_rectangles(std::slice::from_ref(&face)).unwrap();
+        }
+        for (index, value) in [
+            (16, -0.01),
+            (16, 0.0),
+            (16, 1.01),
+            (16, f32::NAN),
+            (17, -1.01),
+            (17, 1.01),
+            (17, f32::INFINITY),
+            (18, 3.0),
+            (19, TRACK_TAG),
+            (19, GLOSS_TRACK_TAG + 1.0),
+        ] {
+            let mut bad = face.clone();
+            bad[index] = value;
+            assert!(validate_rectangles(&[bad]).is_err());
+        }
     }
 
     #[test]

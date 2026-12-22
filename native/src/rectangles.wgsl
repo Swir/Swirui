@@ -189,6 +189,29 @@ fn track_gradient(input: VertexOutput) -> vec4<f32> {
     return color;
 }
 
+// Shade a rounded bevel in the same coordinate system as the coverage mask.
+// An inward press reverses the lip lighting. Only the perimeter catches the
+// reflection, so the area behind a centered label retains its original ramp.
+fn button_gloss(input: VertexOutput, distance: f32, color: vec3<f32>) -> vec3<f32> {
+    let uv = input.local / input.size;
+    let height = min(input.size.x, input.size.y);
+    let depth = max(-distance, 0.0) / height;
+    let bevel = 1.0 - smoothstep(0.0, 0.245, depth);
+    let lip = 1.0 - smoothstep(0.0, 0.045, depth);
+    let light = input.material.y;
+    let press = max(-light, 0.0);
+    let top = mix(1.0 - uv.y, uv.y, press);
+    let facing = smoothstep(0.1, 0.9, top);
+    let x = uv.x + 0.42 * (1.0 - top) - (0.24 + 0.36 * light);
+    let glint = 1.0 - smoothstep(0.0, 0.29, abs(x));
+    let reflection = 0.085 + 0.15 * glint + 0.045 * max(light, 0.0);
+    let shine = facing * (bevel * reflection + lip * (0.35 + 0.24 * glint));
+    let shade = (1.0 - facing) * (0.39 * bevel + 0.20 * lip);
+    let shaded = color * (1.0 - shade);
+    let enamel = mix(shaded, vec3<f32>(1.0), shine);
+    return mix(color, enamel, input.material.x);
+}
+
 // Match SilkRibbon's normalized weave, evaluating the two satin faces at the
 // pixel center. Analytic slopes keep the edge filter about one physical pixel
 // wide even on steep curves, without taking derivatives in non-uniform flow.
@@ -238,7 +261,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // in uniform control flow, before clipping can discard a quad neighbour.
     let ring = input.material.w <= -2.0;
     let silk = input.material.w == 1.5;
-    let width = select(input.material.x, 0.0, ring || silk);
+    let track = input.material.w >= 2.0;
+    let width = select(input.material.x, 0.0, ring || silk || track);
     var inner_distance = 0.0;
     if width > 0.0 {
         let inset = vec2<f32>(width);
@@ -261,8 +285,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         return silk_ribbon(input);
     }
     var coverage = 1.0 - smoothstep(-aa.x, aa.x, distance);
-    if input.material.w >= 2.0 {
+    if track {
         let fill = track_gradient(input);
+        if input.material.x > 0.0 && coverage > 0.0 {
+            let rgb = button_gloss(input, distance, fill.rgb);
+            return vec4<f32>(rgb, fill.a * coverage);
+        }
         return vec4<f32>(fill.rgb, fill.a * coverage);
     }
     if width > 0.0 {

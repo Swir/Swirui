@@ -3,6 +3,8 @@ from types import SimpleNamespace
 import pytest
 
 from swirui import (
+    Button,
+    IconButton,
     Palette,
     ProgressBar,
     ProgressRing,
@@ -12,6 +14,7 @@ from swirui import (
     Theme,
     Window,
 )
+from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind
 from swirui.rendering import (
     BackdropBlur,
     Color,
@@ -302,6 +305,70 @@ def test_gradient_face_preserves_authored_corners_clip_opacity_and_order(radius,
         0, 0, 0, 0, 1, 0, 0, .125,
         1, 0, 0, 0, 0, 0, 1, .25,
     ))
+
+
+@pytest.mark.parametrize("solid", [False, True])
+def test_button_gloss_packs_only_the_face_and_tracks_keyboard_pressure(solid):
+    renderer = WgpuRenderer(native_module=SimpleNamespace(
+        supports_gradient_tracks=True, supports_button_gloss=True,
+    ))
+    window = Window(width=200, height=120)
+    window._set_scale(1.5)
+    bounds = Rect(20, 20, 120, 40)
+    first, last = Color(.2, .4, .6, .5), Color(1, .5, 0, .25)
+    if solid:
+        button = IconButton("+", accessible_name="Add", background=first, bounds=bounds,
+                            corner_radius=8, opacity=.5, gloss=.75, theme=Theme())
+    else:
+        button = Button("Add", fill_gradient=LinearGradient.two_color(first, last),
+                        bounds=bounds, corner_radius=8, opacity=.5, gloss=.75, theme=Theme())
+
+    def records():
+        scene = Scene(200, 120, button.build_scene_node())
+        assert scene.hit_test(Point(80, 40)).key == button.key
+        rectangles, _, _, paths, _ = renderer._ordered_payload(window, scene).payload
+        assert not any(paths)
+        return [record for batch in rectangles for record in batch]
+
+    (idle,) = records()
+    assert idle[8:12] == (12,) * 4
+    assert idle[16:20] == (.75, 0, 2, 3)
+    assert idle[24:28] == (.2, .4, .6, .25)
+    assert idle[32:36] == (idle[24:28] if solid else (1, .5, 0, .125))
+    button.emit("pointer_enter")
+    assert records()[0][16:20] == (.75, 1, 2, 3)
+    button.emit("focus_gained")
+    button.emit("key_down", event=PlatformEvent(
+        PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x20,
+    ))
+    ring, gap, face = records()
+    assert len(ring) <= 20 and len(gap) <= 20
+    assert face[8:12] == (7.5,) * 4
+    assert face[16:20] == (.75, -1, 2, 3)
+    button.gloss = 1e-50
+    assert records()[-1][16:20] == (0, 0, 2, 2)
+
+
+@pytest.mark.parametrize("gradient", [None, LinearGradient.from_srgb_hex("#12ACDD", "#CD44B0")])
+@pytest.mark.parametrize("capabilities, enabled", [
+    ({}, True),
+    ({"supports_gradient_tracks": True}, True),
+    ({"supports_gradient_tracks": True, "supports_button_gloss": True}, False),
+])
+def test_unsupported_or_disabled_gloss_keeps_flat_payload(gradient, capabilities, enabled):
+    renderer = WgpuRenderer(native_module=SimpleNamespace(**capabilities))
+    button = Button("Add", bounds=Rect(12, 8, 130, 42), fill_gradient=gradient)
+    button.enabled = enabled
+
+    def payload(gloss):
+        button.gloss = gloss
+        scene = _scene()  # Force ordered submission even for a single flat rectangle.
+        scene.root.children[1] = button.build_scene_node()
+        result = renderer._ordered_payload(Window(), scene).payload
+        assert result is not None
+        return result
+
+    assert payload(1) == payload(0)
 
 
 def test_gradient_bar_omits_clip_that_collapses_at_native_precision():

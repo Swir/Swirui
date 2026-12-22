@@ -19,6 +19,8 @@ def test_gradient_studio_code_matches_preview_after_edits_and_reversal(monkeypat
         demo["fields"][0].value = "ff1100"
         demo["middle"].value = 29
         demo["angle"].value = 127
+        demo["gloss"].value = 36
+        assert all(b.gloss == .36 for b in (cycle, demo["reverse"], source, *demo["presets"]))
         demo["reverse"].emit("click")
         demo["light"].checked = demo["reduced"].checked = True
         assert source.enabled and demo["name"].text == "Custom"
@@ -28,8 +30,9 @@ def test_gradient_studio_code_matches_preview_after_edits_and_reversal(monkeypat
         tree = ast.parse(code.value)
         button = tree.body[-1].value
         style = {kw.arg: ast.literal_eval(kw.value) for kw in button.keywords
-                 if kw.arg in {"corner_radius", "font_size"}}
-        assert style == {"corner_radius": cycle.effective_theme.control_radius, "font_size": 20}
+                 if kw.arg in {"corner_radius", "font_size", "gloss"}}
+        assert style == {"corner_radius": cycle.effective_theme.control_radius,
+                         "font_size": 20, "gloss": .36}
         call = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute) and node.func.attr == "from_srgb_hex")
         colors = [ast.literal_eval(arg) for arg in call.args]

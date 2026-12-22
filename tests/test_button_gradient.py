@@ -145,6 +145,57 @@ def test_gradient_handles_empty_bounds_and_retains_off_axis_fallback():
     assert all(child.path and not child.hit_testable for child in face.children)
 
 
+def test_gloss_is_a_paint_only_edit_and_rejects_invalid_strength():
+    button = Button("Apply", bounds=BOUNDS, gloss=.25)
+    assert button.gloss == .25
+    events = []
+    button.on("invalidated", events.append)
+    revision = button._layout_revision
+    button.gloss = .75
+    button.gloss = .75
+    for bad in (-.1, 1.1, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="gloss"):
+            button.gloss = bad
+        with pytest.raises(ValueError, match="gloss"):
+            Button("Apply", bounds=BOUNDS, gloss=bad)
+    assert button.gloss == .75 and button._layout_revision == revision
+    assert len(events) == 1
+
+
+def test_solid_gloss_animation_retargets_without_moving_the_label_or_leaking_a_clock():
+    window = Window()
+    clock = AnimationController(App(), window)
+    button = Button("Apply", bounds=BOUNDS, animations=clock, gloss=.8,
+                    theme=replace(FUTURE_DARK, motion_duration=1))
+    runtime = mount(window, button)
+    try:
+        window.focus_component(button)
+        button.emit("pointer_enter")
+        assert clock.tick(.3) == 1
+        initial = button.build_scene_node()
+        light = _child(initial, "focus-surface").light
+        assert 0 < light < 1
+        button.gloss = .4
+        _space(window, PlatformEventKind.KEY_DOWN)
+        assert _child(button.build_scene_node(), "focus-surface").light == light
+        assert clock.tick(.5) == 0
+        pressed = button.build_scene_node()
+        assert _child(pressed, "focus-surface").light == -1
+        assert _child(pressed, "content").bounds == _child(initial, "content").bounds
+        _space(window, PlatformEventKind.KEY_UP)
+        assert clock.active_count == 1
+        button.gloss = 0
+        assert clock.active_count == 0
+        button.theme = replace(FUTURE_DARK, reduced_motion=True)
+        button.gloss = 1
+        _space(window, PlatformEventKind.KEY_DOWN)
+        assert _child(button.build_scene_node(), "focus-surface").light == -1
+        assert clock.active_count == 0
+    finally:
+        runtime.unmount()
+        clock.dispose()
+
+
 @pytest.mark.parametrize("interrupt", ["reduce", "hide", "unmount", "clear"])
 def test_animated_face_reverses_without_jumping_and_stops_on_interrupt(interrupt):
     window = Window()

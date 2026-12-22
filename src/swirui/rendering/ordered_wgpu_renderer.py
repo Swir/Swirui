@@ -11,7 +11,7 @@ from swirui.window import Window
 
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
-from .gradients import _TrackBand
+from .gradients import LinearGradient, _GradientFace
 from .scene import Scene, SceneNodeKind, _RingWedge, _SilkBand
 from .wgpu_renderer import (
     ImageInstance,
@@ -130,6 +130,7 @@ class WgpuRenderer(_AffineTextRenderer):
         native_rings = getattr(self._native, "supports_progress_rings", False)
         native_sweeps = getattr(self._native, "supports_gradient_progress_rings", False)
         native_tracks = getattr(self._native, "supports_gradient_tracks", False)
+        native_gloss = native_tracks and getattr(self._native, "supports_button_gloss", False)
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
 
         def split(boundary: BackdropRegion | None) -> None:
@@ -147,10 +148,18 @@ class WgpuRenderer(_AffineTextRenderer):
                 silk = node.silk
                 if silk is None:
                     continue
-            if native_tracks and isinstance(node, _TrackBand):
-                gradient = node.gradient
-                if gradient is None:
-                    continue
+            gloss = light = 0.0
+            if native_tracks and isinstance(node, _GradientFace):
+                if node.kind is SceneNodeKind.PATH:
+                    gradient = node.gradient
+                    if gradient is None:
+                        continue  # Only the first fallback band carries the complete face.
+                elif native_gloss and node.fill is not None:
+                    gradient = LinearGradient.two_color(node.fill, node.fill)
+                # A positive Python value can round to zero in the native f32
+                # header. Keep such faces on the original flat material tag.
+                if native_gloss and node.gloss >= 2.0 ** -126:
+                    gloss, light = node.gloss, node.light
             if (native_rings and isinstance(node, _RingWedge)
                     and (not node.sweep or native_sweeps)):
                 ring = node.ring
@@ -204,7 +213,7 @@ class WgpuRenderer(_AffineTextRenderer):
                     start.x, start.y, end.x, end.y,
                     radius.top_left * scale, radius.top_right * scale,
                     radius.bottom_right * scale, radius.bottom_left * scale,
-                    *edges, 0., 0., float(len(gradient.stops)), 2.,
+                    *edges, gloss, light, float(len(gradient.stops)), 3.0 if gloss else 2.0,
                 )
                 stops = tuple(
                     channel for stop in gradient.stops

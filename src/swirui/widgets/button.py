@@ -15,7 +15,7 @@ from swirui.rendering.geometry import (
     linear_contrast_ratio,
     mix_linear_colors,
 )
-from swirui.rendering.gradients import GradientStop, LinearGradient
+from swirui.rendering.gradients import GradientStop, LinearGradient, _GradientFace
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, ButtonVariant, Theme
 
@@ -79,6 +79,7 @@ class Button(_PressableWidget):
         variant: ButtonVariant | None = None,
         background: Color | None = None,
         fill_gradient: LinearGradient | None = None,
+        gloss: float = 0.0,
         animations: AnimationController | None = None,
         hover_background: Color | None = None,
         pressed_background: Color | None = None,
@@ -96,6 +97,7 @@ class Button(_PressableWidget):
         accessible_description: str | None = None,
     ) -> None:
         self._fill_gradient: LinearGradient | None = None
+        self._gloss = 0.0
         self._gradient_foreground: Color | None = None
         self._animations = animations
         self._lighting: _SettlingTween | None = None
@@ -182,6 +184,24 @@ class Button(_PressableWidget):
             fallback=DEFAULT_THEME if variant is not None else None,
         )
         self.fill_gradient = fill_gradient
+        self.gloss = gloss
+
+    @property
+    def gloss(self) -> float:
+        """Strength of the illuminated bevel on supported wgpu faces, from 0 to 1."""
+        return self._gloss
+
+    @gloss.setter
+    def gloss(self, value: float) -> None:
+        strength = float(value)
+        if not 0.0 <= strength <= 1.0:
+            raise ValueError("gloss must be between 0 and 1.")
+        if strength != self._gloss:
+            changing_mode = not self._gloss or not strength
+            self._gloss = strength
+            if changing_mode and self._fill_gradient is None:
+                self._settle_light()
+            self.invalidate(reason="effect")
 
     @property
     def fill_gradient(self) -> LinearGradient | None:
@@ -199,7 +219,7 @@ class Button(_PressableWidget):
                 _gradient_ink(value)
                 if value and "_foreground" not in self._theme_overrides else None
             )
-            if changing_mode:
+            if changing_mode and not self._gloss:
                 self._settle_light()
             self.invalidate(reason="fill_gradient")
 
@@ -226,7 +246,8 @@ class Button(_PressableWidget):
 
     def _on_invalidated(self, event: Event) -> None:
         super()._on_invalidated(event)
-        if self._fill_gradient is None or event.data.get("component") is not self:
+        if ((self._fill_gradient is None and not self._gloss)
+                or event.data.get("component") is not self):
             return
         if not self.enabled or not self.visible:
             self._settle_light()
@@ -241,7 +262,7 @@ class Button(_PressableWidget):
             self._settle_light()
             if (controller and not controller.disposed and self.mounted_window is controller.window
                     and not theme.reduced_motion and theme.motion_duration and start != end
-                    and not self._has_solid_override()):
+                    and (self._gloss or not self._has_solid_override())):
                 self._light = start
                 duration = theme.motion_duration * (0.5 if self._pressed else 1.0)
                 self._lighting = _SettlingTween(start, end, duration, self._set_light,
@@ -358,6 +379,7 @@ class Button(_PressableWidget):
 
     def build_scene_node(self) -> SceneNode:
         background = self._current_background()
+        gloss = self._gloss if self.enabled else 0.0
         gradient = self._fill_gradient
         if gradient is not None:
             gradient = (
@@ -370,13 +392,13 @@ class Button(_PressableWidget):
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=None if gradient else background,
+            fill=None if gradient or gloss else background,
             corner_radius=CornerRadius.uniform(self._corner_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
         content_bounds = self._content_bounds()
-        theme = self._theme or (DEFAULT_THEME if self._fill_gradient else None)
+        theme = self._theme or (DEFAULT_THEME if self._fill_gradient or gloss else None)
         face = self.bounds
         radius = self._corner_radius
         suffix = "face"
@@ -402,17 +424,25 @@ class Button(_PressableWidget):
             face = inset(3 * unit)
             radius = max(0, radius - 3 * unit)
             suffix = "focus-surface"
-            if gradient is None:
+            if gradient is None and not gloss:
                 node.add(SceneNode(
                     f"{self.key}:{suffix}", SceneNodeKind.RECTANGLE, face,
                     fill=background, hit_testable=False, z_index=-1,
                     corner_radius=CornerRadius.uniform(radius),
                 ))
-        if gradient and face.width > 0 and face.height > 0:
-            paint = _gradient_track_fill(
-                gradient, f"{self.key}:{suffix}", face, face, CornerRadius.uniform(radius)
-            )
-            paint.z_index = -1
+        if (gradient or gloss) and face.width > 0 and face.height > 0:
+            face_key = f"{self.key}:{suffix}"
+            corners = CornerRadius.uniform(radius)
+            if gradient is not None:
+                paint = _gradient_track_fill(gradient, face_key, face, face, corners,
+                                             gloss=gloss, light=self._light)
+                paint.z_index = -1
+            else:
+                paint = _GradientFace(
+                    face_key, SceneNodeKind.RECTANGLE, face, fill=background,
+                    hit_testable=False, corner_radius=corners, z_index=-1,
+                    gloss=gloss, light=self._light,
+                )
             node.add(paint)
         if self.text and content_bounds.width > 0.0 and content_bounds.height > 0.0:
             ink = self._foreground

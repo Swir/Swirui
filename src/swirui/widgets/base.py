@@ -11,9 +11,9 @@ from swirui.core import AccessibilityRole, Component, Event
 from swirui.rendering.geometry import CornerRadius, Point, Rect, Size
 from swirui.rendering.gradients import (
     LinearGradient,
+    _GradientFace,
     _supports_track_palette,
     _track_bands,
-    _TrackBand,
 )
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import ColorRole, Theme
@@ -52,18 +52,21 @@ _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
 
 def _gradient_track_fill(
     gradient: LinearGradient, key: str, track: Rect, visible: Rect, radius: CornerRadius,
+    *, gloss: float = 0.0, light: float = 0.0,
 ) -> SceneNode:
     """Clip a fixed gradient to a control face or a selected part of a track."""
     if _supports_track_palette(gradient):
         paint = SceneNode(key, SceneNodeKind.GROUP, visible, z_index=1,
                           clip_to_bounds=True, hit_testable=False)
         for color, path in _track_bands(gradient, track.width, track.height, radius):
-            band = _TrackBand(key, SceneNodeKind.PATH, track, fill=color, path=path,
-                              hit_testable=False)
+            band = _GradientFace(key, SceneNodeKind.PATH, track, fill=color, path=path,
+                                 hit_testable=False)
             if not paint.children:
                 # Only the first band describes the full native gradient.
                 band.gradient = gradient
                 band.corner_radius = radius
+                band.gloss = gloss
+                band.light = light
             paint.children.append(band)
         return paint
     paint = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)

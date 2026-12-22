@@ -279,7 +279,9 @@ class SceneNode:
         point_x = authored_point.x
         point_y = authored_point.y
         for index, child in enumerate(self.children):
-            if child.opacity <= 0.0:
+            # Decorative bands need no bounds checks or sorting. A decorative
+            # parent can still contain an interactive descendant.
+            if child.opacity <= 0.0 or (not child.hit_testable and not child.children):
                 continue
             if child.transform.is_identity:
                 bounds = child.bounds
