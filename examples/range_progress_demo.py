@@ -87,6 +87,7 @@ ring = ProgressRing(
     thickness=9.0,
     segments=64,
     sweep_stops=scale.stops,
+    smooth_sweep=True,
     animations=clock,
     accessible_name="Demo progress ring",
 )

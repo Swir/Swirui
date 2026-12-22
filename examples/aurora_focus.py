@@ -127,7 +127,10 @@ class FocusApp(ui.App):
         self.root.add(self.image, self.card, self.top, self.bottom, self.title,
                       self.note, self.open_button, self.refresh, self.language_switch)
 
-        self.ring = ui.ProgressRing(bounds=BOX, value=100, thickness=10, segments=128)
+        self.ring = ui.ProgressRing(
+            bounds=BOX, value=100, thickness=10, segments=128,
+            smooth_sweep=True, track_opacity=.12,
+        )
         self.time_label = ui.Label(
             "25:00", bounds=BOX, font_family="Consolas", font_size=50, text_align="center"
         )

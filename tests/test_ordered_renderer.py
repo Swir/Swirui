@@ -243,6 +243,102 @@ def test_gradient_ring_keeps_fixed_palette_across_partial_and_disabled_sweeps(si
     assert len(batch()) == 19
 
 
+def _continuous_renderer():
+    return WgpuRenderer(native_module=SimpleNamespace(
+        supports_progress_rings=True, supports_gradient_progress_rings=True,
+        supports_continuous_ring_sweeps=True,
+    ))
+
+
+@pytest.mark.parametrize("sides", [8, 128])
+def test_continuous_sweep_tracks_authored_stops_across_scale_clip_and_expansion(sides):
+    renderer = _continuous_renderer()
+    window = Window(width=200, height=120)
+    window._set_scale(2)
+    stops = tuple(GradientStop(.4 + i * 1e-6, Color(i / 31, .2, .3, .6)) for i in range(32))
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), value=32.5, thickness=6, segments=sides,
+                        sweep_stops=stops, smooth_sweep=True, opacity=.5)
+    ring.visual_scale = 1.5
+    clip = SceneNode("clip", SceneNodeKind.GROUP, Rect(20, 10, 50, 70),
+                     opacity=.25, clip_to_bounds=True)
+    scene = Scene(200, 120, clip.add(compile_component_scene(ring, width=200, height=120).root))
+    rectangles, _, _, paths, boundaries = renderer._ordered_payload(window, scene).payload
+    assert paths == [[]] and not boundaries
+    ((record,),) = rectangles
+    assert record[:4] == (10, 10, 180, 180)
+    assert record[7] == record[11] == .125
+    assert record[12:20] == pytest.approx((40, 20, 140, 160, .2, .325, sides, -2))
+    assert len(record) == 20 + 8 * len(stops)
+    for i, stop in enumerate(stops):
+        assert record[20 + 8 * i:28 + 8 * i] == (stop.offset, 0, 0, 0, i / 31, .2, .3, .075)
+
+    # A portable traversal may materialize all the paths between GPU frames.
+    assert sum(n.path is not None for n in scene.walk()) == sides + 1
+    scene.touch()
+    assert renderer._ordered_payload(window, scene).payload[0] == rectangles
+
+
+def test_continuous_sweep_is_opt_in_and_keeps_legacy_module_fallbacks():
+    renderer, window = _continuous_renderer(), Window()
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), value=15, segments=8,
+                        sweep_stops=LinearGradient.two_color(Color(1, 0, 0), Color(0, 1, 0)).stops)
+
+    def record(target):
+        scene = Scene(200, 120, ring.build_scene_node())
+        rectangles, _, _, paths, _ = target._ordered_payload(window, scene).payload
+        assert paths == [[]]
+        ((face,),) = rectangles
+        return face
+
+    original = record(renderer)
+    assert len(original) == 19 + 4 * 8
+    ring.smooth_sweep = True
+    assert record(renderer) == original[:19] + (-2, 0, 0, 0, 0, 1, 0, 0, 1,
+                                                 1, 0, 0, 0, 0, 1, 0, 1)
+    legacy = WgpuRenderer(native_module=SimpleNamespace(
+        supports_progress_rings=True, supports_gradient_progress_rings=True,
+    ))
+    assert record(legacy) == original
+    for rings, sweeps in ((True, False), (False, True)):
+        module = SimpleNamespace(
+            supports_progress_rings=rings, supports_gradient_progress_rings=sweeps,
+            supports_continuous_ring_sweeps=True,
+        )
+        scene = _scene()
+        scene.root.children[0] = ring.build_scene_node()
+        payload = WgpuRenderer(native_module=module)._ordered_payload(window, scene).payload
+        assert not payload[0][0] and len(payload[3][0]) == 9 * 6
+    ring.enabled = False
+    assert len(record(renderer)) == 19
+    ring.enabled = True
+    ring.smooth_sweep = False
+    assert record(renderer) == original
+
+
+@pytest.mark.parametrize("offsets", [
+    (0, .5, .5 + 1e-9), (0, 2.0**-130, 1), tuple(i / 32 for i in range(33)),
+])
+def test_unsupported_sweep_offsets_retain_facet_samples(offsets):
+    renderer, window = _continuous_renderer(), Window()
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), value=100, segments=8, smooth_sweep=True,
+                        sweep_stops=tuple(GradientStop(t, Color(t, 0, 1)) for t in offsets))
+    scene = Scene(200, 120, ring.build_scene_node())
+    smooth = renderer._ordered_payload(window, scene).payload
+    assert len(smooth[0][0][0]) == 19 + 4 * 8
+    ring.smooth_sweep = False
+    scene = Scene(200, 120, ring.build_scene_node())
+    assert renderer._ordered_payload(window, scene).payload == smooth
+
+
+def test_continuous_sweep_omits_clip_that_collapses_at_native_precision():
+    ring = ProgressRing(bounds=Rect(20, 20, 60, 60), smooth_sweep=True,
+                        sweep_stops=LinearGradient.two_color(Color(1, 0, 0), Color(0, 1, 0)).stops)
+    clip = SceneNode("clip", SceneNodeKind.GROUP, Rect(50, 20, 1e-7, 50), clip_to_bounds=True)
+    scene = Scene(200, 120, clip.add(ring.build_scene_node()))
+    rectangles, _, _, paths, _ = _continuous_renderer()._ordered_payload(Window(), scene).payload
+    assert rectangles == paths == [[]]
+
+
 def test_gradient_bar_keeps_full_axis_and_combines_scale_clip_opacity_and_order():
     renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))
     window = Window(width=200, height=120)

@@ -437,6 +437,34 @@ color scale clockwise around the ring. Dragging the slider reveals the same
 violet, blue and mint in all three controls.
 [Watch the example on Windows](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#share-a-color-scale-with-a-progress-ring).
 
+**Try [Orbit](examples/orbit.py) on this branch.** Run `python examples/orbit.py`
+with the matching native build, or add `--lang pl` for Polish. Switch off
+**Smooth gradient** to see the individual color steps. Change the palette
+and drag **Track opacity** to adjust the unfilled arc independently.
+Tab moves between controls. Use the arrow keys on a slider or palette,
+and Space on the switch.
+
+![Orbit showing a mint to violet and apricot progress ring at 78 percent next to its controls](docs/screenshots/orbit.png)
+
+```python
+from swirui import ProgressRing
+from swirui.rendering import LinearGradient, Rect
+
+scale = LinearGradient.from_srgb_hex("#88FFE3", "#4176FF", "#FF6FB1", "#88FFE3")
+ring = ProgressRing(
+    bounds=Rect(24, 24, 240, 240), value=78, thickness=22,
+    sweep_stops=scale.stops, smooth_sweep=True, track_opacity=.28,
+)
+```
+
+With `smooth_sweep=True`, the new wgpu renderer samples colors by angle
+from twelve o'clock. The `segments` setting still controls the shape.
+Use the same first and last color for a seamless full turn. The default
+is one color per segment. Older renderers, transformed paths and palettes
+outside the supported 2–32 distinct GPU stop positions retain that look.
+Set `ring.track_opacity` from `0` (invisible) to `1` (the theme's original
+track opacity, also the default). Both settings can change at runtime.
+
 **Try your own palette on this branch.** Run the [range demo](examples/range_progress_demo.py)
 with two to 32 hex colors (`RRGGBB` or `RRGGBBAA`). The demo spaces them evenly
 across the slider, range, bar and ring. For unequal spacing, pass your own
@@ -569,8 +597,9 @@ python examples/aurora_focus.py --lang pl
 The Windows renderer smooths both edges and the moving tip of a
 `ProgressRing` in one GPU instance, including rings with `sweep_stops`.
 Try `segments=128` for the dial above or `segments=8` for an octagon.
-Colors are sampled at segment midpoints over a full turn. Transformed scenes
-and native modules without gradient support still use the original paths.
+Focus uses smooth color and a dimmed track to distinguish the remaining time
+even when the accent and the border have similar brightness. By default,
+other rings sample colors at segment midpoints over a full turn.
 
 ### Aurora theme editor (development checkout)
 
@@ -1601,6 +1630,7 @@ examples/rotate_transition_demo.py
 examples/core_widgets_demo.py
 examples/core_toggles_demo.py
 examples/range_progress_demo.py
+examples/orbit.py
 examples/core_surfaces_demo.py
 examples/core_scroll_view_demo.py
 examples/expander_accordion_demo.py

@@ -13,7 +13,7 @@ from swirui.window import Window
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
 from .geometry import Rect
-from .gradients import LinearGradient, _GradientFace
+from .gradients import GradientStop, LinearGradient, _GradientFace, _supports_stop_palette
 from .scene import Scene, SceneNode, SceneNodeKind, _ColorTile, _EffectBand, _RingWedge, _SilkBand
 from .wgpu_renderer import (
     ClipRect,
@@ -73,6 +73,15 @@ def _has_f32_area(edges: ClipRect) -> bool:
     # Adjacent clip edges can collapse to the same native coordinate during animation.
     left, top, right, bottom = edges
     return pack("f", left) != pack("f", right) and pack("f", top) != pack("f", bottom)
+
+
+def _stop_payload(stops: tuple[GradientStop, ...], opacity: float) -> tuple[float, ...]:
+    """Tracks and continuous rings share padded offsets and straight RGBA."""
+    return tuple(
+        channel for stop in stops
+        for channel in (stop.offset, 0., 0., 0., stop.color.r, stop.color.g,
+                        stop.color.b, stop.color.a * opacity)
+    )
 
 
 @dataclass(slots=True)
@@ -163,6 +172,9 @@ class WgpuRenderer(_AffineTextRenderer):
         needs_ordering = False
         native_rings = getattr(self._native, "supports_progress_rings", False)
         native_sweeps = getattr(self._native, "supports_gradient_progress_rings", False)
+        continuous_sweeps = native_rings and native_sweeps and getattr(
+            self._native, "supports_continuous_ring_sweeps", False,
+        )
         native_tracks = getattr(self._native, "supports_gradient_tracks", False)
         native_gloss = native_tracks and getattr(self._native, "supports_button_gloss", False)
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
@@ -171,7 +183,7 @@ class WgpuRenderer(_AffineTextRenderer):
         compact: tuple[type[SceneNode], ...] = tuple(
             material for material, supported in (
                 (_GradientFace, native_tracks), (_ColorTile, native_fields),
-                (_EffectBand, native_effects),
+                (_EffectBand, native_effects), (_RingWedge, continuous_sweeps),
             ) if supported
         )
 
@@ -225,6 +237,7 @@ class WgpuRenderer(_AffineTextRenderer):
                 if ring is None:
                     continue
                 sweep = node.sweep
+                sweep_stops = node.sweep_stops
             if (node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP)
                     and node.fill is None and gradient is None):
                 continue
@@ -334,11 +347,7 @@ class WgpuRenderer(_AffineTextRenderer):
                     radius.bottom_right * scale, radius.bottom_left * scale,
                     *edges, gloss, light, float(len(gradient.stops)), 3.0 if gloss else 2.0,
                 )
-                stops = tuple(
-                    channel for stop in gradient.stops
-                    for channel in (stop.offset, 0., 0., 0., stop.color.r, stop.color.g,
-                                    stop.color.b, stop.color.a * opacity)
-                )
+                stops = _stop_payload(gradient.stops, opacity)
                 rectangles[-1].append(cast(TrackInstance, track_header + stops))
                 continue
             if ring is not None:
@@ -347,15 +356,22 @@ class WgpuRenderer(_AffineTextRenderer):
                 needs_ordering = True
                 track, fill, thickness, progress, sides = ring
                 b, scale = node.bounds, window.scale
-                # The color table spans the full turn, even for a fractional value.
-                colors = tuple(
-                    channel for c in sweep for channel in (c.r, c.g, c.b, c.a * opacity)
-                ) if sweep else ()
+                edges = self._clip_tuple(clip, scale)
+                if not _has_f32_area(edges):
+                    continue
+                # Both formats cover a full turn, independent of progress.
+                # The input tag distinguishes the stop list from a linear track.
+                if continuous_sweeps and _supports_stop_palette(sweep_stops):
+                    colors = (-2.0, *_stop_payload(sweep_stops, opacity))
+                else:
+                    colors = tuple(
+                        channel for c in sweep for channel in (c.r, c.g, c.b, c.a * opacity)
+                    ) if sweep else ()
                 header: RingHeader = (
                     b.x * scale, b.y * scale, b.width * scale, b.height * scale,
                     track.r, track.g, track.b, track.a * opacity,
                     fill.r, fill.g, fill.b, fill.a * opacity,
-                    *self._clip_tuple(clip, scale), thickness, progress, float(sides),
+                    *edges, thickness, progress, float(sides),
                 )
                 # Tuple concatenation loses the fixed prefix in the inferred type.
                 rectangles[-1].append(cast(RingInstance, header + colors))

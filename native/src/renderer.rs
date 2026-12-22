@@ -37,6 +37,9 @@ const SILK_TAG: f32 = 1.5; // Above reflection tilt and below the first track ta
 // clip, relative thickness, progress and facet count. The GPU stride is unchanged.
 const RING_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 3;
 const RING_TAG: f32 = -2.0; // Outside the legal range of reflection tilt.
+// Input only. A continuous sweep appends this tag to the ring header and
+// uses the same offset/RGBA stop layout as a gradient track.
+const SWEEP_RING_TAG: f32 = -2.0;
 const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
 // A soft shadow/glow uses the same full record, with [blur, 0, 0, tag].
 const SOFT_EFFECT_TAG: f32 = 1.75; // Between silk and the first track tag.
@@ -1751,8 +1754,8 @@ fn present_mode_name(mode: wgpu::PresentMode) -> &'static str {
     }
 }
 
-// Ring and track lengths can overlap in range, but 19 + 4*n and 20 + 8*n
-// are disjoint. Validation and both upload passes must agree on the split.
+// Legacy ring palettes use 19 + 4*n floats. Tracks and continuous sweeps
+// use 20 + 8*n. Validation and both upload passes must agree on the split.
 fn rectangle_palette_start(len: usize) -> Option<usize> {
     if (RING_INSTANCE_FLOATS + 4 * 8..=RING_INSTANCE_FLOATS + 4 * 128).contains(&len)
         && (len - RING_INSTANCE_FLOATS).is_multiple_of(4)
@@ -1773,7 +1776,7 @@ fn validate_gradient_track(rectangle: &[f32]) -> PyResult<()> {
             "Gradient track endpoints must define a nonzero axis.",
         ));
     }
-    let stops = rectangle[TRACK_HEADER_FLOATS..].chunks_exact(TRACK_STOP_FLOATS);
+    let stop_count = (rectangle.len() - TRACK_HEADER_FLOATS) / TRACK_STOP_FLOATS;
     let valid_material = match rectangle[19] {
         TRACK_TAG => rectangle[16] == 0.0 && rectangle[17] == 0.0,
         GLOSS_TRACK_TAG => {
@@ -1781,19 +1784,25 @@ fn validate_gradient_track(rectangle: &[f32]) -> PyResult<()> {
         }
         _ => false,
     };
-    if !valid_material || rectangle[18] != stops.len() as f32 {
+    if !valid_material || rectangle[18] != stop_count as f32 {
         return Err(PyValueError::new_err(
             "Invalid gradient track header or stop count.",
         ));
     }
+    validate_gradient_stops(rectangle)
+}
+
+fn validate_gradient_stops(rectangle: &[f32]) -> PyResult<()> {
+    let sweep = rectangle[19] == SWEEP_RING_TAG;
     let mut previous = -1.0;
-    for stop in stops {
+    for stop in rectangle[TRACK_HEADER_FLOATS..].chunks_exact(TRACK_STOP_FLOATS) {
         if stop[0] <= previous
+            || (sweep && stop[0] - previous < f32::MIN_POSITIVE)
             || stop[1..4] != [0.0; 3]
             || stop.iter().any(|c| !(0.0..=1.0).contains(c))
         {
             return Err(PyValueError::new_err(
-                "Gradient tracks require increasing normalized offsets, zero padding and normalized RGBA.",
+                "Gradients require increasing normalized offsets, zero padding and normalized RGBA.",
             ));
         }
         previous = stop[0];
@@ -1858,7 +1867,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                  {SILK_INSTANCE_FLOATS} for a silk ribbon, \
                  {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection or soft falloff, \
                  {COLOR_FIELD_INSTANCE_FLOATS} for a color field, \
-                 {TRACK_HEADER_FLOATS} plus 2 to 32 gradient track stops, or \
+                 {TRACK_HEADER_FLOATS} plus 2 to 32 track or ring gradient stops, or \
                  {RING_INSTANCE_FLOATS} for a ring plus optional RGBA colors."
             )));
         }
@@ -1872,8 +1881,10 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                 "Rectangle width and height must be greater than zero.",
             ));
         }
-        let ring =
-            palette_start == Some(RING_INSTANCE_FLOATS) || rectangle.len() == RING_INSTANCE_FLOATS;
+        let sweep = palette_start == Some(TRACK_HEADER_FLOATS) && rectangle[19] == SWEEP_RING_TAG;
+        let ring = sweep
+            || palette_start == Some(RING_INSTANCE_FLOATS)
+            || rectangle.len() == RING_INSTANCE_FLOATS;
         let ribbon = rectangle.len() == SILK_INSTANCE_FLOATS;
         let field = rectangle.len() == COLOR_FIELD_INSTANCE_FLOATS;
         let two_colors = ring || ribbon || field;
@@ -1913,7 +1924,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
             }
             continue;
         }
-        if palette_start == Some(TRACK_HEADER_FLOATS) {
+        if palette_start == Some(TRACK_HEADER_FLOATS) && !sweep {
             validate_gradient_track(rectangle)?;
             colors += (rectangle.len() - TRACK_HEADER_FLOATS) / 4;
             continue;
@@ -1929,7 +1940,10 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                     "Invalid relative thickness, progress or segment count for ring.",
                 ));
             }
-            if palette_start.is_some() {
+            if sweep {
+                validate_gradient_stops(rectangle)?;
+                colors += (rectangle.len() - TRACK_HEADER_FLOATS) / 4;
+            } else if palette_start.is_some() {
                 let sides = rectangle[18] as usize;
                 let palette = &rectangle[RING_INSTANCE_FLOATS..];
                 if palette.len() != 4 * sides || palette.iter().any(|c| !(0.0..=1.0).contains(c)) {
@@ -2140,10 +2154,11 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
         let end = bytes.len() + RECTANGLE_GPU_STRIDE;
         let palette_start = rectangle_palette_start(rectangle.len());
         let field = rectangle.len() == COLOR_FIELD_INSTANCE_FLOATS;
-        let header = if field {
+        let sweep = palette_start == Some(TRACK_HEADER_FLOATS) && rectangle[19] == SWEEP_RING_TAG;
+        let header = if field || sweep {
             &rectangle[..18]
         } else if palette_start.is_some() {
-            // Both palette formats write the GPU offset tag in the final float.
+            // Palette formats write the GPU offset tag in the final float.
             &rectangle[..TRACK_HEADER_FLOATS - 1]
         } else {
             rectangle.as_slice()
@@ -2152,7 +2167,14 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
             bytes.extend_from_slice(&value.to_ne_bytes());
         }
         if let Some(start) = palette_start {
-            let tag = if start == TRACK_HEADER_FLOATS {
+            if sweep {
+                // The low byte retains the facet count. The high byte stores
+                // the number of stops, zero for a legacy ring.
+                let count = (rectangle.len() - start) / TRACK_STOP_FLOATS;
+                let packed = rectangle[18] + 256.0 * count as f32;
+                bytes.extend_from_slice(&packed.to_ne_bytes());
+            }
+            let tag = if start == TRACK_HEADER_FLOATS && !sweep {
                 TRACK_TAG + color_offset as f32
             } else {
                 RING_TAG - color_offset as f32
@@ -2673,6 +2695,86 @@ mod tests {
             track.extend([offset, 0.0, 0.0, 0.0, 1.0, offset, 0.25, 0.5]);
         }
         track
+    }
+
+    fn continuous_ring(sides: f32, stops: usize) -> RectangleInstance {
+        let mut ring = gradient_track(stops);
+        // Two arbitrary colors, including a track that would be a zero-length axis.
+        ring[4..12].copy_from_slice(&[0.1, 0.5, 0.1, 0.5, 0.8, 0.6, 0.2, 1.0]);
+        ring[16..20].copy_from_slice(&[0.2, 0.625, sides, SWEEP_RING_TAG]);
+        ring
+    }
+
+    #[test]
+    fn continuous_ring_packs_geometry_independently_of_stop_count() {
+        let mut legacy = continuous_ring(8.0, 2);
+        legacy.truncate(RING_INSTANCE_FLOATS);
+        legacy.extend([1.0, 0.0, 0.0, 0.5].repeat(8));
+        let batch = [
+            gradient_track(2),
+            continuous_ring(8.0, 32),
+            legacy,
+            continuous_ring(128.0, 2),
+            gradient_track(3),
+        ];
+        let lanes: usize = 4 + 64 + 8 + 4 + 6;
+        let slots = validate_rectangles(&batch).unwrap();
+        assert_eq!(slots, 5 + lanes.div_ceil(COLORS_PER_RECORD));
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 5 * RECTANGLE_GPU_STRIDE + lanes * COLOR_STRIDE);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), TRACK_TAG + 25.0);
+        assert_eq!(read(38), 8.0 + 256.0 * 32.0);
+        assert_eq!(read(39), RING_TAG - 29.0);
+        assert_eq!(read(58), 8.0);
+        assert_eq!(read(59), RING_TAG - 93.0);
+        assert_eq!(read(78), 128.0 + 256.0 * 2.0);
+        assert_eq!(read(79), RING_TAG - 101.0);
+        assert_eq!(read(99), TRACK_TAG + 105.0);
+        let mut tail = 100;
+        for (i, rectangle) in batch.iter().enumerate() {
+            for (j, &value) in rectangle[..18].iter().enumerate() {
+                assert_eq!(read(i * 20 + j), value);
+            }
+            let start = if i == 2 { 19 } else { 20 };
+            for &value in &rectangle[start..] {
+                assert_eq!(read(tail), value);
+                tail += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn continuous_ring_rejects_malformed_headers_and_stops() {
+        for n in [1, 33] {
+            assert!(validate_rectangles(&[continuous_ring(8.0, n)]).is_err());
+        }
+        let mut ring = continuous_ring(8.0, 4);
+        for (index, value) in [
+            (4, 1.01),
+            (10, 1.1),
+            (16, 0.0),
+            (17, -0.1),
+            (18, 7.0),
+            (18, 128.5),
+            (18, 63.5),
+            (19, 4.0),
+            (21, 1.0),
+            (28, 0.0),
+            (28, f32::from_bits(1)),
+            (36, 0.1),
+            (44, 1.01),
+            (50, f32::NAN),
+            (51, -0.2),
+        ] {
+            let mut bad = ring.clone();
+            bad[index] = value;
+            assert!(validate_rectangles(&[bad]).is_err());
+        }
+        // A one-float truncation has the length of a legacy eight-color
+        // palette. The negative sweep marker cannot be an RGBA channel.
+        ring.pop();
+        assert!(validate_rectangles(&[ring]).is_err());
     }
 
     #[test]

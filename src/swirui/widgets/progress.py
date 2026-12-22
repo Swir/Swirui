@@ -20,9 +20,10 @@ from swirui.rendering.gradients import (
     GradientStop,
     LinearGradient,
     _color_at_stops,
+    _supports_stop_palette,
     _validate_stops,
 )
-from swirui.rendering.scene import SceneNode, SceneNodeKind, _RingWedge
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _PaintGroup, _RingWedge
 from swirui.theme import DEFAULT_THEME, Theme
 
 from .base import Widget, _gradient_track_fill
@@ -302,6 +303,8 @@ class ProgressRing(_ProgressWidget):
         thickness: float = 6.0,
         segments: int = 48,
         sweep_stops: Sequence[GradientStop] | None = None,
+        smooth_sweep: bool = False,
+        track_opacity: float = 1.0,
         animations: AnimationController | None = None,
         key: str | None = None,
         theme: Theme | None = None,
@@ -319,6 +322,9 @@ class ProgressRing(_ProgressWidget):
         self._segments = int(segments)
         self._sweep_stops: tuple[GradientStop, ...] | None = None
         self._sweep_colors: tuple[Color, ...] = ()
+        self._smooth_stops: tuple[GradientStop, ...] = ()
+        self._smooth_sweep = False
+        self._track_opacity = 1.0
         super().__init__(
             bounds=bounds,
             theme=theme,
@@ -332,6 +338,8 @@ class ProgressRing(_ProgressWidget):
             accessible_name=accessible_name,
             accessible_description=accessible_description,
         )
+        self.smooth_sweep = smooth_sweep
+        self.track_opacity = track_opacity
         self.sweep_stops = sweep_stops
 
     @property
@@ -352,68 +360,130 @@ class ProgressRing(_ProgressWidget):
         stops = None if value is None else tuple(value)
         if stops == self._sweep_stops:
             return
-        colors: tuple[Color, ...] = ()
         if stops is not None:
             if not all(isinstance(stop, GradientStop) for stop in stops):
                 raise TypeError("sweep_stops must contain GradientStop values.")
             _validate_stops(stops)
-            colors = tuple(_color_at_stops(stops, (index + .5) / self.segments)
-                           for index in range(self.segments))
         self._sweep_stops = stops
-        self._sweep_colors = colors
+        self._prepare_sweep()
         self.invalidate(reason="sweep_stops")
 
+    @property
+    def smooth_sweep(self) -> bool:
+        """Interpolate colors by angle on supported GPUs, keeping the chosen polygon."""
+        return self._smooth_sweep
+
+    @smooth_sweep.setter
+    def smooth_sweep(self, value: bool) -> None:
+        if not isinstance(value, bool):
+            raise TypeError("smooth_sweep must be a bool.")
+        if value != self._smooth_sweep:
+            self._smooth_sweep = value
+            self._prepare_sweep()
+            self.invalidate(reason="smooth_sweep")
+
+    def _prepare_sweep(self) -> None:
+        stops = self._sweep_stops or ()
+        self._smooth_stops = stops if self.smooth_sweep and _supports_stop_palette(stops) else ()
+        self._sweep_colors = () if self._smooth_stops else _ring_samples(stops, self.segments)
+
+    @property
+    def track_opacity(self) -> float:
+        """Opacity multiplier for the unfilled arc only."""
+        return self._track_opacity
+
+    @track_opacity.setter
+    def track_opacity(self, value: float) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError("track_opacity must be a number.")
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("track_opacity must be between 0 and 1.")
+        if value != self._track_opacity:
+            self._track_opacity = float(value)
+            self.invalidate(reason="track_opacity")
+
     def build_scene_node(self) -> SceneNode:
-        root = SceneNode(
-            key=self.key,
-            kind=SceneNodeKind.GROUP,
-            bounds=self.bounds,
-            opacity=self.opacity,
-            z_index=self.z_index,
-            hit_testable=False,
-        )
-        sweep = self._position * self.segments
-        step_angle = math.tau / self.segments
-
-        track = _ring_track(self.bounds.size, self.thickness, self.segments)
+        key, bounds = self.key, self.bounds
         track_color = self._track if self.enabled else self._disabled_track
-        fill_color = self._fill if self.enabled else self._disabled_fill
-        sweep_colors = self._sweep_colors if self.enabled else ()
+        if self.track_opacity != 1:
+            track_color = track_color.with_alpha(track_color.a * self.track_opacity)
+        fill = self._fill if self.enabled else self._disabled_fill
+        stops = self._smooth_stops if self.enabled else ()
+        colors = self._sweep_colors if self.enabled else ()
+        root = _PaintGroup(key, SceneNodeKind.GROUP, bounds, opacity=self.opacity,
+                           z_index=self.z_index, hit_testable=False)
+        track = _ring_track(bounds.size, self.thickness, self.segments)
+        if not track or not any(track):
+            return root
+        radius = min(bounds.width, bounds.height) * .5
+        ring = (track_color, fill, min(1., self.thickness / radius), self._position, self.segments)
 
-        def paint(key: str, path: Path2D | None, color: Color) -> None:
-            if path is None:
-                return
-            node = _RingWedge(
-                key, SceneNodeKind.PATH, self.bounds, fill=color, path=path,
-                z_index=1, hit_testable=False, sweep=sweep_colors,
-            )
-            if not root.children:
-                radius = min(self.bounds.width, self.bounds.height) * 0.5
-                node.ring = (track_color, fill_color, min(1.0, self.thickness / radius),
-                             self._position, self.segments)
-            root.children.append(node)
+        def wedges() -> list[SceneNode]:
+            # Capture the paint snapshot, not the mutable widget. A portable
+            # renderer may first inspect this scene after the next frame.
+            return _ring_paths(key, bounds, track, ring, colors, stops)
 
-        for index, segment in enumerate(track):
-            key = f"{self.key}:segment:{index}"
-            fraction = sweep - index
-            fill = sweep_colors[index] if sweep_colors else fill_color
-            if segment is not None and 0 < fraction < 1:
-                # Intersect the progress ray with both polygon edges. Splitting the
-                # chords keeps the outline fixed even on deliberately faceted rings.
-                leading = math.sin(fraction * step_angle)
-                weight = leading / (leading + math.sin((1 - fraction) * step_angle))
-                outer_a, outer_b, inner_b = segment.points[:3]
-                inner_a = segment.points[-1]
-                outer_tip = Point(outer_a.x + weight * (outer_b.x - outer_a.x),
-                                  outer_a.y + weight * (outer_b.y - outer_a.y))
-                inner_tip = Point(inner_a.x + weight * (inner_b.x - inner_a.x),
-                                  inner_a.y + weight * (inner_b.y - inner_a.y))
-                paint(key, _ring_wedge(outer_a, outer_tip, inner_tip, inner_a), fill)
-                remaining = _ring_wedge(outer_tip, outer_b, inner_b, inner_tip)
-                paint(key + ":remaining", remaining, track_color)
-            else:
-                paint(key, segment, fill if fraction >= 1 else track_color)
+        if stops and radius >= .5:
+            root.children.append(_RingWedge(
+                f"{key}:segment:0", SceneNodeKind.RECTANGLE, bounds, fill=fill, z_index=1,
+                hit_testable=False, ring=ring, sweep_stops=stops,
+            ))
+            root.defer_paint(_RingWedge, wedges)
+        else:
+            root.children = wedges()
         return root
+
+
+def _ring_samples(stops: tuple[GradientStop, ...], segments: int) -> tuple[Color, ...]:
+    if not stops:
+        return ()
+    return tuple(_color_at_stops(stops, (i + .5) / segments) for i in range(segments))
+
+
+def _ring_paths(
+    key: str, bounds: Rect, track: tuple[Path2D | None, ...],
+    ring: tuple[Color, Color, float, float, int],
+    colors: tuple[Color, ...], stops: tuple[GradientStop, ...],
+) -> list[SceneNode]:
+    track_color, fill_color, _, position, segments = ring
+    sweep = position * segments
+    step_angle = math.tau / segments
+    sweep_colors = _ring_samples(stops, segments) if stops else colors
+    nodes: list[SceneNode] = []
+
+    def paint(name: str, path: Path2D | None, color: Color) -> None:
+        if path is None:
+            return
+        node = _RingWedge(
+            name, SceneNodeKind.PATH, bounds, fill=color, path=path,
+            z_index=1, hit_testable=False, sweep=sweep_colors,
+        )
+        if not nodes:
+            node.ring = ring
+            node.sweep_stops = stops
+        nodes.append(node)
+
+    for index, segment in enumerate(track):
+        name = f"{key}:segment:{index}"
+        fraction = sweep - index
+        fill = sweep_colors[index] if sweep_colors else fill_color
+        if segment is not None and 0 < fraction < 1:
+            # Intersect the progress ray with both polygon edges. Splitting the
+            # chords keeps the outline fixed even on deliberately faceted rings.
+            leading = math.sin(fraction * step_angle)
+            weight = leading / (leading + math.sin((1 - fraction) * step_angle))
+            outer_a, outer_b, inner_b = segment.points[:3]
+            inner_a = segment.points[-1]
+            outer_tip = Point(outer_a.x + weight * (outer_b.x - outer_a.x),
+                              outer_a.y + weight * (outer_b.y - outer_a.y))
+            inner_tip = Point(inner_a.x + weight * (inner_b.x - inner_a.x),
+                              inner_a.y + weight * (inner_b.y - inner_a.y))
+            paint(name, _ring_wedge(outer_a, outer_tip, inner_tip, inner_a), fill)
+            remaining = _ring_wedge(outer_tip, outer_b, inner_b, inner_tip)
+            paint(name + ":remaining", remaining, track_color)
+        else:
+            paint(name, segment, fill if fraction >= 1 else track_color)
+    return nodes
 
 
 def _ring_wedge(a: Point, b: Point, inner_b: Point, inner_a: Point) -> Path2D | None:

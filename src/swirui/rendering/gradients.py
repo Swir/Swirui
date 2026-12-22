@@ -170,17 +170,25 @@ def _has_native_stop_gap(a: float, b: float) -> bool:
     return bool(right - left >= 2.0**-126)
 
 
-def _supports_track_palette(gradient: LinearGradient) -> bool:
-    start, end = gradient.start, gradient.end
+def _supports_stop_palette(stops: tuple[GradientStop, ...]) -> bool:
+    """Can the native palette represent the full sequence of stop positions?"""
     # Above the widest f32 spacing in [0, 1], stops always stay distinct.
     # At exactly that spacing, both ties can still round to the same value.
     return (
-        type(gradient) is LinearGradient and isinstance(gradient.stops, tuple)
-        and 2 <= len(gradient.stops) <= 32
+        isinstance(stops, tuple) and 2 <= len(stops) <= 32
+        and stops[0].offset >= 0 and stops[-1].offset <= 1
+        and all(b.offset - a.offset > 2.0**-24 or _has_native_stop_gap(a.offset, b.offset)
+                for a, b in zip(stops, stops[1:], strict=False))
+    )
+
+
+def _supports_track_palette(gradient: LinearGradient) -> bool:
+    start, end = gradient.start, gradient.end
+    return (
+        type(gradient) is LinearGradient
         and all(0 <= v <= 1 for v in (start.x, start.y, end.x, end.y))
         and max(abs(end.x - start.x), abs(end.y - start.y)) >= 1e-5
-        and all(b.offset - a.offset > 2.0**-24 or _has_native_stop_gap(a.offset, b.offset)
-                for a, b in zip(gradient.stops, gradient.stops[1:], strict=False))
+        and _supports_stop_palette(gradient.stops)
     )
 
 

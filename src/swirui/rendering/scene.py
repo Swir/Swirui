@@ -6,9 +6,13 @@ import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from .affine import Affine2D
 from .geometry import Color, CornerRadius, Path2D, Point, Rect
+
+if TYPE_CHECKING:
+    from .gradients import GradientStop
 
 _MAX_BACKDROP_BLUR_RADIUS = 64.0
 _IDENTITY_TRANSFORM = Affine2D()
@@ -514,6 +518,8 @@ class _RingWedge(SceneNode):
     # Relative thickness survives visual scaling of the entire subtree.
     ring: tuple[Color, Color, float, float, int] | None = None
     sweep: tuple[Color, ...] = ()
+    # Only the first wedge needs the optional, unsampled color scale.
+    sweep_stops: tuple[GradientStop, ...] = ()
 
 
 @dataclass(slots=True)
