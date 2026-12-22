@@ -326,12 +326,13 @@ class WgpuRenderer(_BaseWgpuRenderer):
                 path_segments.append([])
                 continue
 
-            self._append_node(
+            clip = self._visible_clip(scene.width, scene.height, inherited_clip)
+            if clip is None or node.bounds.intersection(clip) is None:
+                continue
+            self._append_visible_node(
                 node,
                 effective_opacity,
-                inherited_clip,
-                scene.width,
-                scene.height,
+                clip,
                 scale,
                 rectangle_segments[-1],
                 text_segments[-1],
@@ -372,23 +373,18 @@ class WgpuRenderer(_BaseWgpuRenderer):
     def _backdrop_cache_key(window: Window) -> int:
         return id(window)
 
-    def _append_node(
+    def _append_visible_node(
         self,
         node: SceneNode,
         effective_opacity: float,
-        inherited_clip: Rect | None,
-        scene_width: float,
-        scene_height: float,
+        clip: Rect,
         scale: float,
         rectangles: list[RectangleInstance],
         texts: list[TextInstance],
         images: list[ImageInstance],
         paths: list[ShapeVertex],
     ) -> None:
-        clip = self._visible_clip(scene_width, scene_height, inherited_clip)
-        if clip is None or node.bounds.intersection(clip) is None:
-            return
-
+        """Pack a node after the caller has checked its viewport and parent clip."""
         if node.kind in (SceneNodeKind.GROUP, SceneNodeKind.RECTANGLE):
             if node.fill is None or node.bounds.width <= 0.0 or node.bounds.height <= 0.0:
                 return

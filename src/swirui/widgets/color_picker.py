@@ -805,6 +805,10 @@ class ColorPicker(Widget):
     def _drag_changed(self) -> None:
         """Allow a preview to react to a gesture even when the color stays the same."""
 
+    def _drag_moved(self, previous: Point, *, channels_changed: bool) -> None:
+        """Handle pointer motion separately from changes in drag state or speed."""
+        self._drag_changed()
+
     def _set_drag_fine(self, fine: bool) -> bool:
         channel, previous, track = self._drag_channel, self._drag_position, self._drag_track
         if channel is None or previous is None or track is None or fine == self._drag_fine:
@@ -835,9 +839,14 @@ class ColorPicker(Widget):
         changed = self._set_drag_fine(platform.shift)
         self._drag_position = position
         self._drag_track = track
+        before = self._hue, self._saturation, self._value, self._alpha
         self._drag_to(channel, track, platform.x, platform.y, event)
-        if self._drag_channel is not None and (changed or position != previous):
-            self._drag_changed()
+        if self._drag_channel is not None:
+            if changed:
+                self._drag_changed()
+            elif position != previous:
+                after = self._hue, self._saturation, self._value, self._alpha
+                self._drag_moved(previous, channels_changed=before != after)
 
     def _end_drag(self) -> None:
         if self._drag_channel is None:

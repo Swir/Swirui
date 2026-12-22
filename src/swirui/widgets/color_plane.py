@@ -253,10 +253,18 @@ class ColorPlane(ColorPicker):
         if self.drag_preview:
             self.invalidate(reason="drag_preview")
 
-    def _preview_bounds(self, plane: Rect) -> Rect | None:
+    def _drag_moved(self, previous: Point, *, channels_changed: bool) -> None:
+        # Channel changes already invalidate the scene, even for gray or black.
+        # With the handle fixed, only a pointer collision can move the readout.
+        if self.drag_preview and not channels_changed:
+            plane = self.plane_bounds()
+            if self._preview_bounds(plane, previous) != self._preview_bounds(plane):
+                self.invalidate(reason="drag_preview")
+
+    def _preview_bounds(self, plane: Rect, pointer: Point | None = None) -> Rect | None:
         """Prefer the area above the handle. Protect the pointer during fine drags too."""
         center = self._handle(plane)
-        pointer = self._drag_position or center
+        pointer = pointer or self._drag_position or center
         # Use the padding around the spectrum without crossing into the strips.
         left, top = plane.x - 7, plane.y - 7
         right, bottom = plane.right + 7, plane.bottom + 7

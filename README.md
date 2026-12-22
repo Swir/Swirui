@@ -247,6 +247,15 @@ the GPU can draw directly. Inspecting `node.children` or walking the scene
 with `scene.walk()` builds those portable layers on demand. To keep drag
 handlers lightweight, read the control's value from its change event.
 
+In Halo Lab, drag the color handle past a corner of the field and then
+back in. Pointer capture stays active. Once the color and preview stop
+changing, `ColorPlane` skips further scene rebuilds until the display
+changes. You can still press Shift for fine adjustments outside the field.
+
+The ordered wgpu renderer also draws separated labels and control
+backgrounds in fewer passes. It keeps overlapping elements in paint order
+and preserves the boundary where glass samples the scene behind it.
+
 Use `ui.AngleDial(bounds=Rect(0, 0, 160, 160), value=45)` in your own app.
 Its `changed` event reports `old_value` and `value` in whole degrees clockwise
 from the right. Arrow keys move one degree and Page Up/Down move ten.

@@ -46,6 +46,29 @@ _RANK = {
 }
 
 
+def _clear_of_text(bounds: Rect, scale: float, texts: list[TextInstance]) -> bool:
+    """Only move a rectangle ahead of labels it cannot cover on the GPU."""
+    # Keep the work bounded even for a text editor with thousands of lines.
+    if len(texts) > 32:
+        return False
+    x, y = bounds.x * scale, bounds.y * scale
+    w, h = bounds.width * scale, bounds.height * scale
+    # Glyphon rounds the text clip to whole pixels. Reserve two physical pixels
+    # for rounding and f32 vertex arithmetic, and decline extreme coordinates.
+    limit = 2**20
+    if not (-limit <= x <= limit and -limit <= y <= limit and w <= limit and h <= limit):
+        return False
+    left, top, right, bottom = x - 2, y - 2, x + w + 2, y + h + 2
+    for text in texts:
+        base = text[0] if len(text) == 2 else text
+        tx, ty, tw, th = base[1:5]
+        if not (-limit <= tx <= limit and -limit <= ty <= limit and tw <= limit and th <= limit):
+            return False
+        if tx <= right and ty <= bottom and tx + tw >= left and ty + th >= top:
+            return False
+    return True
+
+
 def _has_f32_area(edges: ClipRect) -> bool:
     # Adjacent clip edges can collapse to the same native coordinate during animation.
     left, top, right, bottom = edges
@@ -66,8 +89,8 @@ class WgpuRenderer(_AffineTextRenderer):
     """Split batches only when their fixed primitive order would change the scene.
 
     The native batch paints rectangles, paths, images and text in that order.
-    A later rectangle must therefore start a fresh segment after a path/image/text.
-    None boundaries preserve the offscreen target without blurring it; actual
+    A later rectangle can batch with earlier labels if their pixels cannot overlap.
+    None boundaries preserve the offscreen target without blurring it. Actual
     backdrop boundaries still composite glass. Unchanged frames reuse native output.
 
     Older native modules and affine scenes retain their established rendering path.
@@ -159,6 +182,9 @@ class WgpuRenderer(_AffineTextRenderer):
             images.append([])
             paths.append([])
 
+        viewport = Rect(0.0, 0.0, scene.width, scene.height)
+        previous_clip: Rect | None = None
+        clip: Rect | None = viewport
         for node, opacity, inherited_clip in scene._walk_for_renderer(compact):
             bounds = node.bounds
             effect = None
@@ -199,25 +225,40 @@ class WgpuRenderer(_AffineTextRenderer):
                 if ring is None:
                     continue
                 sweep = node.sweep
-            clip = self._visible_clip(scene.width, scene.height, inherited_clip)
-            if clip is None or bounds.intersection(clip) is None:
+            if (node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP)
+                    and node.fill is None and gradient is None):
+                continue
+            # Siblings normally share the same immutable clip. Resolve it once.
+            if inherited_clip is not previous_clip:
+                previous_clip = inherited_clip
+                clip = viewport if inherited_clip is None else viewport.intersection(inherited_clip)
+            if clip is None:
                 continue
             if node.kind is SceneNodeKind.BACKDROP_BLUR:
-                visible = node.bounds.intersection(clip)
-                assert visible is not None
+                visible = bounds.intersection(clip)
+                if visible is None:
+                    continue
                 split(self._backdrop_region(node, visible, window.scale))
                 previous_rank = -1
                 continue
-            if (node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP)
-                    and node.fill is None and gradient is None):
+            # Ordinary instances retain their original geometry. Only the shader
+            # needs the clip, so avoid allocating a throwaway intersection per node.
+            if (min(bounds.right, clip.right) <= max(bounds.x, clip.x)
+                    or min(bounds.bottom, clip.bottom) <= max(bounds.y, clip.y)):
                 continue
             analytic = (ring is not None or gradient is not None or silk is not None
                         or field is not None)
             rank = 0 if analytic else _RANK[node.kind]
             if rank < previous_rank:
-                split(None)
                 needs_ordering = True
-            previous_rank = rank
+                if (rank != 0 or paths[-1] or images[-1]
+                        or not _clear_of_text(bounds, window.scale, texts[-1])):
+                    split(None)
+                    previous_rank = rank
+                # Otherwise the labels are still painted last in this segment.
+                # Check subsequent rectangles against all of them as well.
+            else:
+                previous_rank = rank
             if effect is not None:
                 needs_ordering = True
                 scale = window.scale
@@ -319,12 +360,10 @@ class WgpuRenderer(_AffineTextRenderer):
                 # Tuple concatenation loses the fixed prefix in the inferred type.
                 rectangles[-1].append(cast(RingInstance, header + colors))
                 continue
-            self._append_node(
+            self._append_visible_node(
                 node,
                 opacity,
-                inherited_clip,
-                scene.width,
-                scene.height,
+                clip,
                 window.scale,
                 rectangles[-1],
                 texts[-1],
