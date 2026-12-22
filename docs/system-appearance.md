@@ -32,16 +32,32 @@ appearance = ThemeController(
 Only one controller may own a window at a time. Replace its pair with
 `appearance.set_themes(light=..., dark=...)`, or call `appearance.close()` before
 attaching another controller. While attached, the controller owns `window.root.theme`;
-use its mode/pair API instead of assigning that root theme directly. Local child
+use its mode, pair or override API to update the root. Local child
 themes and explicit widget overrides keep their existing precedence.
+
+## Preview a named theme
+
+Set `appearance.override_theme = picker.selected_theme` to pin a variant.
+You can also pass `override_theme=` when attaching the controller. While
+pinned, the controller still tracks system appearance, changes of mode and
+replacement light/dark pairs. Set `appearance.override_theme = None` to
+resume the current mode with the latest pair.
+
+Pass an `AnimationController` as `animations=` for smooth changes. If you
+change your mind mid-transition, the next one starts from the displayed
+frame. Glass and acrylic share one backdrop blur while the acrylic light
+and grain fade. A local surface style keeps its own material. If either
+theme requests reduced motion, the new theme appears immediately.
+See the [runnable example](theme-packages.md#switch-variants-in-your-app).
 
 ## Availability and lifecycle
 
 `system_scheme` is the last detected `ColorScheme.LIGHT` / `ColorScheme.DARK`, or
-`None` when no preference is available. `effective_scheme` and `effective_theme`
-report the applied choice. In system mode, an unavailable preference uses the
-configured `fallback` (dark by default). Manual mode always wins. The fallback
-can also be changed at runtime.
+`None` when no preference is available. `effective_scheme` follows the manual
+mode or the system preference, even with a pinned theme. In system mode,
+an unavailable preference uses the configurable `fallback` (dark by default).
+`effective_theme` gives the target theme, including any override. During
+animation, read `window.root.theme` for the frame currently on screen.
 
 The controller responds to initial native binding, appearance notifications and
 root replacement. Root theme updates and dependent `changed` observers run in one

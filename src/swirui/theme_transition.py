@@ -10,7 +10,7 @@ from .animation import AnimationStatus, Easing, Tween, ease_in_out_cubic
 from .card_lighting import CardLighting
 from .rendering.geometry import Color, linear_contrast_ratio, mix_linear_colors
 from .surface_style import SurfaceStyle
-from .theme import ButtonStyle, ColorRole, Palette, Theme
+from .theme import ButtonStyle, ColorRole, Palette, Theme, _MaterialFrame
 
 _ROLES = tuple(cast(ColorRole, item.name) for item in fields(Palette))
 _TEXT_BACKGROUNDS = {
@@ -107,7 +107,9 @@ def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle |
 
 def _mix_material(source: SurfaceStyle | None, target: SurfaceStyle | None,
                   progress: float) -> SurfaceStyle | None:
-    if source is None or target is None or source.kind != target.kind or source == target:
+    if source is None or target is None or source == target:
+        return source
+    if source.kind != target.kind and "solid" in (source.kind, target.kind):
         return source
 
     def blend(start: float, end: float) -> float:
@@ -116,7 +118,7 @@ def _mix_material(source: SurfaceStyle | None, target: SurfaceStyle | None,
             return start + (end - start) * progress
         return end + (start - end) * (1 - progress)
 
-    return replace(
+    style = replace(
         source,
         blur_radius=blend(source.blur_radius, target.blur_radius),
         tint_opacity=blend(source.tint_opacity, target.tint_opacity),
@@ -130,6 +132,17 @@ def _mix_material(source: SurfaceStyle | None, target: SurfaceStyle | None,
         tilt_x=blend(source.tilt_x, target.tilt_x),
         tilt_y=blend(source.tilt_y, target.tilt_y),
     )
+    return source if style == source else style
+
+
+def _overlay(theme: Theme) -> tuple[float, int] | None:
+    """Read what is actually on screen, including a partially faded overlay."""
+    style = theme.surface_style
+    if not style or style.kind == "solid":
+        return None
+    if isinstance(theme, _MaterialFrame):
+        return theme.acrylic_amount, theme.acrylic_samples
+    return float(style.kind == "acrylic"), style.grain_samples
 
 
 class ThemeTransition:
@@ -140,6 +153,7 @@ class ThemeTransition:
     Different stop counts use shared offsets or switch at completion if more
     than 32 would be needed. Card lighting fades in and out in place. Between
     two active lights, the glow or bloom profile switches at completion.
+    Glass and acrylic share one blur. The luminosity and grain fade over it.
     Font families, material kinds and discrete layer/grain counts switch at completion.
     Endpoints are the exact authored Theme objects. Either endpoint requesting
     reduced motion makes the transition immediate. By default, opaque text
@@ -157,6 +171,10 @@ class ThemeTransition:
         self.protect_text_contrast = protect_text_contrast
         self._source = {role: from_value.surface_color(role) for role in _ROLES}
         self._target = {role: to_value.surface_color(role) for role in _ROLES}
+        start, end = _overlay(from_value), _overlay(to_value)
+        self._overlay: tuple[float, float, int] | None = None
+        if start and end and start[0] != end[0]:
+            self._overlay = start[0], end[0], start[1] if start[0] else end[1]
         # Validate duration even when reduced motion will make it instantaneous.
         self._tween = Tween(0, 1, duration, self._publish, easing=easing, on_complete=on_complete)
         if from_value.reduced_motion or to_value.reduced_motion:
@@ -212,7 +230,14 @@ class ThemeTransition:
                   + progress * self.to_value.control_radius)
         style = _mix_material(self.from_value.surface_style, self.to_value.surface_style, progress)
         light = _mix_lighting(self.from_value.card_lighting, self.to_value.card_lighting, progress)
-        self.update(replace(self.from_value, palette=palette, control_radius=radius,
-                            surface_style=style, card_lighting=light,
-                            button_style=_mix_buttons(self.from_value, self.to_value, progress),
-                            motion_duration=self.to_value.motion_duration))
+        theme = replace(self.from_value, palette=palette, control_radius=radius,
+                        surface_style=style, card_lighting=light,
+                        button_style=_mix_buttons(self.from_value, self.to_value, progress),
+                        motion_duration=self.to_value.motion_duration)
+        if self._overlay:
+            start, end, samples = self._overlay
+            theme = _MaterialFrame(
+                **{f.name: getattr(theme, f.name) for f in fields(Theme)},
+                acrylic_amount=start + (end - start) * progress, acrylic_samples=samples,
+            )
+        self.update(theme)

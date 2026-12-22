@@ -110,6 +110,7 @@ class FocusApp(ui.App):
         self.note = ui.Label("", bounds=BOX, font_size=16, color=Color(1, 1, 1),
                              clip_to_bounds=True, min_font_size=13, vertical_align="center")
         self.animations = ui.AnimationController(self, self.window)
+        self.theme_controller = None
         self.language_switch = ui.SegmentedControl(
             tuple(code.upper() for code in self.strings.languages), bounds=BOX,
             selected_index=self.strings.languages.index(language), animations=self.animations,
@@ -243,11 +244,38 @@ class FocusApp(ui.App):
             active = self.variant_picker if custom else self.light
             self.window.focus_component(active if self.window.can_focus(active) else self.refresh)
 
+    def enable_theme_motion(self):
+        """Share the controls' animation clock with live palette changes."""
+        if self.theme_controller is None:
+            self.theme_controller = ui.ThemeController(
+                self.window, animations=self.animations, override_theme=self.root.theme,
+            )
+            self.root.on("theme_changed", self._follow_theme)
+            self.window.on("closed", self._close_theme_motion)
+        return self.theme_controller
+
+    def _follow_theme(self, _event):
+        # Sample the displayed palette once, within the root's theme transaction.
+        if self.gradient.checked:
+            self.recolor_ring()
+
+    def _close_theme_motion(self, _event=None):
+        controller = self.theme_controller
+        if controller is not None:
+            self.theme_controller = None
+            self.root.off("theme_changed", self._follow_theme)
+            self.window.off("closed", self._close_theme_motion)
+            controller.close()
+
     def appearance(self, _event=None):
         if self.syncing_variants:
             return
-        self.root.theme = self.package.themes[self.variant_key()]
-        self.recolor_ring()
+        target = self.package.themes[self.variant_key()]
+        if self.theme_controller is not None:
+            self.theme_controller.override_theme = target
+        else:
+            self.root.theme = target
+            self.recolor_ring()
 
     def recolor_ring(self, _event=None):
         if not self.gradient.checked:
@@ -376,6 +404,8 @@ class FocusApp(ui.App):
         with ExitStack() as cleanup:
             cleanup.callback(self.stop)
             cleanup.callback(self.animations.dispose)
+            self.enable_theme_motion()
+            cleanup.callback(self._close_theme_motion)
             feedback = ui.SurfaceInteraction(self.animations, self.card, tilt_degrees=10)
             cleanup.callback(feedback.dispose)
             return self.run()

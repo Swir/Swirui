@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
@@ -82,6 +82,8 @@ class SurfaceStyle:
             raise ValueError("Glass and acrylic blur_radius must be greater than zero.")
 
     def to_scene_node(self, key: str, bounds: Rect, theme: Theme) -> SceneNode:
+        from .theme import _MaterialFrame
+
         root = SceneNode(key, SceneNodeKind.GROUP, bounds, hit_testable=False)
         if bounds.width <= 0 or bounds.height <= 0:
             return root
@@ -124,7 +126,10 @@ class SurfaceStyle:
             tint = Color(tint.r, tint.g, tint.b, tint.a * self.tint_opacity)
             border = Color(border.r, border.g, border.b, border.a * self.border_opacity)
             material: FrostedGlass | Acrylic
-            if self.kind == "glass":
+            blend = (
+                theme if isinstance(theme, _MaterialFrame) and self is theme.surface_style else None
+            )
+            if self.kind == "glass" and blend is None:
                 material = FrostedGlass(
                     blur_radius=self.blur_radius, tint=tint, border_color=border,
                     border_width=border_width, corner_radius=radius,
@@ -133,8 +138,17 @@ class SurfaceStyle:
                 material = Acrylic(
                     blur_radius=self.blur_radius, tint=tint, border_color=border,
                     border_width=border_width, corner_radius=radius,
-                    grain_samples=self.grain_samples,
+                    grain_samples=blend.acrylic_samples if blend else self.grain_samples,
                 )
+                if blend:
+                    amount = blend.acrylic_amount
+                    material = replace(
+                        material,
+                        luminosity=material.luminosity.with_alpha(material.luminosity.a * amount),
+                        grain_color=material.grain_color.with_alpha(
+                            material.grain_color.a * amount
+                        ),
+                    )
             face = material.to_scene_node(f"{key}:material", bounds, z_index=-20)
             if self.reflection:
                 lighting = (self.reflection, self.tilt_x / 35, self.tilt_y / 35)

@@ -320,6 +320,14 @@ up to 32 named variants. Left and Right step through them. Home and End
 select the first and last. `ThemePackage.with_variant()` validates only
 the edited theme during a color drag. Saving still checks the whole package.
 
+In the development checkout, open Focus with Chroma and switch from Pearl
+to Tide. The timer keeps running as the ring changes color and the acrylic
+light and grain fade into glass. Press an arrow key mid-transition to
+change direction. Choose **EN** or **PL** in the footer, or start with
+`--lang en` or `--lang pl`. For an embedded `FocusApp`, call
+`enable_theme_motion()` to opt in. In your own app, use
+[`ThemeController.override_theme`](docs/system-appearance.md#preview-a-named-theme).
+
 **Offer a language choice in your own app.** Connect [`SegmentedControl`
 and `Translations`](docs/languages.md) to update labels, validation messages
 and accessible names together. The selector supports arrow keys, Home, End

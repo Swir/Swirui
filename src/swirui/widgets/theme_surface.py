@@ -5,7 +5,7 @@ from dataclasses import replace
 from swirui.core import AccessibilityRole
 from swirui.rendering import Color, CornerRadius, LinearGradient, Point, Rect, SceneNode
 from swirui.surface_style import SurfaceStyle
-from swirui.theme import FUTURE_DARK, Theme
+from swirui.theme import FUTURE_DARK, Theme, _MaterialFrame
 
 from .base import Widget
 
@@ -69,6 +69,13 @@ class ThemeSurface(Widget):
                 tilt_x=max(-35, min(35, style.tilt_x + tilt_x)),
                 tilt_y=max(-35, min(35, style.tilt_y + tilt_y)),
             )
+        if isinstance(theme, _MaterialFrame):
+            if self.style is not None:
+                # Even a local override identical to the root style stays local.
+                theme = theme.without_overlay()
+            elif progress:
+                # The derived hover style still inherits the animated material.
+                theme = replace(theme, surface_style=style)
         node = style.to_scene_node(self.key, self.bounds, theme)
         # Only the opt-in container receives input; decorative planes never do.
         node.hit_testable = self._interaction_enabled and self.enabled

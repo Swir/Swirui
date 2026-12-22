@@ -299,6 +299,17 @@ class Theme:
         ))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _MaterialFrame(Theme):
+    """In-flight overlay for a glass/acrylic blend, outside the package schema."""
+
+    acrylic_amount: float
+    acrylic_samples: int
+
+    def without_overlay(self) -> Theme:
+        return Theme(**{item.name: getattr(self, item.name) for item in fields(Theme)})
+
+
 DEFAULT_THEME = Theme()
 FUTURE_DARK = DEFAULT_THEME
 FUTURE_LIGHT = Theme(

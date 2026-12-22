@@ -54,7 +54,7 @@ panel = ui.Panel(bounds=Rect(0, 0, 460, 240), theme=picker.selected_theme)
 sample = ui.Button("Next theme", text_align="center", bounds=Rect(105, 125, 250, 60))
 
 def apply_variant(event):
-    panel.theme = picker.selected_theme
+    appearance.override_theme = picker.selected_theme
 
 def advance(event):
     index = picker.keys.index(picker.selected_key)
@@ -64,6 +64,11 @@ picker.on("changed", apply_variant)
 sample.on("click", advance)
 panel.add(picker, sample)
 ui.mount(window, panel)
+clock = ui.AnimationController(app, window)
+appearance = ui.ThemeController(
+    window, animations=clock, override_theme=picker.selected_theme,
+)
+window.on("closed", lambda _: clock.dispose())
 app.run()
 ```
 
@@ -90,11 +95,12 @@ style = ui.ButtonStyle(("#63E5ED", "#80FFBB", "#C2CDFF"), angle=25, gloss=.6)
 edited = replace(picker.selected_theme, button_style=style)
 looks = picker.package.with_variant(key, edited)
 picker.set_package(looks, keys=picker.keys, selected_key=key)
-panel.theme = picker.selected_theme
+appearance.override_theme = picker.selected_theme
 ```
 
 Refreshing swatches under the same key does not emit another selection
-event. Assign the edited theme to the target panel in the same update.
+event. Update the controller in the same operation. Set
+`appearance.override_theme = None` to return to the system appearance.
 Calling `set_package(looks)` without options restores the full list and
 selects the package default. A failed replacement leaves the picker intact.
 
