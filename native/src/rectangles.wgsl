@@ -165,26 +165,123 @@ fn progress_ring(input: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage);
 }
 
+// Project a square pixel onto the gradient axis. In units of its longer
+// projection the footprint has width 1 + skew, with two linear shoulders
+// of width skew and a flat middle. For an axis-aligned ramp it is a box.
+fn pixel_density(x: f32, skew: f32) -> f32 {
+    if skew == 0.0 { return 1.0; }
+    if x < skew { return x / skew; }
+    if x <= 1.0 { return 1.0; }
+    return saturate(1.0 - (x - 1.0) / skew);
+}
+
+fn associated(c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+// Integrate one visible part of a stop interval. Keep straight RGBA
+// interpolation inside the ramp, but average premultiplied light across
+// the pixel. Simpson's rule is exact here: RGB * alpha * density is cubic
+// at most between the two shoulders and on each shoulder.
+fn gradient_area(
+    lo: f32, hi: f32, first: vec4<f32>, last: vec4<f32>, skew: f32,
+) -> vec4<f32> {
+    var area = vec4<f32>(0.0);
+    var x = lo;
+    var a = first;
+    var w = pixel_density(lo, skew);
+    for (var part = 0u; part < 3u; part++) {
+        var y = hi;
+        if x < skew {
+            y = min(hi, skew);
+        } else if x < 1.0 {
+            y = min(hi, 1.0);
+        }
+        let v = pixel_density(y, skew);
+        let b = mix(first, last, (y - lo) / (hi - lo));
+        let mid = associated((a + b) * 0.5);
+        area += (y - x) / 6.0 * (w * associated(a) + 2.0 * (w + v) * mid + v * associated(b));
+        if y >= hi { break; }
+        x = y;
+        a = b;
+        w = v;
+    }
+    return area;
+}
+
+// Only pixels that straddle a stop need integration. Start at the first
+// intersected segment and include the constant tails outside the ramp.
+fn filtered_track(base: u32, end: u32, t: f32, unit: f32, skew: f32) -> vec4<f32> {
+    let span = 1.0 + skew;
+    let radius = 0.5 * span;
+    var offset = palette[base].x;
+    var color = palette[base + 1u];
+    var lo = clamp((offset - t) / unit + radius, 0.0, span);
+    var sum = vec4<f32>(0.0);
+    if lo > 0.0 {
+        sum = gradient_area(0.0, lo, color, color, skew);
+    }
+    for (var i = base + 2u; i < end; i += 2u) {
+        let next = palette[i].x;
+        let other = palette[i + 1u];
+        let hi = clamp((next - t) / unit + radius, 0.0, span);
+        if hi > lo {
+            let range = next - offset;
+            let start = saturate(((t - offset) - unit * radius) / range);
+            let finish = saturate(((t - offset) + unit * radius) / range);
+            sum += gradient_area(lo, hi, mix(color, other, start), mix(color, other, finish), skew);
+            lo = hi;
+        }
+        if hi >= span { break; }
+        offset = next;
+        color = other;
+    }
+    if lo < span {
+        sum += gradient_area(lo, span, color, color, skew);
+    }
+    return vec4<f32>(sum.rgb / max(sum.a, 0.000001), saturate(sum.a));
+}
+
 // The instance spans the full track. Clipping reveals a portion of the same
-// gradient as either endpoint moves. Match the retained straight RGBA mix.
+// gradient as either endpoint moves. Derive the footprint from physical
+// size, since derivatives are unavailable after the nonuniform clip.
 fn track_gradient(input: VertexOutput) -> vec4<f32> {
     let uv = input.local / input.size;
     let axis = input.color.zw - input.color.xy;
-    let t = dot(uv - input.color.xy, axis) / dot(axis, axis);
+    let length_squared = dot(axis, axis);
+    let t = dot(uv - input.color.xy, axis) / length_squared;
+    let projection = abs(axis / input.size) / length_squared;
+    let unit = max(max(projection.x, projection.y), 1e-30);
+    let ratio = min(projection.x, projection.y) / unit;
+    // A shoulder narrower than float precision at the far edge collapses.
+    let skew = select(ratio, 0.0, ratio < 0.000001);
+    let extent = 0.5 * (1.0 + skew) * unit;
     let base = u32(input.material.w - 2.0);
-    let count = u32(input.material.z);
+    let end = base + 2u * u32(input.material.z);
     var offset = palette[base].x;
     var color = palette[base + 1u];
-    for (var i = 1u; i < count; i++) {
-        let index = base + 2u * i;
-        let next_offset = palette[index].x;
-        let next_color = palette[index + 1u];
-        if t <= next_offset {
-            let fraction = saturate((t - offset) / (next_offset - offset));
-            return mix(color, next_color, fraction);
+    if t - offset <= -extent { return color; }
+    for (var i = base + 2u; i < end; i += 2u) {
+        let next = palette[i].x;
+        if t - next < extent {
+            if t - offset >= extent && t - next <= -extent {
+                let other = palette[i + 1u];
+                let fraction = saturate((t - offset) / (next - offset));
+                let center = mix(color, other, fraction);
+                if color.a == other.a || center.a <= 0.0 { return center; }
+                // Inside one interval a center sample is exact for linear
+                // channels. The product RGB * alpha also needs the variance
+                // of the ramp parameter across a unit square.
+                let slope = projection / (next - offset);
+                let variance = dot(slope, slope) / 12.0;
+                let delta = other - color;
+                let correction = delta.rgb * delta.a * (variance / center.a);
+                return vec4<f32>(center.rgb + correction, center.a);
+            }
+            return filtered_track(i - 2u, end, t, unit, skew);
         }
-        offset = next_offset;
-        color = next_color;
+        offset = next;
+        color = palette[i + 1u];
     }
     return color;
 }

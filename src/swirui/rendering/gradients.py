@@ -20,6 +20,7 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from struct import pack, unpack
 
 from .geometry import Color, CornerRadius, Path2D, Point, Rect, rounded_rectangle_outline
 from .scene import SceneNode, SceneNodeKind
@@ -162,16 +163,23 @@ class _GradientFace(SceneNode):
     light: float = 0.0
 
 
+def _has_native_stop_gap(a: float, b: float) -> bool:
+    # Subtract the same rounded values the shader receives. Opposite signed
+    # zeros compare equal and GPU arithmetic can flush subnormal gaps to zero.
+    left, right = unpack("ff", pack("ff", a, b))
+    return bool(right - left >= 2.0**-126)
+
+
 def _supports_track_palette(gradient: LinearGradient) -> bool:
     start, end = gradient.start, gradient.end
-    # The native record uses normalized f32 endpoints and strictly increasing
-    # stop offsets. Leave near-coincident values on the double-precision path.
+    # Above the widest f32 spacing in [0, 1], stops always stay distinct.
+    # At exactly that spacing, both ties can still round to the same value.
     return (
         type(gradient) is LinearGradient and isinstance(gradient.stops, tuple)
         and 2 <= len(gradient.stops) <= 32
         and all(0 <= v <= 1 for v in (start.x, start.y, end.x, end.y))
         and max(abs(end.x - start.x), abs(end.y - start.y)) >= 1e-5
-        and all(b.offset - a.offset >= 1e-6
+        and all(b.offset - a.offset > 2.0**-24 or _has_native_stop_gap(a.offset, b.offset)
                 for a, b in zip(gradient.stops, gradient.stops[1:], strict=False))
     )
 

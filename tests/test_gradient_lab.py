@@ -484,6 +484,34 @@ def test_custom_variants_keep_edits_stops_and_undo_per_key(lab, tmp_path, monkey
     ).with_variant("ember", replace(package.themes["ember"], button_style=ember))
 
 
+def test_facet_can_edit_either_side_of_a_highlight_without_rounding(lab, tmp_path, monkeypatch):
+    demo, _ = lab
+    source = Path(__file__).parents[1] / "examples/themes/facet.swirui-theme.json"
+    package = ui.ThemePackage.load(source)
+    _open_lab(demo, package, tmp_path, monkeypatch)
+    editor, picker = demo["editor"], demo["variant_picker"]
+    for variant in ("jade", "amber"):
+        picker.selected_key = variant
+        original = editor.value
+        assert original.offsets[2:4] == (.202, .2020005)
+        assert demo["preview"].gradient_label_contrast >= 4.5
+        for index in (2, 3):
+            box = editor.swatch_bounds(index)
+            window = demo["window"]
+            for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+                window._apply_platform_event(PlatformEvent(
+                    kind, window.native_handle, x=(box.x + box.width / 2) * window.scale,
+                    y=(box.y + box.height / 2) * window.scale, button=PointerButton.LEFT,
+                ))
+            assert editor.selected_index == index
+            editor.selected_color = "#F8EECC"
+            assert editor.value.offsets == original.offsets
+            assert editor.value.colors[5 - index] == original.colors[5 - index]
+            demo["undo"].emit("click")
+            assert editor.value == original
+    assert picker.package == package
+
+
 def test_only_gradient_variants_are_editable_even_with_a_plain_default(lab, tmp_path, monkeypatch):
     demo, pair = lab
     pack = ui.ThemePackage("Mixed", {"print": ui.FUTURE_LIGHT, "tint": pair.default}, "print")

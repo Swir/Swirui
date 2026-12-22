@@ -381,6 +381,45 @@ def test_gradient_bar_omits_clip_that_collapses_at_native_precision():
     assert paths == [[]]
 
 
+def test_dense_angled_button_keeps_all_32_stops_and_gloss_in_one_track():
+    renderer = WgpuRenderer(native_module=SimpleNamespace(
+        supports_gradient_tracks=True, supports_button_gloss=True,
+    ))
+    offsets = tuple(.4 + i * 1e-6 for i in range(32))
+    gradient = LinearGradient.from_srgb_hex(
+        *(f"#{255 - i * 7:02X}{32 + i * 7:02X}BD" for i in range(32)),
+        angle=24, offsets=offsets,
+    )
+    button = Button("Prism", bounds=Rect(20, 20, 160, 64), fill_gradient=gradient, gloss=.75)
+    scene = Scene(200, 120, button.build_scene_node())
+    payload = renderer._ordered_payload(Window(), scene).payload
+    assert payload is not None
+    rectangles, _, _, paths, _ = payload
+    assert not any(paths)
+    face, = (record for batch in rectangles for record in batch)
+    assert face[16:20] == (.75, 0, 32, 3)
+    assert face[20::8] == offsets
+
+
+@pytest.mark.parametrize(("a", "b", "native"), [
+    (.5 - 2.0**-25, .5, True),  # Adjacent f32 values below the power of two.
+    (.75 - 2.0**-25, .75 + 2.0**-25, False),  # Two ties round to the same even f32.
+    (-0., 2.0**-151, False),  # Signed zero and a positive value rounding to zero.
+    (2.0**-126, 2.0**-126 + 2.0**-149, False),  # Normal stops, subnormal gap.
+    (-0., 2.0**-126, True),
+])
+def test_gradient_dispatch_uses_the_gap_after_native_rounding(a, b, native):
+    renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))
+    gradient = LinearGradient.from_srgb_hex("#000000", "#00FFFF", "#FFFFFF", offsets=(a, b, 1.))
+    scene = _scene()
+    scene.root.children[0] = ProgressBar(
+        bounds=Rect(0, 0, 180, 24), value=100, fill_gradient=gradient,
+    ).build_scene_node()
+    rectangles, _, _, paths, _ = renderer._ordered_payload(Window(), scene).payload
+    assert any(len(r) > 20 for batch in rectangles for r in batch) is native
+    assert any(paths) is not native
+
+
 @pytest.mark.parametrize("count", [2, 32])
 def test_slider_tracks_share_the_full_scale_but_clip_at_their_handles(count):
     renderer = WgpuRenderer(native_module=SimpleNamespace(supports_gradient_tracks=True))

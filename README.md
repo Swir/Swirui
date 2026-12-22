@@ -343,6 +343,18 @@ python examples/gradient_lab.py examples/themes/spectra.swirui-theme.json
 For purely decorative shapes, [`theme.decorative_color("warning")`](docs/theme-packages.md#decorative-colors)
 keeps the original color blend while text contrast protection is active.
 
+**Cut a sharp reflection into a button.** Open [Facet](examples/themes/facet.swirui-theme.json)
+in Gradient Lab. The third and fourth swatches sit almost on top of each
+other at 20.2%. Pick either swatch to change just one side of the reflection.
+Switch between Jade and Amber to see it lean in the opposite direction.
+
+```console
+python examples/gradient_lab.py examples/themes/facet.swirui-theme.json
+python examples/aurora_focus.py examples/themes/facet.swirui-theme.json
+```
+
+![Facet in Gradient Lab with an amber glass card and sharp diagonal highlights on the buttons](docs/screenshots/facet-gradient-lab.png)
+
 **Offer a language choice in your own app.** Connect [`SegmentedControl`
 and `Translations`](docs/languages.md) to update labels, validation messages
 and accessible names together. The selector supports arrow keys, Home, End
@@ -434,12 +446,13 @@ across the slider, range, bar and ring. For unequal spacing, pass your own
 python examples/range_progress_demo.py --colors 260826 FF385F FFB530 --step 0.01
 ```
 
-On Windows, the updated wgpu renderer interpolates colors per pixel on
-`Slider`, `RangeSlider` and `ProgressBar` tracks. A wide bar stays smooth,
-and dragging the handle reveals more of the same gradient. This works with
-2–32 stops and both endpoints inside the unit square. Older renderers,
-affine scenes, nearly coincident stops or endpoints, and other gradients
-keep the portable path rendering.
+On Windows, the updated wgpu renderer smooths angled color boundaries on
+buttons and on `Slider`, `RangeSlider` and `ProgressBar` tracks. A reflection
+narrower than one pixel still contributes to its color. Dragging a handle
+reveals more of the same gradient. This works with 2–32 stops and both
+endpoints inside the unit square. Older renderers, affine scenes, axes
+that are too short and stops that merge at GPU precision keep the portable
+path rendering.
 
 ![Horizontal and diagonal gradients on three long Windows progress bars](docs/screenshots/gradient-tracks.png)
 

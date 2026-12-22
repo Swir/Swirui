@@ -189,6 +189,17 @@ Try the 18 and 19 stops in [Spectra](../examples/themes/spectra.swirui-theme.jso
 with [Focus](../examples/aurora_focus.py). Select **Gradient**, switch
 between `frost` and `solar`, and watch the two reflections change direction.
 
+For sharp highlights, try [Facet](../examples/themes/facet.swirui-theme.json).
+Its first pair of closely spaced stops uses offsets `0.202` and `0.2020005`.
+Both display as 20.2% in Gradient Lab. Use the swatches below the rail to
+edit each color separately. Saving preserves the full offsets.
+
+The ordered wgpu renderer accounts for the area of each color inside a
+physical pixel, including narrow strips and transparent edges. The same
+rule applies to glossy buttons and clipped slider or progress tracks.
+If a pair of offsets collapses to the same 32-bit float or the gap is too
+small for reliable division, the renderer uses the portable path instead.
+
 ## Decorative colors
 
 A status label sometimes needs to switch to black or white as a panel
