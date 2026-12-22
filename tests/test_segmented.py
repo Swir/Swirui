@@ -74,6 +74,53 @@ def test_programmatic_selection_is_immediate_and_exposes_the_choices():
 def test_invalid_labels(labels):
     with pytest.raises((TypeError, ValueError)):
         SegmentedControl(labels, bounds=_BOUNDS)
+    switch = SegmentedControl(("EN", "PL"), bounds=_BOUNDS)
+    with pytest.raises((TypeError, ValueError)):
+        switch.labels = labels
+    assert switch.labels == ("EN", "PL")
+
+
+def test_live_translation_refits_captions_without_restarting_selection(controls):
+    window, switch, _, clock = controls
+    window.focus_component(switch)
+    _key(window, 0x27)
+    clock.tick(.5)
+    changes = []
+    switch.on("changed", changes.append)
+    halfway = _node(switch, "thumb").bounds
+    labels = [" Tak ", "Nie"]
+    switch.labels = labels
+    labels[0] = "Yes"
+    assert switch.labels == ("Tak", "Nie") and switch.selected_index == 1
+    assert _node(switch, "thumb").bounds == halfway and clock.active_count == 1
+    assert window.focused_component is switch and not changes
+    tree = switch.accessibility_snapshot(focused=window.focused_component)
+    assert tree.focused and tree.value_text == "Nie"
+    assert [(n.name, n.checked) for n in tree.children] == [("Tak", False), ("Nie", True)]
+    texts = {node.key: node.text for node in window.scene.walk() if node.text}
+    assert (texts["language:label:0"], texts["language:label:1"]) == switch.labels
+    scene = window.scene
+    switch.labels = ["Tak", " Nie "]
+    with pytest.raises(ValueError):
+        switch.labels = ["Yes", "No", "Maybe"]
+    assert window.scene is scene and not changes
+    _key(window, 0x25)
+    assert changes[0].data == {"index": 0, "old_index": 1, "value": "Tak", "old_value": "Nie"}
+
+
+def test_pointer_hits_follow_scaled_and_translated_segment_boundary(controls):
+    window, switch, _, _ = controls
+    switch.visual_offset = Point(65, 14)
+    switch.visual_scale = 1.5
+    window._set_scale(1.5)
+    # The displayed divider is at x=131 DIPs, beyond the original right edge.
+    for x, expected in [(132, 1), (130, 0)]:
+        for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+            window._apply_platform_event(PlatformEvent(
+                kind, window.native_handle, button=PointerButton.LEFT,
+                x=x * window.scale, y=48 * window.scale,
+            ))
+        assert switch.selected_index == expected
 
 
 def test_single_tab_stop_with_visible_focus_and_arrow_navigation(controls):

@@ -28,6 +28,14 @@ from .base import Widget
 from .input import _command_edit_shortcut, _editing_key_code, _keyboard_backend
 
 ColorChannel = Literal["hue", "saturation", "value", "alpha"]
+_Harmony = Literal["analogous", "triadic", "split-complementary", "complementary", "square"]
+_HUE_OFFSETS = {
+    "analogous": (-30, 30),
+    "triadic": (-120, 120),
+    "split-complementary": (-150, 150),
+    "complementary": (180,),
+    "square": (90, 180, 270),
+}
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
@@ -94,7 +102,9 @@ def _append_tiles(root: SceneNode, fields: _TileFields | None, make: _TileFactor
     root.children.extend(make(fields is not None))
 
 
-def _defer_tiles(root: _PaintGroup, fields: _TileFields | None) -> None:
+def _defer_tiles(
+    root: _PaintGroup, fields: _TileFields | None, material: type[_ColorTile] = _ColorTile,
+) -> None:
     if not fields:
         return
     # Snapshot insertion order, including captions, handles and the focus frame.
@@ -109,7 +119,7 @@ def _defer_tiles(root: _PaintGroup, fields: _TileFields | None) -> None:
                 result.append(child)
         return result
 
-    root.defer_paint(_ColorTile, make_children)
+    root.defer_paint(material, make_children)
 
 
 def _gradient_color(channel: ColorChannel, ratio: float, hsv: Color) -> Color:
@@ -186,6 +196,7 @@ class ColorPicker(Widget):
     _disabled_text: Color
     _disabled_surface: Color
     _corner_radius: float
+    _harmony: _Harmony | None = None
 
     def __init__(
         self,
@@ -287,6 +298,24 @@ class ColorPicker(Widget):
         if not self._show_alpha:
             return rgb
         return f"{rgb}{_hex_channel(color.a):02X}"
+
+    def harmony_colors(self, scheme: _Harmony | None = None) -> tuple[Color, ...]:
+        """Return the current color and related sRGB swatches without changing selection.
+
+        With no argument use the wheel's active harmony, or a triad by default.
+        Rotate HSV hue by ±30° for analogous, ±120° for triadic, ±150° for
+        split-complementary, 180° for complementary or quarter turns for square.
+        Saturation, brightness and opacity stay fixed, including at gray and black.
+        """
+        if scheme is None:
+            scheme = self._harmony or "triadic"
+        if scheme not in _HUE_OFFSETS:
+            raise ValueError(f"Unknown color harmony {scheme!r}.")
+        return (self.value,) + tuple(
+            Color(*colorsys.hsv_to_rgb((self._hue + degrees / 360) % 1.,
+                                       self._saturation, self._value), self._alpha)
+            for degrees in _HUE_OFFSETS[scheme]
+        )
 
     def set_hex(self, value: str) -> ColorPicker:
         return self.set_color(Color.from_hex(value))
@@ -596,6 +625,9 @@ class ColorPicker(Widget):
                 yield node
 
         _append_tiles(root, fields, tiles)
+        self._append_track_handle(root, channel, track)
+
+    def _append_track_handle(self, root: SceneNode, channel: ColorChannel, track: Rect) -> None:
         thumb = self._thumb_outline(channel, track)
         # A dark outline and white center remain visible over every hue/value,
         # independently of the application's light or dark appearance.
@@ -756,13 +788,10 @@ class ColorPicker(Widget):
         if event.source is not self or event.default_prevented:
             return
         platform = _platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if (
-            not self.enabled
-            or platform is None
-            or platform.button is not PointerButton.LEFT
-            or platform.x is None
-            or platform.y is None
-        ):
+        if not self.enabled or platform is None or platform.button is not PointerButton.LEFT:
+            return
+        platform = self._inverse_visual_event(platform)
+        if platform.x is None or platform.y is None:
             return
         hit = self._channel_hit(platform.x, platform.y)
         if hit is None:
@@ -830,7 +859,10 @@ class ColorPicker(Widget):
 
     def _move_drag(self, platform: PlatformEvent, event: Event) -> None:
         channel, previous = self._drag_channel, self._drag_position
-        if not self.enabled or channel is None or previous is None or platform.x is None:
+        if not self.enabled or channel is None or previous is None:
+            return
+        platform = self._inverse_visual_event(platform)
+        if platform.x is None:
             return
         track = self.track_bounds(channel)
         if track.width <= 0 or track.height <= 0:

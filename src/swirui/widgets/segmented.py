@@ -23,6 +23,16 @@ if TYPE_CHECKING:
 _VK_LEFT, _VK_RIGHT, _VK_HOME, _VK_END = 0x25, 0x27, 0x24, 0x23
 
 
+def _normalize_labels(labels: Sequence[str]) -> tuple[str, ...]:
+    if (isinstance(labels, str) or not isinstance(labels, Sequence)
+            or any(not isinstance(label, str) for label in labels)):
+        raise TypeError("Expected a sequence of text labels.")
+    normalized = tuple(label.strip() for label in labels)
+    if len(normalized) < 2 or any(not s or len(s.splitlines()) != 1 for s in normalized):
+        raise ValueError("Provide at least two nonempty single-line labels.")
+    return normalized
+
+
 def _pill(key: str, bounds: Rect, fill: Color, inset: float = 0.0) -> SceneNode:
     box = Rect(bounds.x + inset, bounds.y + inset,
                bounds.width - 2 * inset, bounds.height - 2 * inset)
@@ -44,11 +54,7 @@ class SegmentedControl(Widget):
         key: str | None = None, opacity: float = 1.0, z_index: int = 0,
         accessible_name: str = "Options", accessible_description: str | None = None,
     ) -> None:
-        if isinstance(labels, str) or any(not isinstance(label, str) for label in labels):
-            raise TypeError("Expected a sequence of text labels.")
-        self._labels = tuple(label.strip() for label in labels)
-        if len(self._labels) < 2 or any(not s or len(s.splitlines()) != 1 for s in self._labels):
-            raise ValueError("Provide at least two nonempty single-line labels.")
+        self._labels = _normalize_labels(labels)
         self._validate_index(selected_index)
         self._selected_index = selected_index
         self._animations = animations
@@ -71,6 +77,22 @@ class SegmentedControl(Widget):
     def _validate_index(self, index: int) -> None:
         if type(index) is not int or not 0 <= index < len(self._labels):
             raise ValueError("Index must refer to an existing segment.")
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        """Replace captions in place, preserving the selection without emitting changed."""
+        return self._labels
+
+    @labels.setter
+    def labels(self, value: Sequence[str]) -> None:
+        labels = _normalize_labels(value)
+        if len(labels) != len(self._labels):
+            raise ValueError("Provide one label for each existing segment.")
+        if labels != self._labels:
+            self._labels = labels
+            self._fit_key = None
+            self.accessible_value_text = labels[self._selected_index]
+            self.invalidate(reason="text")
 
     @property
     def selected_index(self) -> int:
@@ -125,8 +147,10 @@ class SegmentedControl(Widget):
 
     def _pointer_down(self, event: Event) -> None:
         native = self._input(event, PlatformEventKind.POINTER_DOWN)
-        if (native is None or native.button is not PointerButton.LEFT
-                or native.x is None or native.y is None
+        if native is None or native.button is not PointerButton.LEFT:
+            return
+        native = self._inverse_visual_event(native)
+        if (native.x is None or native.y is None
                 or not self.bounds.x <= native.x < self.bounds.right
                 or not self.bounds.y <= native.y < self.bounds.bottom):
             return

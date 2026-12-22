@@ -451,6 +451,64 @@ writing back to the picker so that rounding to bytes never moves the handle
 during a drag. The ordered wgpu renderer evaluates the color at each pixel.
 Affine scenes and older native builds use sampled tiles.
 
+## Choose colors on a wheel
+
+Run `python examples/chroma_mixer.py --wheel` from this branch. Add
+`--lang pl` to start in Polish. With `ColorWheel`, hue increases clockwise
+from red at the top. Saturation increases from the center to the edge.
+Dragging beyond the rim keeps full saturation. Returning to the gray center
+remembers the previous hue. The lower tracks control brightness and optional
+opacity. Set `show_alpha=False` for opaque theme accents.
+
+| Keys with the wheel focused | Adjustment |
+| --- | --- |
+| Left / Right | Hue by one degree, wrapping at red |
+| Down / Up | Saturation by one percentage point |
+| Page Down / Page Up | Brightness by one percentage point |
+| Shift + Page Down / Page Up | Opacity by one percentage point when enabled |
+
+Hold Shift while dragging for fine control. Set `drag_preview=True` to
+compare your starting and current colors. The preview avoids the pointer.
+On Windows the ordered wgpu renderer evaluates hue and saturation per pixel.
+Older backends and rotated scenes use sampled wedges.
+
+```python
+import swirui as ui
+from swirui.rendering import Color, Rect
+
+wheel = ui.ColorWheel(
+    bounds=Rect(16, 16, 320, 400), value=Color.from_hex("#A37BFF"),
+    harmony="triadic", show_alpha=False, drag_preview=True,
+)
+samples = [ui.ColorSwatch(color, bounds=Rect(16 + i * 168, 428, 152, 44))
+           for i, color in enumerate(wheel.harmony_colors()[1:])]
+
+def update_samples(event):
+    colors = wheel.harmony_colors()[1:]
+    for sample, color in zip(samples, colors, strict=True):
+        sample.value = color
+
+wheel.on("color_changed", update_samples)
+```
+
+Add the wheel and both swatches to a panel. `harmony_colors()` returns
+encoded sRGB colors, starting with the selected color. Hue rotations
+preserve saturation, brightness and opacity. At gray the samples coincide
+and their guide circles disappear. Set `wheel.harmony = None` to hide the
+guides. Changing the harmony leaves the current color unchanged.
+
+| Scheme | Additional hues in return order |
+| --- | --- |
+| `analogous` | −30°, +30° |
+| `triadic` | −120°, +120° |
+| `split-complementary` | −150°, +150° |
+| `complementary` | +180° |
+| `square` | +90°, +180°, +270° |
+
+Pass a scheme directly to `harmony_colors("square")` on a `ColorPicker`,
+`ColorPlane` or `ColorWheel` to sample it without editing the selection.
+Omitting the argument uses the wheel's current guides or a triad by default.
+
 ## Edit a color in a narrow panel
 
 Set `stacked=True` to place full-width hue and opacity strips below the

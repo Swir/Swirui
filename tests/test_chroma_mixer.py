@@ -66,6 +66,33 @@ def test_language_switch_preserves_channel_edits_and_translates_labels(mixer):
     check_labels(["Red", "Green", "Blue"])
 
 
+def test_live_wheel_preserves_precise_color_across_modes_and_languages(mixer):
+    mode, wheel = mixer["mode"], mixer["wheel"]
+    press(mixer, mode, 0x23)
+    assert wheel.visible and not any(s.visible for s in mixer["sliders"])
+    wheel.set_channel_value("hue", .41357)
+    before = wheel.hex_value
+    wheel.set_channel_value("hue", .41357001)
+    assert wheel.hex_value == before
+    assert tuple(s.value for s in mixer["companions"]) == wheel.harmony_colors()[1:]
+    precise = wheel.value
+    check_color(mixer, wheel.hex_value)
+    press(mixer, mode, 0x24)
+    assert not wheel.visible and all(s.visible for s in mixer["sliders"])
+    press(mixer, mode, 0x23)
+    press(mixer, mixer["language"], 0x23)
+    assert wheel.value == precise and wheel.accessible_name == "Odcień i nasycenie"
+    press(mixer, mixer["harmony"], 0x23)
+    assert mixer["harmony"].labels[-1] == "Dzielona"
+    assert wheel.harmony == "split-complementary" and wheel.value == precise
+    first, second = mixer["companions"]
+    assert (first.value, second.value) == wheel.harmony_colors()[1:]
+    new_color = first.hex_value
+    press(mixer, first, 0x20)
+    check_color(mixer, new_color)
+    assert wheel.hex_value == new_color
+
+
 def test_vertical_drag_updates_live_color_after_resize(mixer):
     window = mixer["window"]
     blue = mixer["sliders"][2]

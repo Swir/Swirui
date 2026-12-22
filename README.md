@@ -169,6 +169,31 @@ as the tip appears. Smaller controls keep their compact layout. Empty,
 multiline and oversized readings stay hidden so a number never loses
 its sign or unit. Set `value_tip = None` to reclaim the row.
 
+**Design a theme palette on this branch.** Run
+`python examples/chroma_mixer.py --wheel` or add `--lang pl` for Polish.
+Choose a hue around the wheel, move inward for softer colors and adjust
+brightness below. The smaller circles show matching colors. Click a
+swatch to make it the active accent. Switch between HSV and RGB at any
+time without losing the selection.
+
+![Chroma picking a violet accent with mint and apricot companions on the HSV wheel](docs/screenshots/chroma-wheel.png)
+
+```python
+from swirui import ColorWheel, FUTURE_DARK
+from swirui.rendering import Color, Rect
+
+wheel = ColorWheel(
+    bounds=Rect(24, 24, 320, 380), value=Color.from_hex("#A37BFF"),
+    show_alpha=False, drag_preview=True, harmony="triadic",
+)
+accent, first, second = wheel.harmony_colors()
+theme = FUTURE_DARK.with_accent(wheel.hex_value)
+```
+
+See [keyboard controls and five color harmonies](docs/theme-packages.md#choose-colors-on-a-wheel).
+You can translate a `SegmentedControl` in place by setting `labels` to
+a sequence of the same length. Focus and selection stay put.
+
 **Build a color mixer with vertical sliders on this branch.** Run
 `python examples/chroma_mixer.py` or add `--lang pl` for Polish. Pick a
 preset, then drag the red, green and blue handles. The preview uses the

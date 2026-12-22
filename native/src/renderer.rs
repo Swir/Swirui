@@ -47,6 +47,7 @@ const SOFT_EFFECT_TAG: f32 = 1.75; // Between silk and the first track tag.
 const COLOR_FIELD_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 5;
 const COLOR_FIELD_TAG: f32 = 1.25; // Between reflection tilt and silk.
 const CHECKERBOARD_KIND: f32 = 5.0;
+const COLOR_WHEEL_KIND: f32 = 6.0;
 // Tracks reuse the color lane for normalized axis endpoints. Each stop adds
 // an offset lane followed by straight RGBA, after the ordinary instance header.
 const TRACK_HEADER_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
@@ -1821,7 +1822,7 @@ fn validate_color_field(field: &[f32]) -> PyResult<()> {
         return Err(PyValueError::new_err("Invalid color field extent."));
     }
     let valid = match field[17] {
-        0.0 | 1.0 | 2.0 | 3.0 | 4.0 => {
+        0.0 | 1.0 | 2.0 | 3.0 | 4.0 | COLOR_WHEEL_KIND => {
             field[7] == 1.0 && field[8..12] == [0.0; 4] && field[18..20] == [0.0; 2]
         }
         CHECKERBOARD_KIND => field[18..20]
@@ -2554,7 +2555,7 @@ mod tests {
             (16, 1.01),
             (17, -1.0),
             (17, 1.5),
-            (17, 6.0),
+            (17, 7.0),
             (18, 1.0),
             (19, 1.0),
             (20, SILK_TAG),
@@ -2567,6 +2568,25 @@ mod tests {
         let mut extra = field;
         extra.push(0.0);
         assert!(validate_rectangles(&[extra]).is_err());
+    }
+
+    #[test]
+    fn color_wheel_uses_one_hsv_record_without_a_checkerboard_or_palette() {
+        let mut field = color_field(COLOR_WHEEL_KIND);
+        field[3] = field[2];
+        let batch = std::slice::from_ref(&field);
+        assert_eq!(validate_rectangles(batch).unwrap(), 1);
+        let bytes = rectangle_bytes(batch);
+        assert_eq!(bytes.len(), RECTANGLE_GPU_STRIDE);
+        for (i, expected) in field.iter().take(20).enumerate() {
+            let value = f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+            assert_eq!(value, if i == 19 { COLOR_FIELD_TAG } else { *expected });
+        }
+        for (index, value) in [(6, 1.01), (7, 0.5), (8, 0.2), (18, 2.0), (19, 3.0)] {
+            let mut bad = field.clone();
+            bad[index] = value;
+            assert!(validate_rectangles(&[bad]).is_err());
+        }
     }
 
     #[test]

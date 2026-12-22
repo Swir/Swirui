@@ -14,7 +14,16 @@ from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
 from .geometry import Rect
 from .gradients import GradientStop, LinearGradient, _GradientFace, _supports_stop_palette
-from .scene import Scene, SceneNode, SceneNodeKind, _ColorTile, _EffectBand, _RingWedge, _SilkBand
+from .scene import (
+    Scene,
+    SceneNode,
+    SceneNodeKind,
+    _ColorTile,
+    _ColorWheelTile,
+    _EffectBand,
+    _RingWedge,
+    _SilkBand,
+)
 from .wgpu_renderer import (
     ClipRect,
     ColorFieldInstance,
@@ -179,10 +188,12 @@ class WgpuRenderer(_AffineTextRenderer):
         native_gloss = native_tracks and getattr(self._native, "supports_button_gloss", False)
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
         native_fields = getattr(self._native, "supports_color_fields", False)
+        native_wheel = native_fields and getattr(self._native, "supports_color_wheel", False)
         native_effects = getattr(self._native, "supports_soft_effects", False)
         compact: tuple[type[SceneNode], ...] = tuple(
             material for material, supported in (
                 (_GradientFace, native_tracks), (_ColorTile, native_fields),
+                (_ColorWheelTile, native_wheel),
                 (_EffectBand, native_effects), (_RingWedge, continuous_sweeps),
             ) if supported
         )
@@ -205,7 +216,11 @@ class WgpuRenderer(_AffineTextRenderer):
                 if effect is None:
                     continue
             field = None
-            if native_fields and isinstance(node, _ColorTile):
+            # Older modules can still batch the ordinary fields and tracks
+            # alongside a wheel's portable wedges in the very same picker.
+            if native_fields and isinstance(node, _ColorTile) and (
+                native_wheel or not isinstance(node, _ColorWheelTile)
+            ):
                 field = node.color_field
                 if field is None:
                     continue

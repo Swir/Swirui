@@ -397,6 +397,18 @@ fn color_field(input: VertexOutput) -> vec4<f32> {
         case 2u: { hsv.y = uv.x; }
         case 3u: { hsv.z = uv.x; }
         case 4u: { alpha *= uv.x; }
+        case 6u: {
+            // Red at twelve o'clock. Clockwise angle selects hue, distance
+            // selects saturation. The center has no angle and is achromatic.
+            let p = uv - vec2<f32>(0.5);
+            let r = length(p);
+            if r > 0.0 {
+                hsv.x = atan2(p.x, -p.y) / 6.28318530718;
+            }
+            hsv.y = saturate(2.0 * r);
+            // One physical pixel of coverage at the rim, independent of DPI.
+            alpha *= saturate((0.5 - r) * min(input.size.x, input.size.y) + 0.5);
+        }
         default: {
             // Each dimension is stored minus one so a 256 x 256 grid fits.
             let grid = u32(input.material.z);

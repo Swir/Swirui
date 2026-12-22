@@ -29,6 +29,35 @@ def _send(window, kind, x, y, *, shift=False):
     ))
 
 
+@pytest.mark.parametrize("control", [ColorPicker, ColorPlane])
+def test_displayed_tracks_keep_grab_and_precision_after_scaling_and_translation(control):
+    window, picker, changes = _mount(control)
+    window._set_scale(1.5)
+    picker.visual_scale = .8
+    picker.visual_offset = Point(64, 25)
+    track = picker.track_bounds("alpha")
+    x = 208 + 64 + .8 * (track.x + track.width * picker.value.a - 208)
+    y = 160 + 25 + .8 * (track.y + track.height / 2 - 160)
+    _send(window, DOWN, x, y)
+    assert window.pointer_capture_component is picker and not changes
+    _send(window, MOVE, x + track.width * .08, y)
+    assert picker.value.a == pytest.approx(128 / 255 + .1)
+    _send(window, UP, x + track.width * .48, y, shift=True)
+    assert picker.value.a == pytest.approx(128 / 255 + .15)
+    assert window.pointer_capture_component is None
+
+
+def test_collapsed_plane_releases_pointer_without_recoloring():
+    window, picker, changes = _mount(ColorPlane)
+    plane = picker.plane_bounds()
+    x, y = plane.x + .5 * plane.width, plane.y + (1 - 128 / 255) * plane.height
+    _send(window, DOWN, x, y)
+    assert window.pointer_capture_component is picker
+    picker.visual_scale = 0
+    _send(window, UP, 1, 1)
+    assert window.pointer_capture_component is None and not changes
+
+
 @pytest.mark.parametrize(("control", "channel"), [
     (ColorPicker, "hue"), (ColorPicker, "saturation"), (ColorPicker, "value"),
     (ColorPicker, "alpha"), (ColorPlane, "hue"), (ColorPlane, "alpha"),

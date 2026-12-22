@@ -471,19 +471,19 @@ class _PaintGroup(SceneNode):
     def _map_paint(self, transform: Callable[[SceneNode], None]) -> None:
         """Apply a visual transform now and replay it on newly created bands."""
         factory = self._factory
-        if factory is None or self._material is _ColorTile:
-            # Color pickers share the ordinary labels and handles with the
-            # fallback. Expand before scaling so these transform only once.
-            for child in self.children:
-                transform(child)
-            return
         for child in self._nodes:
             transform(child)
+        if factory is None:
+            return
+        # Color picker factories reuse the labels and handles above. Only their
+        # tiles are new. Keep even a scrolled or scaled wheel in compact form.
+        tiles_only = self._material in (_ColorTile, _ColorWheelTile)
 
         def mapped() -> list[SceneNode]:
             nodes = factory()
             for item in nodes:
-                transform(item)
+                if not tiles_only or isinstance(item, _ColorTile):
+                    transform(item)
             return nodes
 
         self._factory = mapped
@@ -501,6 +501,12 @@ class _ColorTile(SceneNode):
     """Portable path. The top-left tile carries the colors, field kind and grid size."""
 
     color_field: tuple[Color, Color, int, int, int] | None = None
+
+
+class _ColorWheelTile(_ColorTile):
+    """Wheel wedges require a newer native material than rectangular fields."""
+
+    __slots__ = ()
 
 
 @dataclass(slots=True)

@@ -91,6 +91,9 @@ def test_visual_scale_and_translation_apply_once_to_tiles_and_handle():
     plane.visual_scale = .75
     plane.visual_offset = Point(21, 17)
     scene = compile_component_scene(plane, width=450, height=300)
+    assert sum(isinstance(n, _ColorTile) for n in scene.root._retained_children()) == 2
+    _native()._ordered_payload(Window(), scene)
+    assert sum(isinstance(n, _ColorTile) for n in scene.root._retained_children()) == 2
     cx, cy = BOX.x + BOX.width / 2, BOX.y + BOX.height / 2
     for node, previous in zip(scene.root.children, before, strict=True):
         assert node.key == previous.key and node.fill == previous.fill

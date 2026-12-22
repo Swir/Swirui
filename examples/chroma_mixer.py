@@ -1,4 +1,4 @@
-"""Chroma — build a theme accent with vertical glass sliders. Run with --lang pl or en."""
+"""Chroma — edit a theme accent with RGB sliders or an HSV wheel. Try --wheel --lang pl."""
 
 import argparse
 import math
@@ -18,14 +18,23 @@ MESSAGES = {
     "en": {
         "title": "Mix your accent", "language": "Language", "swatches": "Presets",
         "red": "Red", "green": "Green", "blue": "Blue", "accent": "Theme accent",
+        "mode": "Color model", "wheel": "Hue and saturation", "value": "Brightness",
+        "hue": "Hue", "sat": "Saturation", "channel": "Color channel", "palette": "Harmony",
+        "near": "Analogous", "triangle": "Triad", "split": "Split complement",
+        "wheel_hint": "Choose a hue on the wheel. Adjust brightness below it.",
         "hint": "Drag up to brighten a channel. Hold Shift for fine control.",
     },
     "pl": {
         "title": "Dobierz kolor", "language": "Język", "swatches": "Gotowe kolory",
         "red": "Czerwony", "green": "Zielony", "blue": "Niebieski", "accent": "Kolor akcentu",
+        "mode": "Model koloru", "wheel": "Odcień i nasycenie", "value": "Jasność",
+        "hue": "Odcień", "sat": "Nasycenie", "channel": "Kanał koloru", "palette": "Harmonia",
+        "near": "Pokrewne", "triangle": "Triada", "split": "Dzielona",
+        "wheel_hint": "Wybierz odcień na kole. Paskiem pod kołem zmienisz jasność.",
         "hint": "Przesuń suwak w górę. Przytrzymaj Shift dla większej precyzji.",
     },
 }
+HARMONIES = ("analogous", "triadic", "split-complementary")
 EMPTY = Rect(0, 0, 0, 0)
 PRESETS = ("#FF596E", "#FF9A52", "#FFDC69", "#5AF1B2", "#38D7FF", "#A37BFF", "#FF6DDD")
 CHANNELS = {
@@ -106,6 +115,7 @@ def label(text="", size=17, *, align="center", alpha=1.):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--lang", choices=MESSAGES, default="en")
+parser.add_argument("--wheel", action="store_true", help="Start with the HSV wheel")
 args = parser.parse_args()
 strings = ui.Translations(MESSAGES, language=args.lang, fallback="en")
 app = ui.App("Chroma")
@@ -130,10 +140,11 @@ preview.add(mask)
 code = label(size=39)
 caption = label(alpha=.72)
 card = ui.ThemeSurface(bounds=EMPTY)
-title = label(size=30, align="left")
+title = label(size=26, align="left")
+mode = ui.SegmentedControl(("RGB", "HSV"), bounds=EMPTY, selected_index=int(args.wheel))
 presets = label(size=16, align="left", alpha=.8)
 hint = label(size=15, alpha=.75)
-card.add(title, presets)
+card.add(title, mode, presets)
 root.add(brand, language, preview, code, caption, card, hint)
 sliders, names, numbers, scales = [], [], [], []
 for colors in CHANNELS.values():
@@ -147,7 +158,11 @@ for colors in CHANNELS.values():
     scales.append(Scale(bounds=EMPTY))
     card.add(scales[-1], slider, names[-1], numbers[-1])
 swatches = [ui.ColorSwatch(hex_code, bounds=EMPTY) for hex_code in PRESETS]
-card.add(*swatches)
+wheel = ui.ColorWheel(bounds=EMPTY, show_alpha=False, drag_preview=True)
+harmony = ui.SegmentedControl(("Analogous", "Triad", "Split complement"), bounds=EMPTY,
+                              selected_index=1)
+companions = [ui.ColorSwatch("#000000", bounds=EMPTY) for _ in range(2)]
+card.add(*swatches, wheel, harmony, *companions)
 
 
 def layout(_event=None):
@@ -161,7 +176,12 @@ def layout(_event=None):
         brand.bounds = Rect(38, 20, 290, 40)
         language.bounds = Rect(x + width - 120, 22, 120, 36)
         card.bounds = Rect(x, y, width, height)
-        title.bounds = Rect(x + 36, y + 20, 360, 46)
+        title.bounds = Rect(x + 36, y + 20, 210, 46)
+        mode.bounds = Rect(x + 254, y + 25, 142, 36)
+        wheel.bounds = Rect(x + 36, y + 75, 360, height - 206)
+        harmony.bounds = Rect(x + 36, y + height - 118, 360, 36)
+        for i, swatch in enumerate(companions):
+            swatch.bounds = Rect(x + 36 + 186 * i, y + height - 70, 174, 44)
         for i, control in enumerate(sliders):
             left = x + 36 + 120 * i
             names[i].bounds = Rect(left, y + 78, 120, 26)
@@ -178,25 +198,58 @@ def layout(_event=None):
         hint.bounds = Rect(x - 16, y + height + 4, width + 32, 34)
 
 
-def refresh(_event=None):
-    color = "#" + "".join(f"{int(control.value):02X}" for control in sliders)
+def refresh_palette(_event=None):
+    with ui.state_transaction():
+        wheel.harmony = HARMONIES[harmony.selected_index]
+        colors = wheel.harmony_colors()
+        for swatch, color in zip(companions, colors[1:], strict=True):
+            swatch.value = color
+            swatch.accessible_name = swatch.hex_value
+
+
+def edit_channel(event):
+    rgb = bytearray.fromhex(code.text[1:])
+    rgb[sliders.index(event.source)] = int(event.data["value"])
+    load_preset("#" + rgb.hex().upper())
+
+
+def edit_wheel(event):
+    color = event.data["hex_value"]
+    if color == code.text:
+        # Sub-byte movement can still change the rounded companion colors.
+        refresh_palette()
+    else:
+        load_preset(color)
+
+
+def load_preset(color):
     if code.text == color:
         return
     with ui.state_transaction():
+        # Publish the hex value first. Mirrored slider events cannot feed back
+        # or round away the wheel's high-precision drag position.
+        code.text = color
+        if wheel.hex_value != color:
+            wheel.set_hex(color)
+        for slider, value in zip(sliders, bytes.fromhex(color[1:]), strict=True):
+            slider.value = value
         root.theme = theme.with_accent(color)
         preview.background = root.theme.surface_color("accent")
-        code.text = color
+        refresh_palette()
         for control, number in zip(sliders, numbers, strict=True):
             number.text = f"{control.value:g}"
         for swatch, preset in zip(swatches, PRESETS, strict=True):
             swatch.selected = preset == color
 
 
-def load_preset(color):
+def change_mode(_event=None):
+    hsv = mode.selected_index == 1
     with ui.state_transaction():
-        for slider, value in zip(sliders, bytes.fromhex(color[1:]), strict=True):
-            slider.value = value
-        refresh()
+        for widget in (presets, *sliders, *names, *numbers, *scales, *swatches):
+            widget.visible = not hsv
+        for widget in (wheel, harmony, *companions):
+            widget.visible = hsv
+        hint.text = strings.text("wheel_hint" if hsv else "hint")
 
 
 def translate(_event=None):
@@ -207,7 +260,14 @@ def translate(_event=None):
         caption.text = tr("accent")
         language.accessible_name = tr("language")
         presets.text = tr("swatches")
-        hint.text = tr("hint")
+        mode.accessible_name = tr("mode")
+        wheel.accessible_name = tr("wheel")
+        wheel.accessible_description = tr("wheel_hint")
+        wheel.set_channel_labels(hue=tr("hue"), saturation=tr("sat"), value=tr("value"),
+                                 description=tr("channel"))
+        harmony.accessible_name = tr("palette")
+        harmony.labels = (tr("near"), tr("triangle"), tr("split"))
+        change_mode()
         for channel, slider, name in zip(CHANNELS, sliders, names, strict=True):
             slider.accessible_name = name.text = tr(channel)
             slider.accessible_description = tr("hint")
@@ -218,8 +278,13 @@ translate()
 load_preset(PRESETS[5])
 window.on("resized", layout)
 language.on("changed", translate)
+mode.on("changed", change_mode)
+wheel.on("color_changed", edit_wheel)
+harmony.on("changed", refresh_palette)
+for swatch in companions:
+    swatch.on("click", lambda _, item=swatch: load_preset(item.hex_value))
 for slider in sliders:
-    slider.on("changed", refresh)
+    slider.on("changed", edit_channel)
 for swatch, preset in zip(swatches, PRESETS, strict=True):
     swatch.on("click", lambda _, color=preset: load_preset(color))
 ui.mount(window, root)

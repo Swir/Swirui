@@ -20,6 +20,7 @@ from .code_editor import CodeEditor
 from .color_picker import ColorChannel, ColorPicker
 from .color_plane import ColorPlane
 from .color_swatch import ColorSwatch
+from .color_wheel import ColorWheel
 from .command_surfaces import CommandItem, MenuBar, Ribbon, RibbonGroup, Toolbar
 from .context_commands import CommandPalette, ContextMenu
 from .data_grid import DataGridColumn
@@ -132,6 +133,7 @@ __all__ = [
     "ColorPicker",
     "ColorPlane",
     "ColorSwatch",
+    "ColorWheel",
     "Column",
     "CommandItem",
     "CommandPalette",
