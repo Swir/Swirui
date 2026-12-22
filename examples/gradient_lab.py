@@ -216,22 +216,33 @@ def refresh(*, keep_input=False):
         syncing = False
 
 
-def remember(before):
+def remember(before, variant=None):
+    if variant is None:
+        variant = light.checked
     if before != editor.value:
-        past[light.checked].append(before)
-        future[light.checked].clear()
+        past[variant].append(before)
+        future[variant].clear()
 
 
 def begin_drag(event):
     global drag
-    drag = editor.value
+    drag = light.checked, editor.value
 
 
 def end_drag(event):
     global drag
     if drag is not None:
-        before, drag = drag, None
-        remember(before)
+        (variant, before), drag = drag, None
+        remember(before, variant)
+        if variant == light.checked:
+            refresh()
+
+
+def switch_variant(event):
+    with ui.state_transaction():
+        # Finish the captured gesture before loading the other variant.
+        if drag is not None:
+            window.release_pointer_capture()
         refresh()
 
 
@@ -329,7 +340,7 @@ def save_file(event):
 
 reset_history()
 light.checked = package.default_theme == "light"
-light.on("changed", lambda _: refresh())
+light.on("changed", switch_variant)
 preview.on("click", lambda _: setattr(editor, "selected_index",
                                      (editor.selected_index + 1) % len(editor.value.colors)))
 for widget in (editor, angle, gloss, plane):

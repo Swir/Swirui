@@ -213,3 +213,40 @@ def test_layout_keeps_interactive_controls_inside_the_window(lab, width, height)
     assert demo["editor"].bounds.width >= 370
     assert demo["add"].bounds.bottom < demo["angle"].bounds.y
     assert demo["preview"].bounds.right < demo["open_button"].bounds.x
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_switch_variant_finishes_color_drag_in_original_history(lab, edited):
+    demo, package = lab
+    plane, editor, window = demo["plane"], demo["editor"], demo["window"]
+    original = editor.value
+    box = plane.plane_bounds()
+    x = box.x + plane.channel_value("saturation") * box.width
+    y = box.y + (1 - plane.channel_value("value")) * box.height
+
+    def pointer(kind, px, py):
+        window._apply_platform_event(PlatformEvent(
+            kind, NativeWindowHandle(1), x=px, y=py, button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, x, y)
+    assert window.pointer_capture_component is plane and editor.value == original
+    if edited:
+        pointer(PlatformEventKind.POINTER_MOVE, box.x + .8 * box.width, box.y + .2 * box.height)
+        assert editor.value != original
+    day = editor.value
+    demo["light"].checked = False
+    assert window.pointer_capture_component is None
+    assert editor.value == package.themes["dark"].button_style
+    pointer(PlatformEventKind.POINTER_MOVE, box.right, box.y)
+    pointer(PlatformEventKind.POINTER_UP, box.right, box.y)
+    assert editor.value == package.themes["dark"].button_style
+    assert not demo["undo"].enabled
+    demo["light"].checked = True
+    assert editor.value == day
+    assert demo["undo"].enabled is edited
+    if edited:
+        demo["undo"].emit("click")
+        assert editor.value == original and not demo["undo"].enabled
+        demo["redo"].emit("click")
+        assert editor.value == day
