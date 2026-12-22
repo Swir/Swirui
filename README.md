@@ -350,11 +350,20 @@ edges, leaving the center clear for the label. The effect uses the ordered
 wgpu renderer in this branch. Older native modules, affine scenes and
 gradients that need the portable path renderer keep their flat colors.
 
-`Button` and `IconButton` choose black or white text for opaque gradients
-using the weakest contrast across all stops. A ramp spanning light and dark
-can still have low contrast. Studio flags ratios below 4.5 on the resting
-face. For translucent stops, the button keeps its usual text color. An
-explicit `foreground` always wins.
+**Keep labels readable on two-tone buttons.** On this branch, `Button`
+and `IconButton` choose black or white using the part of an opaque gradient
+behind the label. A bright edge can now frame white lettering on a dark
+center. The color stays stable on focus, hover and press. An explicit
+`foreground` wins. With translucent stops the usual text color applies.
+
+Try `python examples/gradient_lab.py examples/themes/eclipse.swirui-theme.json`.
+Switch between **EN** and **PL** to see how a longer label reaches farther
+across the gradient. When the estimated contrast falls below 4.5, select
+**Adjust** or **Popraw** to edit the active variant. **Undo** restores its
+original colors. The [contrast guide](docs/theme-packages.md#button-label-contrast)
+shows how to check a button or adjust a whole gradient in Python.
+
+![Eclipse with a white label over the dark center of a violet and yellow button](docs/screenshots/gradient-eclipse.png)
 
 Pass `animations=clock` with the window's `AnimationController` for smooth
 gradient and reflection changes on hover and press. Reduced motion applies

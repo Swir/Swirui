@@ -112,7 +112,7 @@ def show_theme(theme: ui.Theme) -> None:
         middle.fill_gradient = LinearGradient.from_srgb_hex(*style.colors, offsets=style.offsets)
         ratio = max(min(linear_contrast_ratio(stop.color, ink) for stop in style.gradient.stops)
                     for ink in (Color(0, 0, 0), Color(1, 1, 1)))
-        label = "Low contrast" if ratio < 4.5 else "Label contrast"
+        label = "Low contrast at stops" if ratio < 4.5 else "Stop contrast"
         contrast.text = f"{label}    {ratio:.2f} ∶ 1"
 
 

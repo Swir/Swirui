@@ -10,7 +10,6 @@ from pathlib import Path
 import swirui as ui
 from swirui.media import decode_image
 from swirui.rendering import Color, Rect, WgpuRenderer
-from swirui.rendering.geometry import linear_contrast_ratio
 from swirui.widgets import Image, ImageFit
 
 OPAL = Path(__file__).with_name("themes") / "opal.swirui-theme.json"
@@ -46,6 +45,10 @@ CAPTIONS = {
         "backdrop": "Check contrast against the background",
         "contrast": "Text contrast",
         "low": "Low contrast",
+        "low_short": "Low",
+        "repair": "Adjust",
+        "repair_help": "Adjust this gradient for readable text. Undo restores its colors.",
+        "adjusted": "Gradient adjusted. Undo restores your colors.",
         "plane_tip": "Shift + drag for finer control   ·   PgUp / PgDn for hue",
         "finish_tip": "Shift + ← →    move the selected stop by 0.1%",
         "invalid": "Enter a color as #RRGGBB or #RRGGBBAA.",
@@ -83,6 +86,10 @@ CAPTIONS = {
         "backdrop": "Sprawdź kontrast na tle",
         "contrast": "Kontrast tekstu",
         "low": "Niski kontrast",
+        "low_short": "Niski",
+        "repair": "Popraw",
+        "repair_help": "Popraw kontrast w tym wariancie. Cofnij przywróci poprzednie kolory.",
+        "adjusted": "Poprawiono gradient. Cofnij przywróci kolory.",
         "plane_tip": "Przeciągaj z Shift dla precyzji   ·   PgUp / PgDn zmieniają barwę",
         "finish_tip": "Shift + ← →    krok gradientu 0,1%",
         "invalid": "Wpisz kolor w formacie #RRGGBB lub #RRGGBBAA.",
@@ -167,9 +174,11 @@ def action(text, x, y, width):
 name = label("", 38, 64, 378, 56, height=82, min_font_size=18)
 sample = ui.ThemeSurface(bounds=Rect(38, 392, 376, 170), theme=package.default)
 contrast = label("", 66, 420, 320, 17, min_font_size=14)
+repair = ui.Button(tr("repair"), bounds=Rect(284, 415, 102, 40), padding=6, font_size=15,
+                   text_align="center", variant=ui.ButtonVariant.SECONDARY, corner_radius=12)
 preview = ui.Button(tr("next"), bounds=Rect(66, 466, 320, 64),
                     text_align="center", font_size=20, animations=clock)
-sample.add(contrast, preview)
+sample.add(contrast, repair, preview)
 
 language_switch = ui.SegmentedControl(
     tuple(code.upper() for code in strings.languages),
@@ -234,6 +243,7 @@ def layout(event):
                 left = right - 142
             top, bottom = round(box.y * h / 620), round(box.bottom * h / 620)
             widget.bounds = Rect(left, top, right - left, bottom - top)
+        update_contrast()
 
 
 def fit(event):
@@ -241,10 +251,13 @@ def fit(event):
     if display:
         window.resize(min(1024, int(display.effective_work_width / display.scale) - 32),
                       min(620, int(display.effective_work_height / display.scale) - 56))
+    # Native font metrics are available once the window is bound.
+    update_contrast()
     window.off("shown", fit)
 
 
 window.on("resized", layout)
+window.on("scale_changed", lambda _: update_contrast())
 window.on("shown", fit)
 syncing = False
 drag = None
@@ -257,6 +270,40 @@ def show_status(key=None):
     status.text = tr(key or ("plane_tip" if plane.visible else "finish_tip"))
 
 
+def update_contrast():
+    ratio = preview.gradient_label_contrast
+    low = ratio is not None and ratio < 4.5
+    with ui.state_transaction():
+        repair.visible = low
+        repair.enabled = low and save.enabled
+        # The preview shows the unmodified finish. Keep the file action readable
+        # even while designing a transparent or low-contrast button.
+        save.theme = sample.theme if ratio is not None and not low else ui.FUTURE_DARK
+        if save.enabled and (save.gradient_label_contrast or 0) < 4.5:
+            save.theme = ui.FUTURE_DARK
+        right = repair.bounds.x - 8 if low else preview.bounds.right
+        contrast.bounds = replace(contrast.bounds, width=max(0, right - contrast.bounds.x))
+        if ratio is None:
+            contrast.text = tr("backdrop")
+        else:
+            decimal = "," if strings.language == "pl" else "."
+            title = "low_short" if low and contrast.bounds.width < 184 else "low"
+            text = tr(title if low else "contrast")
+            contrast.text = f"{text}   {ratio:.2f} ∶ 1".replace(".", decimal)
+
+
+def adjust_contrast(event):
+    if drag is not None or not repair.enabled or not repair.visible or not save.enabled:
+        return
+    focused = window.focused_component is repair
+    with ui.state_transaction():
+        # Use the normal edit path for a single undoable change in this variant.
+        editor.value = editor.value.with_text_contrast()
+        show_status("adjusted")
+        if focused:
+            window.focus_component(preview)
+
+
 def update_readouts():
     style = editor.value
     stops = style.gradient.stops
@@ -265,20 +312,14 @@ def update_readouts():
     position.text = tr("position", value=f"{editor.selected_offset:.1%}".replace(".", decimal))
     degrees.text = f"{style.angle:g}°".replace(".", decimal)
     strength.text = f"{style.gloss:.1%}".replace(".0%", "%").replace(".", decimal)
-    if any(stop.color.a != 1 for stop in stops):
-        contrast.text = tr("backdrop")
-    else:
-        ratio = max(min(linear_contrast_ratio(s.color, ink) for s in stops)
-                    for ink in (Color(0, 0, 0), Color(1, 1, 1)))
-        text = tr("contrast" if ratio >= 4.5 else "low")
-        contrast.text = f"{text}     {ratio:.2f} ∶ 1".replace(".", decimal)
+    update_contrast()
 
 
 def translate(language):
     # Update captions in place. Never reapply a style or replace a partially typed HEX value.
     language_switch.selected_index = strings.languages.index(language)
     for widget, key in (
-        (preview, "next"), (light, "light"), (add, "add"), (remove, "remove"),
+        (preview, "next"), (repair, "repair"), (light, "light"), (add, "add"), (remove, "remove"),
         (angle_label, "angle"), (gloss_label, "gloss"), (undo, "undo"), (redo, "redo"),
         (open_button, "open"), (save, "save"),
     ):
@@ -289,6 +330,7 @@ def translate(language):
     ):
         widget.accessible_name = tr(key)
     editor.accessible_description = tr("rail_help")
+    repair.accessible_description = tr("repair_help")
     plane.accessible_description = tr("plane_help")
     plane.set_channel_labels(hue=tr("hue"), saturation=tr("saturation"), value=tr("value"),
                              alpha=tr("alpha"), description=tr("channel"))
@@ -321,7 +363,7 @@ def refresh(*, keep_input=False):
             variant = "light" if light.checked else "dark"
             theme = package.themes[variant]
             style = theme.button_style
-            sample.theme = save.theme = theme
+            sample.theme = theme
             name.text = " ".join(package.name.split())
             editor.value = style
             editor.selected_index = selected[light.checked]
@@ -332,8 +374,8 @@ def refresh(*, keep_input=False):
             gloss.value = style.gloss * 100
             if not keep_input:
                 color.value = editor.selected_color
-            update_readouts()
             save.enabled = True
+            update_readouts()
             add.enabled, remove.enabled = len(style.colors) < 32, len(style.colors) > 2
             undo.enabled, redo.enabled = bool(past[light.checked]), bool(future[light.checked])
             show_status()
@@ -430,10 +472,12 @@ def edit_hex(event):
     if not syncing:
         if not re.fullmatch("#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", color.value):
             save.enabled = False
+            repair.enabled = False
             show_status("invalid")
             return
         editor.selected_color = "#" + color.value.removeprefix("#")
         save.enabled = True
+        repair.enabled = repair.visible
         show_status()
 
 
@@ -466,6 +510,7 @@ def save_file(event):
 reset_history()
 light.checked = package.default_theme == "light"
 light.on("changed", switch_variant)
+repair.on("click", adjust_contrast)
 preview.on("click", lambda _: setattr(editor, "selected_index",
                                      (editor.selected_index + 1) % len(editor.value.colors)))
 for widget in (editor, angle, gloss, plane):

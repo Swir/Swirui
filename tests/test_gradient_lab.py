@@ -47,6 +47,82 @@ def lab(tmp_path, monkeypatch, request):
     assert ui.ThemePackage.load(path) == package
 
 
+def test_contrast_repair_is_one_keyboard_edit_in_the_current_variant(lab, tmp_path, monkeypatch):
+    demo, original = lab
+    window, editor = demo["window"], demo["editor"]
+    repair, preview, save = demo["repair"], demo["preview"], demo["save"]
+    assert not repair.visible and "background" in demo["contrast"].text
+    assert save.fill_gradient is None
+    ramp = ui.ButtonStyle(("#3619E8", "#2D105A", "#FFF078", "#4FE8FE"),
+                          offsets=(0, .39, .60, 1), angle=15, gloss=.83)
+    editor.value = ramp
+    editor.selected_index = 2
+    assert repair.visible and repair.enabled and save.fill_gradient is None
+    assert preview.fill_gradient == ramp.gradient and preview.gradient_label_contrast < 4.5
+    demo["strings"].language = "pl"
+    assert repair.text == "Popraw" and "Cofnij" in repair.accessible_description
+    window.focus_component(repair)
+    for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+        window._apply_platform_event(PlatformEvent(kind, NativeWindowHandle(1), key_code=0x20))
+    assert window.focused_component is preview and not repair.visible
+    assert preview.gradient_label_contrast >= 4.5 and editor.selected_index == 2
+    assert editor.value == ramp.with_text_contrast()
+    assert preview.fill_gradient == save.fill_gradient == editor.value.gradient
+    assert "Cofnij" in demo["status"].text
+    demo["undo"].emit("click")
+    assert repair.visible and editor.value == ramp
+    demo["redo"].emit("click")
+    assert not repair.visible and editor.value == ramp.with_text_contrast()
+    path = tmp_path / "contrast.json"
+    monkeypatch.setattr(ui.Window, "choose_save_file", lambda *a, **kw: path)
+    save.emit("click")
+    updated = replace(original.default, button_style=editor.value)
+    assert ui.ThemePackage.load(path) == replace(
+        original, themes={**original.themes, original.default_theme: updated}
+    )
+
+
+def test_contrast_repair_leaves_incomplete_or_translucent_hex_alone(lab):
+    demo, _ = lab
+    editor, repair, color = demo["editor"], demo["repair"], demo["color"]
+    initial = ui.ButtonStyle(("#000000", "#000000", "#FFFFFF", "#FFFFFF"))
+    editor.value = initial
+    assert repair.enabled
+    color.value = "#ABC"
+    assert not repair.enabled
+    repair.emit("click")
+    assert editor.value == initial and color.value == "#ABC"
+    color.value = initial.colors[0]
+    assert repair.enabled
+    color.value = "#00000080"
+    repair.emit("click")
+    assert not repair.visible and not repair.enabled
+    assert editor.selected_color == "#00000080"
+    assert demo["preview"].gradient_label_contrast is None
+
+
+@pytest.mark.parametrize("size", [(748, 450), (1024, 620), (1280, 820)])
+def test_contrast_readout_follows_window_and_language_without_rewriting_the_theme(lab, size):
+    demo, _ = lab
+    editor, window = demo["editor"], demo["window"]
+    ramp = ui.ButtonStyle(("#895CFF", "#341061", "#341061", "#FEFFB0"),
+                          offsets=(0, .30, .70, 1), gloss=.82)
+    editor.value = ramp
+    window.resize(*size)
+    for scale in (1, 1.25, 2):
+        window._set_scale(scale)
+        for language in ("en", "pl"):
+            demo["strings"].language = language
+            ratio = demo["preview"].gradient_label_contrast
+            readout, repair = demo["contrast"], demo["repair"]
+            assert f"{ratio:.2f}" in readout.text.replace(",", ".")
+            assert repair.visible == (ratio < 4.5)
+            if repair.visible:
+                assert readout.bounds.right < repair.bounds.x
+                assert repair.bounds.bottom < demo["preview"].bounds.y
+            assert editor.value == ramp
+
+
 def test_language_switch_preserves_edits_and_translates_readouts_in_one_scene(lab):
     demo, package = lab
     language, editor = demo["language_switch"], demo["editor"]

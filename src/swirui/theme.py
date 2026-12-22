@@ -14,7 +14,7 @@ from functools import lru_cache
 from typing import Literal
 
 from .card_lighting import CardLighting
-from .rendering.geometry import Color
+from .rendering.geometry import Color, linear_contrast_ratio
 from .rendering.gradients import LinearGradient
 from .surface_style import SurfaceStyle
 
@@ -103,6 +103,66 @@ class ButtonStyle:
     def gradient(self) -> LinearGradient | None:
         """Resolved linear-light paint shared across instances of the style."""
         return _button_gradient(self.colors, self.angle, self.offsets) if self.colors else None
+
+    def with_text_contrast(self, minimum: float = 4.5) -> ButtonStyle:
+        """Adjust opaque stops for one black or white label across the resting gradient.
+
+        Keep passing swatches verbatim. Try both inks and prefer the smaller
+        total squared change in sRGB bytes, choosing black text on a tie.
+        A solid accent or translucent stop requires a known background.
+        """
+        minimum = _style_number("minimum", minimum)
+        if not 1 <= minimum <= 21:
+            raise ValueError("ButtonStyle minimum must be between 1 and 21.")
+        gradient = self.gradient
+        if gradient is None or any(stop.color.a != 1 for stop in gradient.stops):
+            raise ValueError("ButtonStyle text contrast requires an opaque gradient.")
+
+        black, white = Color(0, 0, 0), Color(1, 1, 1)
+        stops = gradient.stops
+        if any(all(linear_contrast_ratio(ink, s.color) >= minimum for s in stops)
+               for ink in (black, white)):
+            return self
+
+        def candidate(ink: Color, target: Color) -> tuple[int, tuple[str, ...]]:
+            result = []
+            cost = 0
+            for original, stop in zip(self.colors, stops, strict=True):
+                if linear_contrast_ratio(ink, stop.color) >= minimum:
+                    result.append(original)
+                    continue
+                best = _adjust_swatch(stop.color, target, ink, minimum)
+                result.append(best + original[7:])
+                before, after = bytes.fromhex(original[1:7]), bytes.fromhex(best[1:])
+                cost += sum((a - b) ** 2 for a, b in zip(before, after, strict=True))
+            return cost, tuple(result)
+
+        _, colors = min(candidate(black, white), candidate(white, black), key=lambda pair: pair[0])
+        return replace(self, colors=colors)
+
+
+def _adjust_swatch(color: Color, target: Color, ink: Color, minimum: float) -> str:
+    # Lift in the same RGB proportions until the strongest channel saturates.
+    # Only mix toward white when that still leaves the label too dark.
+    peak = max(color.r, color.g, color.b)
+    if target.r == 1 and 0 < peak < 1:
+        bright = Color(color.r / peak, color.g / peak, color.b / peak)
+        if linear_contrast_ratio(ink, Color.from_srgb_hex(bright.to_srgb_hex())) >= minimum:
+            target = bright
+        else:
+            color = bright
+    # An exact luminance cutoff can round to the wrong side. Check every
+    # candidate after encoding to the 8-bit swatch stored in the theme.
+    low, high = 0.0, 1.0
+    best = target.to_srgb_hex()
+    for _ in range(16):
+        amount = (low + high) / 2
+        code = _mix(color, target, amount).to_srgb_hex()
+        if linear_contrast_ratio(ink, Color.from_srgb_hex(code)) >= minimum:
+            high, best = amount, code
+        else:
+            low = amount
+    return best
 
 
 @dataclass(frozen=True, slots=True)

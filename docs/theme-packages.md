@@ -114,6 +114,53 @@ different stop counts share the union of their offsets. If that needs
 more than 32 stops the gradient switches at completion. Either variant's
 reduced motion setting makes the whole switch immediate.
 
+## Button label contrast
+
+Use `button.gradient_label_contrast` to estimate the weakest contrast for
+automatic text on the resting gradient. The renderer projects the label box
+onto the gradient axis, checking its ends and every color stop in between.
+It considers both normal and keyboard-focused geometry to keep the same ink
+through an interaction. A change of font, translation, alignment or width
+can change the result. With `text_align="auto"` the box spans the padded
+content area. Set an explicit alignment to measure a short label.
+
+This estimate excludes gloss, rounded-edge coverage and compositing with the
+background. It returns `None` for disabled buttons, absent or translucent
+gradients, explicit text colors and empty labels or content areas. Check
+those cases against the actual background. Gradient Studio reports the
+contrast across the stops. Gradient Lab reports the preview label's estimate.
+
+```python
+import swirui as ui
+from swirui.rendering import Rect
+
+style = ui.ButtonStyle(
+    ("#3619E8", "#2D105A", "#FFF078", "#4FE8FE"),
+    offsets=(0, .39, .60, 1), angle=15, gloss=.83,
+)
+button = ui.Button("Next color", bounds=Rect(0, 0, 320, 64), text_align="center",
+                   fill_gradient=style.gradient, gloss=style.gloss, font_size=20)
+ratio = button.gradient_label_contrast
+if ratio is not None and ratio < 4.5:
+    style = style.with_text_contrast()
+    button.fill_gradient = style.gradient
+```
+
+`ButtonStyle.with_text_contrast(minimum=4.5)` returns an immutable style
+whose opaque stops all meet the requested ratio with the same black or
+white text. Ratios from 1 to 21 are accepted. An empty or translucent
+gradient raises `ValueError`. The method checks both text colors and picks
+the adjustment with the smaller sum of squared sRGB byte changes. It keeps
+the stops that already work with that choice, along with offsets, angle
+and gloss. If either text color already works everywhere, it returns the
+original style.
+
+In [Gradient Lab](../examples/gradient_lab.py), open
+[Eclipse](../examples/themes/eclipse.swirui-theme.json) and select **Light mode**.
+When the preview falls below 4.5, choose **Adjust** to change the entire
+gradient for this variant in one undoable edit. **Save as…** writes the
+result. The editor leaves the colors untouched until you choose to edit them.
+
 ## Card lighting
 
 Use **Show card** in [Halo Lab](../examples/halo_lab.py) to see the glow

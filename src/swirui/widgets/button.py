@@ -38,25 +38,63 @@ _BLACK = Color(0, 0, 0)
 _WHITE = Color(1, 1, 1)
 
 
-def _gradient_ink(gradient: LinearGradient) -> Color | None:
-    """Choose one stable ink for the whole ramp, including interior stops."""
+def _label_interval(
+    gradient: LinearGradient, bounds: Rect, label: Rect, scale: float,
+) -> tuple[float, float]:
+    """Project the text box onto the gradient in normalized face coordinates."""
+    start, end = gradient.start, gradient.end
+    dx, dy = end.x - start.x, end.y - start.y
+    length_sq = dx * dx + dy * dy
+    if not math.isfinite(length_sq) or length_sq == 0:
+        return 0., 1.
+    # Include both faces so a keyboard focus ring cannot switch the label color.
+    # The text clip rounds to a physical pixel. The portable path samples the
+    # midpoint of each of 64 bands, which can extend just beyond that clip.
+    size = min(bounds.width, bounds.height)
+    insets = (0., 3 * min(1., size / 8)) if size > 4 else (0.,)
+    pad = .5 / scale
+    half_band = (abs(dx) + abs(dy)) / (128 * length_sq)
+    low, high = 1., 0.
+    for inset in insets:
+        width, height = bounds.width - 2 * inset, bounds.height - 2 * inset
+        u = (label.x - bounds.x - inset + label.width / 2) / width
+        v = (label.y - bounds.y - inset + label.height / 2) / height
+        center = ((u - start.x) * dx + (v - start.y) * dy) / length_sq
+        extent = (abs(dx) * (label.width / 2 + pad) / width
+                  + abs(dy) * (label.height / 2 + pad) / height) / length_sq + half_band
+        if not math.isfinite(center) or not math.isfinite(extent):
+            return 0., 1.
+        low, high = min(low, center - extent), max(high, center + extent)
+    return max(0., low), min(1., high)
+
+
+def _gradient_ink(
+    gradient: LinearGradient, bounds: Rect, label: Rect, scale: float,
+) -> tuple[Color, float] | None:
+    """Estimate the weakest contrast under the label before hover and gloss."""
     if any(stop.color.a < 1 for stop in gradient.stops):
         return None  # The backdrop is unknown.
-    return max(
-        (_BLACK, _WHITE),
-        key=lambda ink: min(linear_contrast_ratio(ink, s.color) for s in gradient.stops),
-    )
+    low, high = _label_interval(gradient, bounds, label, scale)
+    # Luminance is linear between stops. Include even a very narrow stop that
+    # a fixed sampling grid would miss.
+    colors = [gradient.color_at(low), gradient.color_at(high)]
+    colors.extend(s.color for s in gradient.stops if low < s.offset < high)
+    black = min(linear_contrast_ratio(_BLACK, c) for c in colors)
+    white = min(linear_contrast_ratio(_WHITE, c) for c in colors)
+    return (_BLACK, black) if black >= white else (_WHITE, white)
 
 
-def _lit_gradient(gradient: LinearGradient, light: float, ink: Color | None) -> LinearGradient:
+def _lit_gradient(
+    gradient: LinearGradient, light: float, label: tuple[Color, float] | None,
+) -> LinearGradient:
     if light == 0:
         return gradient
     # Keep the same ink throughout a gesture. Limit how far a legible ramp
-    # can move towards its ink before the weakest stop reaches 4.5:1.
+    # can move towards its ink before the weakest part of the label reaches 4.5:1.
     tint = _WHITE if light > 0 else _BLACK
     amount = abs(light) * (0.16 if light > 0 else 0.24)
-    if tint == ink:
-        contrast = min(linear_contrast_ratio(tint, s.color) for s in gradient.stops)
+    if label and tint == label[0]:
+        contrast = label[1]
         if contrast >= 4.5:
             limit = (contrast - 4.5) / (contrast - 1)
             amount = min(amount, limit / 4.5 if light > 0 else limit)
@@ -102,7 +140,8 @@ class Button(_PressableWidget):
         self._local_gradient: LinearGradient | None = None
         self._local_gloss: float | None = None
         self._gloss = 0.0
-        self._gradient_foreground: Color | None = None
+        self._ink_key: tuple[Rect, Rect, float] | None = None
+        self._ink: tuple[Color, float] | None = None
         self._animations = animations
         self._lighting: _SettlingTween | None = None
         self._light = 0.0
@@ -216,10 +255,7 @@ class Button(_PressableWidget):
         was_lit = self._fill_gradient is not None or self._gloss > 0
         if gradient != self._fill_gradient:
             self._fill_gradient = gradient
-            self._gradient_foreground = (
-                _gradient_ink(gradient)
-                if gradient and "_foreground" not in self._theme_overrides else None
-            )
+            self._ink_key = None
         self._gloss = gloss
         if was_lit != (gradient is not None or gloss > 0):
             self._settle_light()
@@ -251,6 +287,31 @@ class Button(_PressableWidget):
         self._local_gradient = value
         if self._resolve_face():
             self.invalidate(reason="fill_gradient")
+
+    def _label_ink(self, content: Rect) -> tuple[Color, float] | None:
+        gradient = self._fill_gradient
+        if (gradient is None or "_foreground" in self._theme_overrides or not self.text
+                or not content.width or not content.height):
+            return None
+        scale = self.mounted_window.scale if self.mounted_window else 1.
+        key = self.bounds, content, scale
+        if key != self._ink_key:
+            self._ink = _gradient_ink(gradient, self.bounds, content, scale)
+            self._ink_key = key
+        return self._ink
+
+    @property
+    def gradient_label_contrast(self) -> float | None:
+        """Estimated minimum contrast for the automatic label on a resting gradient.
+
+        Includes the normal and focused text boxes, before gloss or compositing.
+        Requires an enabled button with a nonempty label and content area,
+        an opaque gradient and no explicit foreground. Otherwise returns None.
+        """
+        if not self.enabled or self._fill_gradient is None:
+            return None
+        label = self._label_ink(self._content_bounds())
+        return label[1] if label else None
 
     def _has_solid_override(self) -> bool:
         if self._pressed:
@@ -409,12 +470,12 @@ class Button(_PressableWidget):
     def build_scene_node(self) -> SceneNode:
         background = self._current_background()
         gloss = self._gloss if self.enabled else 0.0
-        gradient = self._fill_gradient
-        if gradient is not None:
-            gradient = (
-                _lit_gradient(gradient, self._light, self._gradient_foreground)
-                if self.enabled and not self._has_solid_override() else None
-            )
+        content_bounds = self._content_bounds()
+        gradient = None
+        label = None
+        if self._fill_gradient is not None and self.enabled and not self._has_solid_override():
+            label = self._label_ink(content_bounds)
+            gradient = _lit_gradient(self._fill_gradient, self._light, label)
         node = SceneNode(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
@@ -426,7 +487,6 @@ class Button(_PressableWidget):
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
-        content_bounds = self._content_bounds()
         theme = self._theme or (DEFAULT_THEME if self._fill_gradient or gloss else None)
         face = self.bounds
         radius = self._corner_radius
@@ -477,8 +537,8 @@ class Button(_PressableWidget):
             ink = self._foreground
             if self._theme and not self.enabled and "_foreground" not in self._theme_overrides:
                 ink = self._theme.text_color("disabled_text")
-            elif gradient and self._gradient_foreground:
-                ink = self._gradient_foreground
+            elif label:
+                ink = label[0]
             node.add(
                 SceneNode(
                     key=f"{self.key}:content",
