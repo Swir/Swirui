@@ -188,7 +188,21 @@ to get the code for your current design. **Edit** returns to the same settings.
 
 ![Gradient studio with editable hex colors and two live buttons over frosted glass](docs/screenshots/gradient-studio.png)
 
-**Use the design in another app.** Choose **Save theme…** to export dark
+**Reopen a design and edit individual stops.** Run
+[`python examples/gradient_lab.py`](examples/gradient_lab.py) on this branch.
+It opens [Opal](examples/themes/opal.swirui-theme.json), with four colors
+over dark glass and a separate palette over light acrylic. Choose **Otwórz
+motyw…** to load a Gradient Studio file. Drag a color on the rail, change
+its hex value or add another stop. **Cofnij** undoes one whole drag.
+**Zapisz jako…** saves the complete package with its original default variant.
+
+![Gradient Lab on Windows with four draggable Opal colors and a live glass preview](docs/screenshots/gradient-lab.png)
+
+Use [`GradientEditor`](docs/theme-packages.md#edit-a-gradient) in your own
+window for 2–32 stops. With keyboard focus on the rail, press Up or Down
+to select a color, then Left or Right to move it. Hold Shift for fine steps.
+
+**Use the design in another app.** In Gradient Studio, choose **Save theme…** to export dark
 and light variants together. The current variant opens first. Try the
 [saved Aurora design](examples/themes/aurora-buttons.swirui-theme.json) with
 `python examples/aurora_focus.py examples/themes/aurora-buttons.swirui-theme.json`.

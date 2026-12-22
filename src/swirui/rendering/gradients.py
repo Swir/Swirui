@@ -185,12 +185,11 @@ def _track_bands(gradient: LinearGradient, width: float, height: float,
     return tuple((gradient.color_at(offset), path) for offset, path in bands)
 
 
-@lru_cache(maxsize=24)
-def _linear_bands(
-    start: Point, end: Point, stops: tuple[float, ...], width: float, height: float,
-    steps: int, corner_radius: CornerRadius | None,
-) -> tuple[tuple[float, Path2D], ...]:
-    """Reuse immutable paths as an interactive surface moves or changes color and opacity."""
+@lru_cache(maxsize=16)
+def _linear_projector(
+    start: Point, end: Point, width: float, height: float, corner_radius: CornerRadius | None,
+) -> tuple[float, float, tuple[Point, ...], Callable[[float, float], Path2D | None]]:
+    """Keep the clipping plane and unchanged strips when a color stop moves."""
     dx, dy = end.x - start.x, end.y - start.y
     denominator = dx * dx + dy * dy
 
@@ -199,28 +198,45 @@ def _linear_bands(
 
     coverage = tuple(map(parameter, _UNIT_RECTANGLE))
     low, high = min(coverage), max(coverage)
-    boundaries = {low + (high - low) * index / steps for index in range(steps + 1)}
-    boundaries.update(stop for stop in stops if low < stop < high)
-    ordered = sorted(boundaries)
     outline: tuple[Point, ...] = _UNIT_RECTANGLE
     if corner_radius is not None:
         contour = rounded_rectangle_outline(Rect(0, 0, width, height), corner_radius)
         outline = tuple(Point(p.x / width, p.y / height) for p in contour)
 
-    bands = []
-    for lower, upper in zip(ordered, ordered[1:], strict=False):
-        if upper - lower <= _EPSILON:
-            continue
+    # A drag normally changes just two strips. Bound history per plane so an
+    # angle sweep or a stream of sub-pixel edits cannot grow the cache forever.
+    @lru_cache(maxsize=160)
+    def strip(lower: float, upper: float) -> Path2D | None:
         polygon = _clip_projection_half_plane(outline, parameter, lower, keep_greater=True)
         polygon = _clip_projection_half_plane(polygon, parameter, upper, keep_greater=False)
         polygon = _deduplicate_polygon(polygon)
         if len(polygon) < 3 or abs(_polygon_area(polygon)) <= _EPSILON:
-            continue
+            return None
         points = tuple(Point(p.x * width, p.y * height) for p in polygon)
         if abs(_polygon_area(points)) <= _EPSILON:
+            return None
+        return Path2D(points) if corner_radius is None else Path2D._from_convex_outline(points)
+
+    return low, high, outline, strip
+
+
+@lru_cache(maxsize=24)
+def _linear_bands(
+    start: Point, end: Point, stops: tuple[float, ...], width: float, height: float,
+    steps: int, corner_radius: CornerRadius | None,
+) -> tuple[tuple[float, Path2D], ...]:
+    """Reuse immutable paths as an interactive surface moves or changes color and opacity."""
+    low, high, outline, strip = _linear_projector(start, end, width, height, corner_radius)
+    boundaries = {low + (high - low) * index / steps for index in range(steps + 1)}
+    boundaries.update(stop for stop in stops if low < stop < high)
+    ordered = sorted(boundaries)
+    bands = []
+    for lower, upper in zip(ordered, ordered[1:], strict=False):
+        if upper - lower <= _EPSILON:
             continue
-        path = Path2D(points) if corner_radius is None else Path2D._from_convex_outline(points)
-        bands.append(((lower + upper) * .5, path))
+        path = strip(lower, upper)
+        if path is not None:
+            bands.append(((lower + upper) * .5, path))
     if not bands:
         # A shrinking track can be drawable even when its individual bands are too small.
         points = tuple(Point(p.x * width, p.y * height) for p in outline)

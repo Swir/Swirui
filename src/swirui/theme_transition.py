@@ -22,16 +22,6 @@ _TEXT_BACKGROUNDS = {
 }
 
 
-def _encoded(value: float) -> int:
-    channel = 12.92 * value if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055
-    return round(min(1.0, max(0.0, channel)) * 255)
-
-
-def _swatch(color: Color) -> str:
-    values = (_encoded(color.r), _encoded(color.g), _encoded(color.b), round(color.a * 255))
-    return "#" + "".join(f"{value:02X}" for value in values[:3 if values[3] == 255 else 4])
-
-
 def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle | None:
     if source.button_style == target.button_style:
         return source.button_style
@@ -43,7 +33,7 @@ def _mix_buttons(source: Theme, target: Theme, progress: float) -> ButtonStyle |
         return replace(start, gloss=gloss)
 
     def mix(a: Color, b: Color) -> str:
-        return _swatch(mix_linear_colors(a, b, progress))
+        return mix_linear_colors(a, b, progress).to_srgb_hex()
 
     # A solid accent fades in place along the other face's authored axis.
     if left is None:
@@ -177,7 +167,7 @@ class ThemeTransition:
                     candidates = [colors[role], self._source[role], self._target[role],
                                   Color(0, 0, 0), Color(1, 1, 1)]
                     colors[role] = max((c for c in candidates if c.a == 1), key=score)
-        palette = Palette(**{role: _swatch(color) for role, color in colors.items()})
+        palette = Palette(**{role: color.to_srgb_hex() for role, color in colors.items()})
         radius = ((1 - progress) * self.from_value.control_radius
                   + progress * self.to_value.control_radius)
         style = _mix_material(self.from_value.surface_style, self.to_value.surface_style, progress)

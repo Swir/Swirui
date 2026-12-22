@@ -123,19 +123,6 @@ class _SliderBase(Widget):
             self._value_tip = formatter
             self.invalidate(reason="effect")
 
-    @property
-    def fill_gradient(self) -> LinearGradient | None:
-        """Full-track color scale revealed between the selected limits."""
-        return self._fill_gradient
-
-    @fill_gradient.setter
-    def fill_gradient(self, value: LinearGradient | None) -> None:
-        if value is not None and not isinstance(value, LinearGradient):
-            raise TypeError("fill_gradient must be a LinearGradient or None.")
-        if value != self._fill_gradient:
-            self._fill_gradient = value
-            self.invalidate(reason="fill_gradient")
-
     def _configure_steps(self, minimum: float, maximum: float, step: float) -> None:
         self._minimum, self._maximum, self._step = _validate_range(minimum, maximum, step)
         # Decimal scales such as 0..0.07 by 0.01 have exactly seven intervals.
@@ -194,7 +181,7 @@ class _SliderBase(Widget):
         if self.mounted_window is not None:
             self.mounted_window._request_keyboard_focus_reveal(self)
 
-    def _keyboard_target(self, current: float, event: Event) -> float | None:
+    def _keyboard_event(self, event: Event) -> PlatformEvent | None:
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
         if (event.default_prevented or not self.enabled or native is None
                 or native.ctrl or native.alt or native.meta):
@@ -205,7 +192,11 @@ class _SliderBase(Widget):
             if (window is None or event.data["window"] is not window or event.source is not self
                     or window.focused_component is not self or not window.can_focus(self)):
                 return None
-        return self._keyboard_value(current, native.editing_key_code)
+        return native
+
+    def _keyboard_target(self, current: float, event: Event) -> float | None:
+        native = self._keyboard_event(event)
+        return self._keyboard_value(current, native.editing_key_code) if native else None
 
     def on_unmount(self, window: Window) -> None:
         window.release_pointer_capture(self)
@@ -352,8 +343,8 @@ class _SliderBase(Widget):
             return
         filled = Rect(start, track.y, end - start, track.height)
         key = f"{self.key}:fill"
-        if self.enabled and self.fill_gradient is not None:
-            fill = _gradient_track_fill(self.fill_gradient, key, track, filled, radius)
+        if self.enabled and self._fill_gradient is not None:
+            fill = _gradient_track_fill(self._fill_gradient, key, track, filled, radius)
         else:
             fill = SceneNode(
                 key, SceneNodeKind.RECTANGLE, filled, z_index=1,
@@ -459,7 +450,22 @@ class _SliderBase(Widget):
         return self._minimum + ratio * (self._maximum - self._minimum)
 
 
-class Slider(_SliderBase):
+class _FilledSliderBase(_SliderBase):
+    @property
+    def fill_gradient(self) -> LinearGradient | None:
+        """Full-track color scale revealed between the selected limits."""
+        return self._fill_gradient
+
+    @fill_gradient.setter
+    def fill_gradient(self, value: LinearGradient | None) -> None:
+        if value is not None and not isinstance(value, LinearGradient):
+            raise TypeError("fill_gradient must be a LinearGradient or None.")
+        if value != self._fill_gradient:
+            self._fill_gradient = value
+            self.invalidate(reason="fill_gradient")
+
+
+class Slider(_FilledSliderBase):
     """Focusable horizontal slider with retained GPU geometry."""
 
     def __init__(
@@ -578,7 +584,7 @@ class Slider(_SliderBase):
         return f"{self.key}:focus"
 
 
-class RangeSlider(_SliderBase):
+class RangeSlider(_FilledSliderBase):
     """Two-thumb horizontal slider for selecting a bounded interval."""
 
     def __init__(

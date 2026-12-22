@@ -114,6 +114,59 @@ different stop counts share the union of their offsets. If that needs
 more than 32 stops the gradient switches at completion. Either variant's
 reduced motion setting makes the whole switch immediate.
 
+## Edit a gradient
+
+Run `python examples/gradient_lab.py` for the four-stop [Opal
+theme](../examples/themes/opal.swirui-theme.json). You can also supply a
+JSON path on the command line. The example edits packages with a gradient
+button style in both `dark` and `light`, and one of them as the default.
+It keeps the original default, metadata, other variants and surface settings.
+Undo and redo histories are separate for each appearance. Save the current
+draft with **Zapisz jako…** before opening another package.
+
+To use the control directly, give it a `ButtonStyle` containing 2–32 colors.
+The rail always runs horizontally so each stop stays reachable as you
+rotate the preview. A change produces a new style with the original angle
+and gloss. Here the button and editor share one theme scope.
+
+```python
+from dataclasses import replace
+from swirui import Button, ButtonStyle, Component, FUTURE_DARK, GradientEditor
+from swirui.rendering import Rect
+
+style = ButtonStyle(("#62E7DD", "#94AEFF", "#FFACC8"), angle=24, gloss=.8)
+root = Component(theme=replace(FUTURE_DARK, button_style=style))
+rail = GradientEditor(style, bounds=Rect(24, 20, 400, 56), selected_index=1)
+preview = Button("Continue", bounds=Rect(24, 90, 200, 50), text_align="center")
+
+def update(event):
+    root.theme = replace(root.theme, button_style=event.data["value"])
+
+rail.on("changed", update)
+root.add(rail, preview)
+rail.selected_color = "#83DFFF"
+rail.insert_stop(.74)
+```
+
+Read or set `value`, `selected_index`, `selected_color` and `selected_offset`.
+Use `#RRGGBB` or `#RRGGBBAA`. Offsets must stay strictly ordered in [0, 1].
+The `selection_changed` event reports the old and new indices as `old_index`
+and `index`. Listen to `changed` as well when displaying the selected color,
+since replacing a color can leave the index unchanged.
+
+| Key on the focused rail | Action |
+| --- | --- |
+| Up / Down | Select the previous / next stop, including overlapping handles |
+| Home / End | Select the first / last stop |
+| Left / Right | Move one percentage point without crossing a neighbor |
+| Shift + Left / Right | Move 0.1 percentage points |
+| Enter or Insert | Insert at the midpoint of the widest gap |
+| Backspace or Delete | Remove the selected stop, keeping at least two |
+
+`insert_stop(offset=None, color=None)` samples the existing gradient unless you
+give it a color. Samples are rounded to sRGB bytes. It returns `False` for an
+occupied offset or a full rail. `remove_stop()` returns `False` at two stops.
+
 ## Try a package
 
 With the native Windows build installed, from the repository root:
