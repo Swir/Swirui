@@ -446,12 +446,72 @@ def test_track_click_opens_a_collapsed_range_to_the_exact_non_step_maximum():
     assert slider.active_thumb == "upper"
 
 
+@pytest.mark.parametrize("theme", [FUTURE_LIGHT, FUTURE_DARK])
+def test_glass_handle_tracks_live_accent_and_restores_flat_disabled_paint(theme):
+    slider = Slider(key="gain", bounds=Rect(0, 0, 226, 44), value=25, theme=theme)
+    window = Window()
+    mount(window, slider)
+    changes = []
+    slider.on("changed", changes.append)
+    assert not slider.glass_thumb and _node(window.scene, "gain:thumb").bounds.width == 18
+    slider.glass_thumb = True
+    assert _node(window.scene, "gain:thumb").bounds == Rect(50, 9, 26, 26)
+    lens = _node(window.scene, "gain:lens")
+    assert lens.children[0].gradient.color_at(.45) == theme.surface_color("accent")
+    slider.theme = theme.with_accent("#FA3098")
+    face = _node(window.scene, "gain:lens").children[0].gradient
+    assert face.color_at(.45) == slider.theme.surface_color("accent")
+    slider.enabled = False
+    assert _node(window.scene, "gain:thumb").fill == slider.theme.surface_color("disabled_text")
+    assert not any(n.key.endswith((":rim", ":lens")) for n in window.scene.walk())
+    slider.enabled = True
+    slider.glass_thumb = False
+    assert _node(window.scene, "gain:thumb").bounds.width == 18 and not changes
+    with pytest.raises(TypeError, match="glass_thumb"):
+        slider.glass_thumb = "false"
+
+
+@pytest.mark.parametrize(("angle", "sample"), [(0, .25), (45, .375), (90, .5), (180, .75)])
+def test_glass_handle_samples_centerline_of_full_track(angle, sample):
+    ramp = LinearGradient.from_srgb_hex("#FD2345", "#1AFD90", angle=angle)
+    slider = RangeSlider(key="range", bounds=Rect(0, 0, 300, 40), glass_thumb=True,
+                         fill_gradient=ramp, minimum=-20, maximum=20,
+                         lower_value=-10, upper_value=5)
+    scene = compile_component_scene(slider, width=300, height=40)
+    lens = _node(scene, "range:lower:lens")
+    assert lens.children[0].gradient.color_at(.45) == ramp.color_at(sample)
+
+
+def test_renaming_overlapping_glass_handles_preserves_focus_and_paint_order():
+    window = Window()
+    slider = RangeSlider(key="range", bounds=Rect(0, 0, 226, 66), glass_thumb=True,
+                         lower_value=50, upper_value=50, value_tip=str)
+    mount(window, slider)
+    window.focus_component(slider)
+    _key(window, 0x09)
+    slider.thumb_names = ("Początek", "Koniec")
+    tree = build_accessibility_tree(slider, focused=window.focused_component)
+    assert tree.children[1].focused and [n.name for n in tree.children] == ["Początek", "Koniec"]
+    children = sorted(window.scene.root.children, key=lambda n: n.z_index)
+    order = [n.key for n in children]
+    keys = ["lower:lens", "upper:focus", "upper:lens",
+            "upper:badge", "upper:direction", "upper:tip"]
+    indexes = [order.index("range:" + key) for key in keys]
+    assert indexes == sorted(indexes)
+    for invalid in (None, "ab", ("a",), ("start", " "), (1, 2)):
+        with pytest.raises(ValueError, match="thumb_names"):
+            slider.thumb_names = invalid
+    assert slider.thumb_names == ("Początek", "Koniec")
+
+
+@pytest.mark.parametrize("glass", [True, False])
 @pytest.mark.parametrize("in_dialog", [False, True])
-def test_tab_visits_both_range_ends_in_each_direction(in_dialog):
+def test_tab_visits_both_range_ends_in_each_direction(in_dialog, glass):
     window = Window(width=420, height=240)
     controls = Component("controls")
     before = Button("Before", bounds=Rect(16, 10, 100, 32))
-    slider = RangeSlider(bounds=Rect(16, 56, 280, 44), lower_value=40, upper_value=40)
+    slider = RangeSlider(bounds=Rect(16, 56, 280, 44), lower_value=40, upper_value=40,
+                         glass_thumb=glass)
     after = Button("After", bounds=Rect(16, 120, 100, 32))
     controls.add(before, slider, after)
     root = (Modal(bounds=Rect(0, 0, 420, 240), dialog_bounds=Rect(12, 12, 380, 200),

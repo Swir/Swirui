@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from swirui.animation import AnimationController
@@ -14,41 +13,21 @@ from swirui.rendering import (
     Color,
     CornerRadius,
     GradientStop,
-    LinearGradient,
     Point,
     Rect,
     SceneNode,
     SceneNodeKind,
 )
 from swirui.rendering.effects import DropShadow, Glow
-from swirui.rendering.geometry import mix_linear_colors
 from swirui.rendering.gradients import _color_at_stops
 from swirui.theme import DEFAULT_THEME, Theme
 
-from .base import _gradient_track_fill
+from ._slider_thumb import _DARK, _add_glass_thumb
 from .progress import ProgressRing
 from .slider import _format_value, _SliderSteps
 
 if TYPE_CHECKING:
     from swirui.window import Window
-
-_RIM = LinearGradient.from_srgb_hex(
-    "#FFFFFF", "#E7F0FF", "#9DADCA", "#EDF6FF", "#8395B6",
-    offsets=(0, .32, .58, .81, 1), angle=68,
-)
-_DARK = Color.from_srgb_hex("#111727")
-_WHITE = Color(1, 1, 1)
-
-
-@lru_cache(maxsize=32)
-def _lens(color: Color) -> LinearGradient:
-    return LinearGradient(Point(.38, 0), Point(.62, 1), (
-        GradientStop(0, mix_linear_colors(color, _WHITE, .75)),
-        GradientStop(.38, mix_linear_colors(color, _WHITE, .2)),
-        GradientStop(.45, color),
-        GradientStop(.82, mix_linear_colors(color, _DARK, .62)),
-        GradientStop(1, color),
-    ))
 
 
 class RadialSlider(ProgressRing, _SliderSteps):
@@ -277,15 +256,11 @@ class RadialSlider(ProgressRing, _SliderSteps):
         if self.sweep_stops:
             ink = _color_at_stops(self.sweep_stops, self._position)
 
-        def dot(name: str, size: float, color: Color | LinearGradient) -> None:
+        def dot(name: str, size: float, color: Color) -> None:
             r = radius * size
             box = Rect(thumb.x - r, thumb.y - r, 2 * r, 2 * r)
             key = f"{self.key}:{name}"
             corners = CornerRadius.uniform(r)
-            if isinstance(color, LinearGradient):
-                root.add(_gradient_track_fill(color, key, box, box, corners, gloss=.78,
-                                              light=-1 if self._grab is not None else .45))
-                return
             root.add(SceneNode(
                 key, SceneNodeKind.RECTANGLE, box, fill=color, corner_radius=corners,
                 z_index=1, hit_testable=False,
@@ -302,8 +277,9 @@ class RadialSlider(ProgressRing, _SliderSteps):
         if self.enabled and self._focused:
             dot("focus", 1.25, theme.surface_color("focus"))
             dot("gap", 1.13, _DARK)
-        dot("thumb", 1, _RIM if self.enabled else self._disabled_fill)
-        dot("rim", .84, _DARK)
         if self.enabled:
-            dot("lens", .68 if self._grab is not None else .73, _lens(ink))
+            _add_glass_thumb(root, self.key, thumb, radius, ink, pressed=self._grab is not None)
+        else:
+            dot("thumb", 1, self._disabled_fill)
+            dot("rim", .84, _DARK)
         return root

@@ -169,7 +169,32 @@ as the tip appears. Smaller controls keep their compact layout. Empty,
 multiline and oversized readings stay hidden so a number never loses
 its sign or unit. Set `value_tip = None` to reclaim the row.
 
-![The upper handle previews 80% while the lower handle retains keyboard focus](docs/screenshots/range-value-tip.png)
+**Try glass handles on this branch.** Set `glass_thumb=True` on a `Slider`
+or `RangeSlider`. The lens shows the theme accent or the color under that
+handle on the full gradient. Changing either limit leaves the other handle's
+color in place. Set `glass_thumb=False` to restore the default flat style.
+
+Hold **Shift** while dragging either kind of handle to move at one tenth
+speed. Release Shift to continue at normal speed from the same value.
+Clicking the track still jumps directly to that point. The step size
+determines which values you can select.
+
+```python
+from swirui import RangeSlider
+from swirui.rendering import LinearGradient, Rect
+
+interval = RangeSlider(
+    bounds=Rect(24, 36, 360, 66), lower_value=20, upper_value=80, step=.1,
+    glass_thumb=True, fill_gradient=LinearGradient.from_srgb_hex("#CC75FF", "#55E8FF"),
+    thumb_names=("Start", "End"), value_tip=lambda value: f"{value:g}%",
+)
+```
+
+Use `thumb_names` to label the two limits in the accessibility tree.
+Try `python examples/range_progress_demo.py --tips --range-step 0.1 --lang pl`
+for Polish labels and decimal commas. Omit `--lang pl` for English.
+
+![The upper glass handle previews 80% while the lower handle retains keyboard focus](docs/screenshots/range-value-tip.png)
 
 Give a `Slider` or `RangeSlider` a color scale with `fill_gradient`. When
 someone narrows a selection from 20–80% to 40–60%, the color at 50% stays
@@ -439,8 +464,9 @@ violet, blue and mint in all three controls.
 
 **Try [Orbit](examples/orbit.py) on this branch.** Run `python examples/orbit.py`
 with the matching native build, or add `--lang pl` for Polish. Drag the
-handle around the ring or click the arc. Hold Shift during a drag for
-one tenth of the usual speed. The horizontal slider follows the dial.
+handle around the ring or click the arc. Hold Shift while dragging the dial
+or either horizontal slider for one tenth of the usual speed. The progress
+slider and the dial share a color scale, so their handles match at every value.
 Switch off **Smooth gradient** to see the color steps, or change **Track
 opacity** to adjust the unfilled arc.
 

@@ -17,11 +17,13 @@ from swirui.core import (
     state_transaction,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
+from swirui.rendering.effects import Glow
 from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
 from swirui.rendering.gradients import LinearGradient
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
+from ._slider_thumb import _DARK, _WHITE, _add_glass_thumb
 from .base import ThemeStyle, Widget, _gradient_track_fill
 from .measurement import measure_line_width
 
@@ -147,6 +149,7 @@ class _SliderBase(Widget, _SliderSteps):
     _focused: bool
     _dragging: bool
     _drag_anchor: tuple[float, float] | None = None
+    _supports_fine_drag = False
     _focus: Color
     _track: Color
     _accent: Color
@@ -155,6 +158,7 @@ class _SliderBase(Widget, _SliderSteps):
     _track_disabled: Color
     _thumb_disabled: Color
     _fill_gradient: LinearGradient | None = None
+    _glass_thumb = False
     _value_tip: Callable[[float], str] | None = None
 
     @property
@@ -250,6 +254,8 @@ class _SliderBase(Widget, _SliderSteps):
 
     def _press_at(self, event: Event, x: float, y: float | None) -> None:
         window = self.mounted_window
+        self._last_drag_x = x
+        self._fine_travel = 0.0
         self._dragging = True
         if window is not None:
             window.capture_pointer(self)
@@ -267,7 +273,7 @@ class _SliderBase(Widget, _SliderSteps):
         native = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
         if (self._dragging and self.enabled and not event.default_prevented
                 and native is not None and native.x is not None):
-            self._update_drag(self._drag_value(native.x), event)
+            self._update_drag(self._drag_value(native.x, fine=native.shift), event)
 
     def _on_pointer_up(self, event: Event) -> None:
         native = self._platform_event(event, PlatformEventKind.POINTER_UP)
@@ -278,7 +284,7 @@ class _SliderBase(Widget, _SliderSteps):
             if self._hovered and native.x is not None:
                 self._hover_event = event.data.get("window_event", native)
             if self.enabled and not event.default_prevented and native.x is not None:
-                self._update_drag(self._drag_value(native.x), event)
+                self._update_drag(self._drag_value(native.x, fine=native.shift), event)
             self.invalidate(reason="pointer_up")
 
     @abstractmethod
@@ -289,7 +295,14 @@ class _SliderBase(Widget, _SliderSteps):
     def _update_drag(self, value: float, event: Event) -> None:
         """Apply the raw value to the handle being dragged."""
 
-    def _drag_value(self, x: float) -> float:
+    def _drag_value(self, x: float, *, fine: bool) -> float:
+        if self._supports_fine_drag:
+            # Slow only the distance travelled while Shift is held. Keep the
+            # offset on release and accumulate sub-step motion before snapping.
+            if fine:
+                self._fine_travel += x - self._last_drag_x
+            self._last_drag_x = x
+            x -= .9 * self._fine_travel
         if self._drag_anchor is None:
             return self._value_from_x(x)
         grab_x, start = self._drag_anchor
@@ -338,8 +351,14 @@ class _SliderBase(Widget, _SliderSteps):
             return _TIP_ROW
         return 0.0
 
+    def _thumb_span(self) -> float:
+        # Avoid consuming the entire travel of an unusually short rail.
+        if self._glass_thumb and self.bounds.width > 26:
+            return min(26., self.bounds.height)
+        return self.thumb_size
+
     def _track_geometry(self) -> tuple[float, float, float]:
-        inset = min(self.thumb_size / 2.0, self.bounds.width / 2.0)
+        inset = min(self._thumb_span() / 2.0, self.bounds.width / 2.0)
         return (
             self.bounds.x + inset,
             self.bounds.right - inset,
@@ -376,7 +395,7 @@ class _SliderBase(Widget, _SliderSteps):
     def _thumb_bounds(self, value: float) -> Rect:
         left, right, center_y = self._track_geometry()
         center_x = left + (right - left) * self._ratio(value)
-        size = min(self.thumb_size, self.bounds.height, self.bounds.width)
+        size = min(self._thumb_span(), self.bounds.height, self.bounds.width)
         return Rect(center_x - size / 2.0, center_y - size / 2.0, size, size)
 
     def _ratio(self, value: float) -> float:
@@ -412,13 +431,31 @@ class _SliderBase(Widget, _SliderSteps):
         ))
         root.add(bubble)
 
-    def _add_halo(self, root: SceneNode, key: str, bounds: Rect) -> None:
+    def _thumb_ink(self, value: float) -> Color:
+        """Sample the full track at the handle center, including angled gradients."""
+        ramp = self._fill_gradient
+        if ramp is None:
+            return self._accent
+        start, end = ramp.start, ramp.end
+        dx, dy = end.x - start.x, end.y - start.y
+        length_sq = dx * dx + dy * dy
+        if not math.isfinite(length_sq) or not length_sq:
+            return self._accent
+        t = ((self._ratio(value) - start.x) * dx + (.5 - start.y) * dy) / length_sq
+        return ramp.color_at(t) if math.isfinite(t) else self._accent
+
+    def _add_halo(self, root: SceneNode, key: str, bounds: Rect, ink: Color | None = None) -> None:
         # Stay inside this control, including at the two ends and in compact rows.
         room = min(bounds.x - self.bounds.x, self.bounds.right - bounds.right,
                    self.bounds.bottom - bounds.bottom)
         if room < 1 or bounds.width <= 0:
             return
         spread = min(room, 8.0 if self._dragging else 6.0)
+        if ink is not None:
+            glow = Glow(ink.with_alpha(ink.a * .48), blur_radius=spread)
+            root.add(glow.to_scene_node(f"{key}:halo", bounds, z_index=1,
+                                        corner_radius=CornerRadius.uniform(bounds.width / 2)))
+            return
         for suffix, pad, opacity in (("halo", spread, .11), ("glow", spread * .5, .18)):
             size = bounds.width + 2 * pad
             root.add(SceneNode(
@@ -432,10 +469,12 @@ class _SliderBase(Widget, _SliderSteps):
                    *, active: bool, preview: bool, direction: ThumbName | None = None) -> None:
         bounds = self._thumb_bounds(value)
         z = 3 if active else 2
+        glass = self._glass_thumb and self.enabled and bounds.width >= 18
+        ink = self._thumb_ink(value) if glass else None
         fill = self._thumb if self.enabled else self._thumb_disabled
         if self.enabled and preview:
             fill = self._accent_hover
-            self._add_halo(root, key, bounds)
+            self._add_halo(root, key, bounds, ink)
         focus_tip = self._focused and (self._tip_from_keys or not self._hovered)
         if self.enabled and (active if focus_tip else preview):
             self._add_value_tip(root, key, value, bounds.x + bounds.width / 2)
@@ -452,9 +491,22 @@ class _SliderBase(Widget, _SliderSteps):
             if direction is not None and bounds.width >= 8:
                 mark = Rect(bounds.x + (bounds.width - 5) / 2, bounds.y + (bounds.height - 6) / 2,
                             5, 6)
+                if ink is not None:
+                    # The arrow must stay legible even over a transparent or white stop.
+                    plate = Rect(mark.x - 2.5, mark.y - 2, 10, 10)
+                    root.add(SceneNode(f"{key}:badge", SceneNodeKind.RECTANGLE, plate,
+                                       fill=_DARK, corner_radius=CornerRadius.uniform(5),
+                                       z_index=z + 1, hit_testable=False))
                 root.add(SceneNode(f"{key}:direction", SceneNodeKind.PATH, mark,
-                                   path=_THUMB_MARKS[direction], fill=gap, z_index=z + 1,
+                                   path=_THUMB_MARKS[direction], z_index=z + 1,
+                                   fill=_WHITE if ink is not None else gap,
                                    hit_testable=False))
+        if ink is not None:
+            radius = bounds.width / 2
+            center = Point(bounds.x + radius, bounds.y + radius)
+            _add_glass_thumb(root, key, center, radius, ink, pressed=preview and self._dragging,
+                             hovered=preview, z_index=z)
+            return
         root.add(SceneNode(f"{key}:thumb", SceneNodeKind.RECTANGLE, bounds, fill=fill,
                            corner_radius=CornerRadius.uniform(bounds.width / 2),
                            z_index=z, hit_testable=False))
@@ -470,6 +522,21 @@ class _SliderBase(Widget, _SliderSteps):
 
 
 class _FilledSliderBase(_SliderBase):
+    _supports_fine_drag = True
+
+    @property
+    def glass_thumb(self) -> bool:
+        """Use a larger glass handle tinted by the track color or the theme accent."""
+        return self._glass_thumb
+
+    @glass_thumb.setter
+    def glass_thumb(self, value: bool) -> None:
+        if not isinstance(value, bool):
+            raise TypeError("glass_thumb must be a bool.")
+        if value != self._glass_thumb:
+            self._glass_thumb = value
+            self.invalidate(reason="effect")
+
     @property
     def fill_gradient(self) -> LinearGradient | None:
         """Full-track color scale revealed between the selected limits."""
@@ -496,6 +563,7 @@ class Slider(_FilledSliderBase):
         maximum: float = 100.0,
         step: float = 1.0,
         fill_gradient: LinearGradient | None = None,
+        glass_thumb: bool = False,
         value_tip: Callable[[float], str] | None = None,
         key: str | None = None,
         theme: Theme | None = None,
@@ -528,6 +596,7 @@ class Slider(_FilledSliderBase):
         )
         self._bind_theme(theme, _slider_theme_styles())
         self.fill_gradient = fill_gradient
+        self.glass_thumb = glass_thumb
         self.value_tip = value_tip
         self._sync_accessibility()
         self._bind_drag()
@@ -606,16 +675,20 @@ class Slider(_FilledSliderBase):
 class RangeSlider(_FilledSliderBase):
     """Two-thumb horizontal slider for selecting a bounded interval."""
 
+    _thumb_names = ("Lower limit", "Upper limit")
+
     def __init__(
         self,
         *,
         bounds: Rect,
         lower_value: float = 25.0,
         upper_value: float = 75.0,
+        thumb_names: tuple[str, str] = _thumb_names,
         minimum: float = 0.0,
         maximum: float = 100.0,
         step: float = 1.0,
         fill_gradient: LinearGradient | None = None,
+        glass_thumb: bool = False,
         value_tip: Callable[[float], str] | None = None,
         key: str | None = None,
         theme: Theme | None = None,
@@ -654,7 +727,9 @@ class RangeSlider(_FilledSliderBase):
             accessible_description=accessible_description,
         )
         self._bind_theme(theme, _slider_theme_styles())
+        self.thumb_names = thumb_names
         self.fill_gradient = fill_gradient
+        self.glass_thumb = glass_thumb
         self.value_tip = value_tip
         self._sync_accessibility()
         self._bind_drag()
@@ -692,16 +767,31 @@ class RangeSlider(_FilledSliderBase):
     def active_thumb(self) -> ThumbName:
         return self._active_thumb
 
+    @property
+    def thumb_names(self) -> tuple[str, str]:
+        """Accessible labels in lower, upper order. Changing them preserves focus."""
+        return self._thumb_names
+
+    @thumb_names.setter
+    def thumb_names(self, names: tuple[str, str]) -> None:
+        if not isinstance(names, tuple) or len(names) != 2 or not all(
+            isinstance(name, str) and name.strip() for name in names
+        ):
+            raise ValueError("thumb_names must be a pair of non-empty strings.")
+        if names != self._thumb_names:
+            self._thumb_names = names
+            self.invalidate(reason="accessible_name")
+
     def accessibility_snapshot(self, *, focused: Component | None = None) -> AccessibilityNode:
         limits = (("lower", self.lower_value, self.minimum, self.upper_value),
                   ("upper", self.upper_value, self.lower_value, self.maximum))
         thumbs = tuple(AccessibilityNode(
             key=f"{self.key}:a11y:{name}", role=AccessibilityRole.SLIDER,
-            name=f"{name.title()} limit", description=None, enabled=self.enabled,
+            name=label, description=None, enabled=self.enabled,
             focusable=self.focusable, focused=focused is self and name == self.active_thumb,
             active=name == self.active_thumb, value=value, min_value=low, max_value=high,
             value_text=_format_value(value),
-        ) for name, value, low, high in limits)
+        ) for label, (name, value, low, high) in zip(self.thumb_names, limits, strict=True))
         children = tuple(node for child in self.children
                          if (node := build_accessibility_tree(child, focused=focused)) is not None)
         return AccessibilityNode(

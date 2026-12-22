@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from swirui import App, Button, Component, Slider, Window, mount
+from swirui import App, Button, Component, RangeSlider, Slider, Window, mount
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import (
     Affine2D,
@@ -55,6 +55,24 @@ def bands(monkeypatch):
     if hasattr(base, "_track_bands"):
         monkeypatch.setattr(base, "_track_bands", record)
     return calls
+
+
+def test_glass_handles_defer_both_faces_and_retain_them_after_portable_reads(bands):
+    slider = RangeSlider(bounds=Rect(10, 20, 320, 44), fill_gradient=_RAMP, glass_thumb=True)
+    window = Window()
+    mount(window, slider)
+    scene = window.scene
+    renderer = _renderer()
+    assert scene.hit_test_xy(96, 42).key == slider.key
+    before = renderer._ordered_payload(window, scene).payload
+    assert not bands and not any(before[3])
+    faces = [r for batch in before[0] for r in batch if len(r) == 60]
+    assert len(faces) == 4  # A rim and tinted lens on each end.
+    assert all(face[16] == .78 for face in faces)
+    assert len([n for n in scene.walk() if n.path]) > 250
+    assert len(bands) == 5
+    scene.touch()
+    assert renderer._ordered_payload(window, scene).payload == before
 
 
 def test_mount_hits_ordered_frames_and_slider_drag_never_build_fallback_bands(bands):

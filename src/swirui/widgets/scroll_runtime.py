@@ -21,7 +21,9 @@ def _scene_ancestry(node: SceneNode, key: str) -> list[SceneNode] | None:
     """Find the rendered target and its ancestors, innermost first."""
     if node.key == key:
         return [node]
-    for child in node.children:
+    # Deferred bands are decoration. Searching for a focus target must not
+    # tessellate every gradient in the rows above it on each key press.
+    for child in node._retained_children():
         path = _scene_ancestry(child, key)
         if path:
             path.append(node)
@@ -40,7 +42,7 @@ def _nearest_delta(start_gap: float, end_gap: float) -> float:
 
 def _indicator_bounds(node: SceneNode, key: str | None) -> Rect | None:
     if key is not None:
-        for child in node.children:
+        for child in node._retained_children():
             if child.key == key:
                 return child.transform.transform_rect_bounds(child.bounds)
     return None

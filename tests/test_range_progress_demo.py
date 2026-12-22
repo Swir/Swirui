@@ -6,7 +6,7 @@ from runpy import run_path
 
 import pytest
 
-from swirui import App
+from swirui import App, build_accessibility_tree
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind
 from swirui.rendering import Color, GradientStop
 
@@ -69,6 +69,24 @@ def test_range_demo_tips_format_both_sliders_and_fit_inside_the_card(monkeypatch
             assert control.bounds.bottom <= demo["card"].bounds.bottom
         assert demo["volume"].bounds.bottom < demo["progress"].bounds.y
         assert demo["range_value"].bounds.bottom <= demo["allowed"].bounds.y
+
+
+def test_polish_range_uses_localized_names_decimal_tips_and_independent_steps(monkeypatch):
+    demo = load_demo(monkeypatch, "--lang", "pl", "--tips", "--range-step", ".1")
+    slider, window = demo["allowed"], demo["window"]
+    with demo["app"]:
+        assert slider.glass_thumb and demo["volume"].glass_thumb
+        assert demo["volume"].step == 1
+        window.focus_component(slider)
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x27,
+        ))
+        assert slider.lower_value == 20.1 and demo["range_value"].text == "20,1–80%"
+        assert any(node.text == "20,1%" for node in window.scene.walk())
+        tree = build_accessibility_tree(slider, focused=slider)
+        assert tree.name == "Dozwolony zakres"
+        assert [child.name for child in tree.children] == ["Dolna granica", "Górna granica"]
+        assert tree.children[0].focused and tree.children[0].value == 20.1
 
 
 def test_range_demo_eases_jumps_and_tracks_repeating_keys(monkeypatch):

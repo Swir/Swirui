@@ -64,6 +64,29 @@ def test_ring_drag_and_keyboard_update_both_progress_readouts(orbit, size):
     check_progress(51)
 
 
+@pytest.mark.parametrize("control", ["amount", "opacity"])
+def test_shift_scrubs_glass_handles_without_jumping_on_release(orbit, control):
+    window, slider, ring = orbit["window"], orbit[control], orbit["ring"]
+    assert slider.glass_thumb and "Shift" in slider.accessible_description
+    slider.value = 50
+    b = slider.bounds
+    x, y = b.x + b.width / 2, b.y + b.height / 2
+    dx = (b.width - 26) / 5
+    for kind, px, shift in ((PlatformEventKind.POINTER_DOWN, x, False),
+                            (PlatformEventKind.POINTER_MOVE, x + dx, True),
+                            (PlatformEventKind.POINTER_UP, x + dx, False)):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=px * window.scale, y=y * window.scale,
+            button=PointerButton.LEFT, shift=shift,
+        ))
+    assert slider.value == 52 and window.pointer_capture_component is None
+    assert orbit[control + "_value"].text == "52%"
+    if control == "amount":
+        assert ring.value == 52 and orbit["percent"].text == "52%"
+    else:
+        assert ring.track_opacity == pytest.approx(.52)
+
+
 def test_keyboard_edits_keep_the_ring_and_slider_in_sync(orbit):
     ring, amount = orbit["ring"], orbit["amount"]
     assert ring.value == amount.value == 78 and orbit["percent"].text == "78%"

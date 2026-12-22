@@ -18,8 +18,8 @@ from swirui import (
     state_transaction,
 )
 from swirui.platforms import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering import Affine2D, Point, Rect, Scene, SceneNode
-from swirui.widgets import compile_component_scene
+from swirui.rendering import Affine2D, LinearGradient, Point, Rect, Scene, SceneNode
+from swirui.widgets import base, compile_component_scene
 
 
 def _node(scene: Scene, key: str) -> SceneNode:
@@ -174,6 +174,30 @@ def test_single_slider_reveals_whole_control_when_it_fits_and_handle_otherwise(w
     assert slider.value == 100
     ring = _node(window.scene, f"{slider.key}:focus").bounds
     assert view.bounds.x <= ring.x < ring.right <= view.bounds.right
+
+
+def test_revealing_thumb_skips_deferred_gradient_bands(monkeypatch):
+    window = Window()
+    view = ScrollView(bounds=Rect(0, 0, 200, 100))
+    ramp = LinearGradient.from_srgb_hex("#88FFE3", "#4176FF")
+    first = Slider(bounds=Rect(0, 0, 190, 40), value=50, fill_gradient=ramp)
+    target = Slider(bounds=Rect(0, 48, 400, 40), value=10, fill_gradient=ramp)
+    view.add(first, target)
+    mount(window, view)
+    window.focus_component(target)
+
+    with monkeypatch.context() as guard:
+        def fail(*args):
+            pytest.fail("Focus lookup expanded a decorative gradient")
+
+        guard.setattr(base, "_track_bands", fail)
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=0x23)
+        )
+        assert target.value == 100 and view.scroll_x > 0
+    # A portable renderer can still resolve the scene after focus moved.
+    assert _node(window.scene, target.key + ":focus").bounds.right <= view.bounds.right
+    assert len(_node(window.scene, target.key + ":fill").children) > 1
 
 
 def test_tab_leaves_offset_alone_when_oversized_control_covers_viewport():

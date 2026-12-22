@@ -16,13 +16,14 @@ MESSAGES = {
     "en": {
         "title": "Ring settings", "palette": "Color palette", "progress": "Progress",
         "track": "Track opacity", "smooth": "Smooth gradient", "language": "Language",
-        "dial": "Progress dial", "hint": "Drag the ring. Hold Shift for finer control.",
+        "dial": "Progress dial",
+        "hint": "Drag the ring or a slider. Hold Shift for finer control.",
     },
     "pl": {
         "title": "Ustawienia pierścienia", "palette": "Paleta kolorów", "progress": "Postęp",
         "track": "Krycie tła", "smooth": "Płynny gradient", "language": "Język",
         "dial": "Pokrętło postępu",
-        "hint": "Przeciągnij pierścień. Przytrzymaj Shift dla większej precyzji.",
+        "hint": "Przeciągnij pierścień lub suwak. Z Shift ruch jest 10× wolniejszy.",
     },
 }
 
@@ -84,10 +85,10 @@ title = label("", 576, 119, 372, 48, 28)
 palette_label = label("", 576, 186, 372, 30, 16, alpha=.8)
 palette = ui.SegmentedControl(tuple(RAMPS), bounds=Rect(576, 225, 372, 42))
 amount_label = label("", 576, 296, 276, 30, 17)
-amount = ui.Slider(bounds=Rect(576, 329, 372, 36), value=78, step=1)
+amount = ui.Slider(bounds=Rect(576, 329, 372, 36), value=78, step=1, glass_thumb=True)
 amount_value = label("", 852, 296, 96, 30, 17, "right")
 opacity_label = label("", 576, 384, 276, 30, 17)
-opacity = ui.Slider(bounds=Rect(576, 417, 372, 36), value=28, step=1)
+opacity = ui.Slider(bounds=Rect(576, 417, 372, 36), value=28, step=1, glass_thumb=True)
 opacity_value = label("", 852, 384, 96, 30, 17, "right")
 smooth = ui.Switch("", bounds=Rect(576, 489, 372, 44), checked=True, font_size=17)
 hint = label("", 536, 574, 452, 36, 14, "center", .68)
@@ -157,6 +158,7 @@ def translate(_event=None):
         opacity_label.text = opacity.accessible_name = tr("track")
         smooth.text = smooth.accessible_name = tr("smooth")
         hint.text = ring.accessible_description = tr("hint")
+        amount.accessible_description = opacity.accessible_description = tr("hint")
 
 
 design = [(widget, widget.bounds) for widget in card.children]
