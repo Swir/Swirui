@@ -102,10 +102,20 @@ color = ui.Input("", bounds=Rect(492, 206, 184, 44), max_length=9, font_size=17,
                  font_family="Consolas", accessible_name="Kolor HEX z opcjonalnym kanałem alfa")
 add = action("Dodaj kolor", 690, 206, 150)
 remove = action("Usuń", 852, 206, 132)
+plane = ui.ColorPlane(
+    bounds=Rect(492, 262, 492, 168), accessible_name="Kolor punktu",
+    accessible_description="Strzałki zmieniają nasycenie i jasność. Page Up i Page Down "
+                           "zmieniają barwę, z Shift zmieniają krycie.",
+)
 angle = ui.Slider(bounds=Rect(492, 303, 492, 36), maximum=360, accessible_name="Kąt")
 gloss = ui.Slider(bounds=Rect(492, 381, 492, 36), accessible_name="Połysk")
 degrees = label("", 844, 274, 140, right=True)
 strength = label("", 844, 352, 140, right=True)
+finish = (label("Kąt", 492, 274, 260, 18), degrees, angle,
+          label("Połysk", 492, 352, 260, 18), strength, gloss)
+for item in finish:
+    item.visible = False
+mode = action("Kąt i połysk", 732, 442, 252)
 undo = action("Cofnij", 492, 442, 108)
 redo = action("Ponów", 612, 442, 108)
 status = label("", 492, 496, 492, 15, min_font_size=12)
@@ -115,9 +125,7 @@ save = ui.Button("Zapisz jako…", bounds=Rect(718, 538, 266, 44), text_align="c
 root.add(
     label("SwirUI    /    Gradient Lab", 40, 30, 368, 19, min_font_size=15), name, sample,
     label("Gradient", 492, 25, 290, 34, height=52, min_font_size=24), light, selection, position,
-    editor, color, add, remove, label("Kąt", 492, 274, 260, 18), degrees, angle,
-    label("Połysk", 492, 352, 260, 18), strength, gloss, undo, redo,
-    label("Shift + ← →    krok 0,1%", 732, 449, 252, 15, right=True, opacity=.75),
+    editor, color, add, remove, plane, *finish, undo, redo, mode,
     status, open_button, save,
 )
 
@@ -163,6 +171,11 @@ def reset_history():
     selected = [0, 0]
 
 
+def selected_rgba():
+    code = editor.selected_color.upper()
+    return code + "FF" if len(code) == 7 else code
+
+
 def refresh(*, keep_input=False):
     global syncing
     syncing = True
@@ -176,6 +189,9 @@ def refresh(*, keep_input=False):
             name.text = " ".join(package.name.split())
             editor.value = style
             editor.selected_index = selected[light.checked]
+            # Keep sub-byte HSV positions while dragging, including hue on a gray stop.
+            if plane.hex_value != selected_rgba():
+                plane.set_hex(editor.selected_color)
             angle.value = style.angle % 360 if style.angle != 360 else 360
             gloss.value = style.gloss * 100
             if not keep_input:
@@ -194,7 +210,8 @@ def refresh(*, keep_input=False):
             save.enabled = True
             add.enabled, remove.enabled = len(style.colors) < 32, len(style.colors) > 2
             undo.enabled, redo.enabled = bool(past[light.checked]), bool(future[light.checked])
-            status.text = ""
+            status.text = ("Strzałki  ·  nasycenie i jasność     PgUp / PgDn  ·  barwa"
+                           if plane.visible else "Shift + ← →    krok gradientu 0,1%")
     finally:
         syncing = False
 
@@ -255,6 +272,24 @@ def choose(event):
         refresh()
 
 
+def switch_mode(event):
+    with ui.state_transaction():
+        plane.visible = not plane.visible
+        for item in finish:
+            item.visible = not plane.visible
+        mode.text = "Kąt i połysk" if plane.visible else "Paleta kolorów"
+        if save.enabled:
+            refresh()
+
+
+def pick_color(event):
+    if syncing:
+        return
+    code = plane.hex_value
+    if code != selected_rgba():
+        editor.selected_color = code[:7] if code.endswith("FF") else code
+
+
 def edit_hex(event):
     if not syncing:
         if not re.fullmatch("#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", color.value):
@@ -297,10 +332,13 @@ light.checked = package.default_theme == "light"
 light.on("changed", lambda _: refresh())
 preview.on("click", lambda _: setattr(editor, "selected_index",
                                      (editor.selected_index + 1) % len(editor.value.colors)))
-for widget in (editor, angle, gloss):
+for widget in (editor, angle, gloss, plane):
     widget.on("pointer_capture_gained", begin_drag)
     widget.on("pointer_capture_lost", end_drag)
-    widget.on("changed", change)
+    if widget is not plane:
+        widget.on("changed", change)
+plane.on("color_changed", pick_color)
+mode.on("click", switch_mode)
 editor.on("selection_changed", choose)
 color.on("changed", edit_hex)
 add.on("click", lambda _: editor.insert_stop())

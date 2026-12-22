@@ -36,6 +36,8 @@ FilledRectangle = tuple[
 ]
 # Silk stores a second RGBA in the radii lane, followed by clip, opacity and glint.
 SilkInstance = tuple[*FilledRectangle, float, float]
+# Color fields end with opacity, kind, checker dimensions and a material tag.
+ColorFieldInstance = tuple[*FilledRectangle, float, float, float, float, float]
 # Ring headers optionally end with the RGBA values of every segment.
 RingHeader = tuple[*FilledRectangle, float, float, float]
 RingInstance = tuple[*RingHeader, *tuple[float, ...]]
@@ -47,6 +49,7 @@ RectangleInstance = (
     FilledRectangle
     | tuple[*FilledRectangle, float]
     | SilkInstance
+    | ColorFieldInstance
     | RingInstance
     | TrackInstance
     | tuple[*FilledRectangle, float, float, float, float]

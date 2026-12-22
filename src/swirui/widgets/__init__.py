@@ -17,6 +17,7 @@ from .camera_view import CameraView
 from .charts import ChartPoint, ChartSelection, ChartSeries, ChartViewport
 from .code_editor import CodeEditor
 from .color_picker import ColorChannel, ColorPicker
+from .color_plane import ColorPlane
 from .command_surfaces import CommandItem, MenuBar, Ribbon, RibbonGroup, Toolbar
 from .context_commands import CommandPalette, ContextMenu
 from .data_grid import DataGridColumn
@@ -122,6 +123,7 @@ __all__ = [
     "CodeEditor",
     "ColorChannel",
     "ColorPicker",
+    "ColorPlane",
     "Column",
     "CommandItem",
     "CommandPalette",

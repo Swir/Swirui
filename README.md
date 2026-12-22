@@ -192,15 +192,20 @@ to get the code for your current design. **Edit** returns to the same settings.
 [`python examples/gradient_lab.py`](examples/gradient_lab.py) on this branch.
 It opens [Opal](examples/themes/opal.swirui-theme.json), with four colors
 over dark glass and a separate palette over light acrylic. Choose **Otwórz
-motyw…** to load a Gradient Studio file. Drag a color on the rail, change
-its hex value or add another stop. **Cofnij** undoes one whole drag.
+motyw…** to load a Gradient Studio file. Select a stop and drag the circle
+to change saturation and brightness together. The two strips set hue and
+opacity. **Kąt i połysk** switches to angle and gloss. **Cofnij** undoes
+one whole drag, including a diagonal move across the color plane.
 **Zapisz jako…** saves the complete package with its original default variant.
 
-![Gradient Lab on Windows with four draggable Opal colors and a live glass preview](docs/screenshots/gradient-lab.png)
+![Gradient Lab on Windows with Opal's saturation and brightness plane, hue and opacity strips and live preview](docs/screenshots/gradient-lab.png)
 
 Use [`GradientEditor`](docs/theme-packages.md#edit-a-gradient) in your own
 window for 2–32 stops. With keyboard focus on the rail, press Up or Down
 to select a color, then Left or Right to move it. Hold Shift for fine steps.
+For a standalone picker, add [`ColorPlane`](docs/theme-packages.md#pick-a-color)
+to any panel and listen for `color_changed`. The arrow keys move its circle.
+Page Up and Page Down change the hue. Hold Shift with those keys for opacity.
 
 **Use the design in another app.** In Gradient Studio, choose **Save theme…** to export dark
 and light variants together. The current variant opens first. Try the

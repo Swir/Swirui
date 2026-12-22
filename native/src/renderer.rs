@@ -38,6 +38,10 @@ const SILK_TAG: f32 = 1.5; // Above reflection tilt and below the first track ta
 const RING_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 3;
 const RING_TAG: f32 = -2.0; // Outside the legal range of reflection tilt.
 const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
+// Fields carry opacity, kind, grid columns, grid rows and a required tag.
+const COLOR_FIELD_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 5;
+const COLOR_FIELD_TAG: f32 = 1.25; // Between reflection tilt and silk.
+const CHECKERBOARD_KIND: f32 = 5.0;
 // Tracks reuse the color lane for normalized axis endpoints. Each stop adds
 // an offset lane followed by straight RGBA, after the ordinary instance header.
 const TRACK_HEADER_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
@@ -1795,6 +1799,33 @@ fn validate_gradient_track(rectangle: &[f32]) -> PyResult<()> {
     Ok(())
 }
 
+fn validate_color_field(field: &[f32]) -> PyResult<()> {
+    // The shader divides local coordinates by both extents. Subnormal divisors
+    // can flush to zero on the GPU.
+    if !field[2].is_normal()
+        || !field[3].is_normal()
+        || !(field[0] + field[2]).is_finite()
+        || !(field[1] + field[3]).is_finite()
+    {
+        return Err(PyValueError::new_err("Invalid color field extent."));
+    }
+    let valid = match field[17] {
+        0.0 | 1.0 | 2.0 | 3.0 | 4.0 => {
+            field[7] == 1.0 && field[8..12] == [0.0; 4] && field[18..20] == [0.0; 2]
+        }
+        CHECKERBOARD_KIND => field[18..20]
+            .iter()
+            .all(|n| (1.0..=256.0).contains(n) && n.fract() == 0.0),
+        _ => false,
+    };
+    if !valid || !(0.0..=1.0).contains(&field[16]) || field[20] != COLOR_FIELD_TAG {
+        return Err(PyValueError::new_err(
+            "Invalid color field tag, opacity, HSV parameters or checkerboard grid.",
+        ));
+    }
+    Ok(())
+}
+
 // Return the storage requirement in records. The draw count always excludes palettes.
 fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
     if rectangles.is_empty() {
@@ -1815,6 +1846,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                     | SILK_INSTANCE_FLOATS
                     | RING_INSTANCE_FLOATS
                     | REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
+                    | COLOR_FIELD_INSTANCE_FLOATS
             )
         {
             return Err(PyValueError::new_err(format!(
@@ -1823,6 +1855,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                  {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with an outline, \
                  {SILK_INSTANCE_FLOATS} for a silk ribbon, \
                  {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection, \
+                 {COLOR_FIELD_INSTANCE_FLOATS} for a color field, \
                  {TRACK_HEADER_FLOATS} plus 2 to 32 gradient track stops, or \
                  {RING_INSTANCE_FLOATS} for a ring plus optional RGBA colors."
             )));
@@ -1840,7 +1873,9 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
         let ring =
             palette_start == Some(RING_INSTANCE_FLOATS) || rectangle.len() == RING_INSTANCE_FLOATS;
         let ribbon = rectangle.len() == SILK_INSTANCE_FLOATS;
-        let color_end = if ring || ribbon { 12 } else { 8 };
+        let field = rectangle.len() == COLOR_FIELD_INSTANCE_FLOATS;
+        let two_colors = ring || ribbon || field;
+        let color_end = if two_colors { 12 } else { 8 };
         if rectangle[4..color_end]
             .iter()
             .any(|channel| !(0.0..=1.0).contains(channel))
@@ -1849,7 +1884,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                 "Rectangle color channels and track endpoints must be between 0.0 and 1.0.",
             ));
         }
-        if !ring && !ribbon && rectangle[8..12].iter().any(|radius| *radius < 0.0) {
+        if !two_colors && rectangle[8..12].iter().any(|radius| *radius < 0.0) {
             return Err(PyValueError::new_err(
                 "Rectangle corner radii cannot be negative.",
             ));
@@ -1860,6 +1895,10 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
             return Err(PyValueError::new_err(
                 "Rectangle clip bounds must have positive width and height.",
             ));
+        }
+        if field {
+            validate_color_field(rectangle)?;
+            continue;
         }
         if ribbon {
             if rectangle[RECTANGLE_INSTANCE_FLOATS..]
@@ -2081,7 +2120,10 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
     for rectangle in rectangles {
         let end = bytes.len() + RECTANGLE_GPU_STRIDE;
         let palette_start = rectangle_palette_start(rectangle.len());
-        let header = if palette_start.is_some() {
+        let field = rectangle.len() == COLOR_FIELD_INSTANCE_FLOATS;
+        let header = if field {
+            &rectangle[..18]
+        } else if palette_start.is_some() {
             // Both palette formats write the GPU offset tag in the final float.
             &rectangle[..TRACK_HEADER_FLOATS - 1]
         } else {
@@ -2098,6 +2140,16 @@ fn rectangle_bytes(rectangles: &[RectangleInstance]) -> Vec<u8> {
             };
             color_offset += (rectangle.len() - start) / 4;
             bytes.extend_from_slice(&tag.to_ne_bytes());
+        } else if field {
+            // Store the two zero-based grid dimensions as one exact 16-bit
+            // integer in material.z. Fields never need palette storage.
+            let grid = if rectangle[17] == CHECKERBOARD_KIND {
+                (rectangle[18] - 1.0) + 256.0 * (rectangle[19] - 1.0)
+            } else {
+                0.0
+            };
+            bytes.extend_from_slice(&grid.to_ne_bytes());
+            bytes.extend_from_slice(&COLOR_FIELD_TAG.to_ne_bytes());
         } else if rectangle.len() == RING_INSTANCE_FLOATS {
             bytes.extend_from_slice(&RING_TAG.to_ne_bytes());
         } else if rectangle.len() == SILK_INSTANCE_FLOATS {
@@ -2357,6 +2409,96 @@ mod tests {
         }
         ribbon[14] = ribbon[12];
         assert!(validate_rectangles(&[ribbon]).is_err());
+    }
+
+    fn color_field(kind: f32) -> RectangleInstance {
+        let mut field = clipped_rectangle();
+        field[8..12].fill(0.0);
+        field.extend([0.75, kind, 0.0, 0.0, COLOR_FIELD_TAG]);
+        if kind == CHECKERBOARD_KIND {
+            field[7..12].copy_from_slice(&[0.25, 0.9, 0.8, 0.7, 0.6]);
+            field[18..20].copy_from_slice(&[256.0, 3.0]);
+        }
+        field
+    }
+
+    #[test]
+    fn color_fields_share_the_stride_without_consuming_palette_entries() {
+        let mut batch = vec![gradient_track(2)];
+        batch.extend((0..=5).map(|kind| color_field(kind as f32)));
+        batch.push(gradient_track(3));
+        assert_eq!(validate_rectangles(&batch).unwrap(), 10);
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 10 * RECTANGLE_GPU_STRIDE);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), TRACK_TAG + 40.0);
+        for (index, field) in batch[1..7].iter().enumerate() {
+            let start = 20 * (index + 1);
+            for (i, value) in field[..18].iter().enumerate() {
+                assert_eq!(read(start + i), *value);
+            }
+            assert_eq!(read(start + 18), if index == 5 { 767.0 } else { 0.0 });
+            assert_eq!(read(start + 19), COLOR_FIELD_TAG);
+        }
+        assert_eq!(read(159), TRACK_TAG + 44.0);
+    }
+
+    #[test]
+    fn color_fields_reject_invalid_extents_clip_colors_kinds_and_tags() {
+        let field = color_field(0.0);
+        for (index, value) in [
+            (2, 0.0),
+            (3, f32::from_bits(1)),
+            (4, -0.01),
+            (5, f32::NAN),
+            (6, 1.01),
+            (7, 0.5),
+            (11, 0.1),
+            (14, field[12]),
+            (16, -0.01),
+            (16, 1.01),
+            (17, -1.0),
+            (17, 1.5),
+            (17, 6.0),
+            (18, 1.0),
+            (19, 1.0),
+            (20, SILK_TAG),
+            (20, TRACK_TAG),
+        ] {
+            let mut bad = field.clone();
+            bad[index] = value;
+            assert!(validate_rectangles(&[bad]).is_err());
+        }
+        let mut extra = field;
+        extra.push(0.0);
+        assert!(validate_rectangles(&[extra]).is_err());
+    }
+
+    #[test]
+    fn checkerboard_requires_two_normalized_colors_and_exact_grid_counts() {
+        let mut field = color_field(CHECKERBOARD_KIND);
+        for index in 4..12 {
+            let mut bad = field.clone();
+            bad[index] = 1.01;
+            assert!(validate_rectangles(&[bad]).is_err());
+        }
+        for index in 18..20 {
+            for value in [0.0, 0.5, 1.5, 257.0, f32::INFINITY] {
+                let mut bad = field.clone();
+                bad[index] = value;
+                assert!(validate_rectangles(&[bad]).is_err());
+            }
+        }
+        for (count, expected) in [(1.0, 0.0), (256.0, 65535.0)] {
+            field[18..20].fill(count);
+            let batch = std::slice::from_ref(&field);
+            assert_eq!(validate_rectangles(batch).unwrap(), 1);
+            let bytes = rectangle_bytes(batch);
+            assert_eq!(
+                f32::from_ne_bytes(bytes[72..76].try_into().unwrap()),
+                expected
+            );
+        }
     }
 
     #[test]

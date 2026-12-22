@@ -169,6 +169,48 @@ since replacing a color can leave the index unchanged.
 give it a color. Samples are rounded to sRGB bytes. It returns `False` for an
 occupied offset or a full rail. `remove_stop()` returns `False` at two stops.
 
+## Pick a color
+
+`ColorPlane` edits two channels with a single drag. Move right for more
+saturation or up for more brightness. The rainbow strip selects hue.
+The second strip shows opacity over a checkerboard. Use `show_alpha=False`
+to get opaque colors and six-digit HEX codes.
+
+```python
+import swirui as ui
+from swirui.rendering import Color, Rect
+
+plane = ui.ColorPlane(
+    bounds=Rect(24, 20, 420, 168),
+    value=Color.from_hex("#70D5F7D0"),
+    accessible_name="Button color",
+)
+plane.on("color_changed", lambda event: print(event.data["hex_value"]))
+panel = ui.Panel(bounds=Rect(0, 0, 468, 208), theme=ui.FUTURE_DARK)
+panel.add(plane)
+```
+
+Mount the panel in your window. Use `plane.set_hex("#806BFF")` to set a
+color from code. Both `plane.value` and the event's `value` use encoded
+sRGB, like `ColorPicker`. For a linear shape fill, use
+`Color.from_srgb_hex(plane.hex_value)`. Choosing a hue on gray keeps it
+ready for the next increase in saturation. A change in two channels
+emits a single event when the resulting color changes.
+
+| Keys with the plane focused | Adjustment |
+| --- | --- |
+| Left / Right | Saturation by one percentage point |
+| Down / Up | Brightness by one percentage point |
+| Page Down / Page Up | Hue by one degree |
+| Shift + Page Down / Page Up | Opacity by one percentage point when enabled |
+
+[Gradient Lab](../examples/gradient_lab.py) connects the plane to a
+`GradientEditor`. Choose **Kąt i połysk** for angle and gloss or **Paleta
+kolorów** to return to the plane. The example compares HEX values before
+writing back to the picker so that rounding to bytes never moves the handle
+during a drag. The ordered wgpu renderer evaluates the color at each pixel.
+Affine scenes and older native builds use sampled tiles.
+
 ## Try a package
 
 With the native Windows build installed, from the repository root:

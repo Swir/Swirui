@@ -401,6 +401,13 @@ class _SilkBand(SceneNode):
 
 
 @dataclass(slots=True)
+class _ColorTile(SceneNode):
+    """Portable path. The top-left tile carries the colors, field kind and grid size."""
+
+    color_field: tuple[Color, Color, int, int, int] | None = None
+
+
+@dataclass(slots=True)
 class _RingWedge(SceneNode):
     """A fallback path. The first wedge carries the ring and all share its palette."""
 

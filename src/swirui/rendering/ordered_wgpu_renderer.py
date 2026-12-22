@@ -11,9 +11,12 @@ from swirui.window import Window
 
 from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
+from .geometry import Rect
 from .gradients import LinearGradient, _GradientFace
-from .scene import Scene, SceneNodeKind, _RingWedge, _SilkBand
+from .scene import Scene, SceneNodeKind, _ColorTile, _RingWedge, _SilkBand
 from .wgpu_renderer import (
+    ClipRect,
+    ColorFieldInstance,
     ImageInstance,
     RectangleInstance,
     RingHeader,
@@ -39,6 +42,12 @@ _RANK = {
     SceneNodeKind.IMAGE: 2,
     SceneNodeKind.TEXT: 3,
 }
+
+
+def _has_f32_area(edges: ClipRect) -> bool:
+    # Adjacent clip edges can collapse to the same native coordinate during animation.
+    left, top, right, bottom = edges
+    return pack("f", left) != pack("f", right) and pack("f", top) != pack("f", bottom)
 
 
 @dataclass(slots=True)
@@ -132,6 +141,7 @@ class WgpuRenderer(_AffineTextRenderer):
         native_tracks = getattr(self._native, "supports_gradient_tracks", False)
         native_gloss = native_tracks and getattr(self._native, "supports_button_gloss", False)
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
+        native_fields = getattr(self._native, "supports_color_fields", False)
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -141,6 +151,15 @@ class WgpuRenderer(_AffineTextRenderer):
             paths.append([])
 
         for node, opacity, inherited_clip in scene.walk_composited():
+            bounds = node.bounds
+            field = None
+            if native_fields and isinstance(node, _ColorTile):
+                field = node.color_field
+                if field is None:
+                    continue
+                # The first tile can be outside a scroll viewport while the field is visible.
+                _, _, _, columns, rows = field
+                bounds = Rect(bounds.x, bounds.y, bounds.width * columns, bounds.height * rows)
             ring = None
             gradient = None
             silk = None
@@ -167,7 +186,7 @@ class WgpuRenderer(_AffineTextRenderer):
                     continue
                 sweep = node.sweep
             clip = self._visible_clip(scene.width, scene.height, inherited_clip)
-            if clip is None or node.bounds.intersection(clip) is None:
+            if clip is None or bounds.intersection(clip) is None:
                 continue
             if node.kind is SceneNodeKind.BACKDROP_BLUR:
                 visible = node.bounds.intersection(clip)
@@ -177,12 +196,35 @@ class WgpuRenderer(_AffineTextRenderer):
                 continue
             if node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP) and node.fill is None:
                 continue
-            analytic = ring is not None or gradient is not None or silk is not None
+            analytic = (ring is not None or gradient is not None or silk is not None
+                        or field is not None)
             rank = 0 if analytic else _RANK[node.kind]
             if rank < previous_rank:
                 split(None)
                 needs_ordering = True
             previous_rank = rank
+            if field is not None:
+                needs_ordering = True
+                scale = window.scale
+                edges = self._clip_tuple(clip, scale)
+                # Subnormal sizes can flush to zero in the shader's UV division.
+                if (min(bounds.width, bounds.height) * scale < 2.0 ** -126
+                        or not _has_f32_area(edges)):
+                    continue
+                primary, secondary, kind, columns, rows = field
+                if kind == 5:
+                    second = (secondary.r, secondary.g, secondary.b, secondary.a)
+                else:
+                    # Continuous HSV fields do not expose the fallback sampling grid.
+                    second = (0., 0., 0., 0.)
+                    columns = rows = 0
+                record: ColorFieldInstance = (
+                    bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale,
+                    primary.r, primary.g, primary.b, primary.a, *second,
+                    *edges, opacity, float(kind), float(columns), float(rows), 1.25,
+                )
+                rectangles[-1].append(record)
+                continue
             if silk is not None:
                 needs_ordering = True
                 b, scale = node.bounds, window.scale
@@ -201,10 +243,7 @@ class WgpuRenderer(_AffineTextRenderer):
                 needs_ordering = True
                 b, scale = node.bounds, window.scale
                 edges = self._clip_tuple(clip, scale)
-                # The final animation step towards zero can have distinct edges
-                # in Python that collapse to an invalid empty native f32 clip.
-                left, top, right, bottom = (pack("f", v) for v in edges)
-                if left == right or top == bottom:
+                if not _has_f32_area(edges):
                     continue
                 radius = node.corner_radius
                 start, end = gradient.start, gradient.end

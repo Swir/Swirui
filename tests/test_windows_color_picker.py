@@ -1,3 +1,4 @@
+import colorsys
 import ctypes
 import os
 import sys
@@ -6,7 +7,18 @@ from typing import Any
 
 import pytest
 
-from swirui import App, ColorPicker, Input, MemoryClipboard, Panel, Window, mount
+from swirui import (
+    App,
+    ColorPicker,
+    ColorPlane,
+    Input,
+    MemoryClipboard,
+    Palette,
+    Panel,
+    Theme,
+    Window,
+    mount,
+)
 from swirui.platforms.windows import Win32PlatformBackend
 from swirui.rendering import Color, Rect, WgpuRenderer
 
@@ -43,6 +55,59 @@ def _send_click(user32: Any, hwnd: int, x: int, y: int) -> None:
 def _send_key(user32: Any, hwnd: int, key_code: int) -> None:
     user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0100, key_code, 0)
     user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0101, key_code, 0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 and wgpu required")
+def test_native_color_fields_match_srgb_hsv_and_linear_alpha(monkeypatch):
+    renderer = WgpuRenderer()
+    backend = _isolated_backend()
+    monkeypatch.setattr(backend, "show_window", lambda handle: None)
+    app = App(platform_backend=backend, renderer=renderer)
+    window = app.add_window(Window(width=760, height=340))
+    root = Panel(bounds=Rect(0, 0, 760, 340))
+    color = Color.from_hex("#368FDA80")
+    hue, saturation, value = colorsys.rgb_to_hsv(color.r, color.g, color.b)
+    plane = ColorPlane(bounds=Rect(12, 12, 384, 300), value=color)
+    theme = Theme(palette=Palette(border="#000000", raised="#FFFFFF"))
+    picker = ColorPicker(bounds=Rect(408, 12, 324, 300), value=color, theme=theme)
+    root.add(plane, picker)
+    mount(window, root)
+    try:
+        app.start()
+        assert renderer.last_path_count == 0
+        width, _, pixels = renderer._contexts[window.native_handle.value].read_scene_rgba()
+        scale = window.scale
+
+        def sample(box, u, v=.5):
+            x = int((box.x + u * box.width) * scale)
+            y = int((box.y + v * box.height) * scale)
+            offset = 4 * (y * width + x)
+            # Recover the actual fragment center, including fractional DPI scaling.
+            u = ((x + .5) / scale - box.x) / box.width
+            v = ((y + .5) / scale - box.y) / box.height
+            return tuple(pixels[offset:offset + 3]), u, v
+
+        def expected(h, s, v):
+            return pytest.approx(tuple(c * 255 for c in colorsys.hsv_to_rgb(h, s, v)), abs=2)
+
+        for u, v in ((.18, .34), (.68, .76)):
+            rgb, x, y = sample(plane.plane_bounds(), u, v)
+            assert rgb == expected(hue, x, 1 - y)
+            rgb, x, _ = sample(picker.track_bounds("hue"), u)
+            assert rgb == expected(x, 1, 1)
+            rgb, x, _ = sample(picker.track_bounds("saturation"), u)
+            assert rgb == expected(hue, x, value)
+            rgb, x, _ = sample(picker.track_bounds("value"), u)
+            assert rgb == expected(hue, saturation, x)
+
+        # Same alpha over black and white cells in two rows of the 32 x 3 checker.
+        ink = Color.from_srgb_hex("#368FDA")
+        for row, base in enumerate((0., 1.)):
+            rgb, alpha, _ = sample(picker.track_bounds("alpha"), 6.5 / 32, (row + .5) / 3)
+            mixed = Color(*(c * alpha + base * (1 - alpha) for c in (ink.r, ink.g, ink.b)))
+            assert rgb == pytest.approx(tuple(bytes.fromhex(mixed.to_srgb_hex()[1:])), abs=2)
+    finally:
+        app.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 keyboard and wgpu required")

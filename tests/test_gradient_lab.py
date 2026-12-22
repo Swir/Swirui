@@ -13,6 +13,7 @@ from swirui.platforms import (
     NullPlatformBackend,
     PlatformEvent,
     PlatformEventKind,
+    PointerButton,
 )
 
 
@@ -73,6 +74,62 @@ def test_lab_preserves_unedited_tokens_across_variants(lab, tmp_path, monkeypatc
         "dark": replace(night, button_style=edited_night),
         "light": replace(day, button_style=edited_day),
     })
+
+
+def test_plane_drag_updates_preview_as_one_undo_step_and_saves_alpha(lab, tmp_path, monkeypatch):
+    demo, package = lab
+    plane, editor, window = demo["plane"], demo["editor"], demo["window"]
+    original = editor.value
+    editor.selected_index = 1
+    assert plane.hex_value == "#42B0C5CC"
+    box = plane.plane_bounds()
+
+    def pointer(kind, u, v):
+        window._apply_platform_event(PlatformEvent(
+            kind, NativeWindowHandle(1), x=box.x + u * box.width, y=box.y + v * box.height,
+            button=PointerButton.LEFT,
+        ))
+
+    pointer(PlatformEventKind.POINTER_DOWN, .223, .365)
+    pointer(PlatformEventKind.POINTER_MOVE, .501, .236)
+    assert demo["color"].value == plane.hex_value == editor.selected_color
+    assert demo["preview"].fill_gradient == editor.value.gradient
+    pointer(PlatformEventKind.POINTER_UP, .751, .124)
+    assert plane.channel_value("saturation") == pytest.approx(.751)
+    assert plane.channel_value("value") == pytest.approx(.876)
+    edited = editor.value
+    assert edited != original and editor.selected_color.endswith("CC")
+    demo["undo"].emit("click")
+    assert editor.value == original and not demo["undo"].enabled
+    assert plane.hex_value == "#42B0C5CC"
+    demo["redo"].emit("click")
+    assert editor.value == edited and plane.hex_value == editor.selected_color
+    plane.set_channel_value("alpha", .25)
+    assert editor.selected_color.endswith("40")
+    path = tmp_path / "plane.swirui-theme.json"
+    monkeypatch.setattr(ui.Window, "choose_save_file", lambda *a, **kw: path)
+    demo["save"].emit("click")
+    saved = ui.ThemePackage.load(path)
+    assert saved.default.button_style == editor.value
+    assert saved.themes["dark"] == package.themes["dark"]
+
+
+def test_editing_finish_and_switching_variants_sync_the_hidden_plane(lab):
+    demo, _ = lab
+    plane, editor, mode = demo["plane"], demo["editor"], demo["mode"]
+    assert plane.visible and not any(item.visible for item in demo["finish"])
+    mode.emit("click")
+    assert not plane.visible and all(item.visible for item in demo["finish"])
+    demo["color"].value = "#702EE4"
+    demo["gloss"].value = 82
+    demo["light"].checked = False
+    assert plane.hex_value == "#2F5FAAE3"
+    demo["light"].checked = True
+    mode.emit("click")
+    assert plane.visible and plane.hex_value == "#702EE4FF"
+    assert editor.value.gloss == .82
+    plane.set_channel_value("value", .8)
+    assert editor.selected_color == plane.hex_value[:7] == demo["color"].value
 
 
 def test_lab_typing_alpha_after_six_hex_digits_preserves_channel_order(lab):

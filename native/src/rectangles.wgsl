@@ -8,7 +8,7 @@ struct RectInstance {
     color: vec4<f32>,
     radii: vec4<f32>,
     clip: vec4<f32>,
-    material: vec4<f32>, // outline, reflection, tilt XY or a tagged ring / track / ribbon
+    material: vec4<f32>, // outline, reflection, tilt XY or a tagged ring / track / ribbon / field
 };
 
 @group(0) @binding(0)
@@ -254,15 +254,46 @@ fn silk_ribbon(input: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage * input.material.x);
 }
 
+// Color pickers edit encoded sRGB. Convert only the final sample to linear
+// RGB for the render target. Checker colors arrive in linear RGBA already.
+fn color_field(input: VertexOutput) -> vec4<f32> {
+    let uv = saturate(input.local / input.size);
+    let kind = u32(input.material.y);
+    var alpha = input.material.x;
+    var hsv = input.color.rgb;
+    switch kind {
+        case 0u: { hsv = vec3<f32>(hsv.x, uv.x, 1.0 - uv.y); }
+        case 1u: { hsv = vec3<f32>(uv.x, 1.0, 1.0); }
+        case 2u: { hsv.y = uv.x; }
+        case 3u: { hsv.z = uv.x; }
+        case 4u: { alpha *= uv.x; }
+        default: {
+            // Each dimension is stored minus one so a 256 x 256 grid fits.
+            let grid = u32(input.material.z);
+            let counts = vec2<u32>(grid & 255u, grid >> 8u) + vec2<u32>(1u);
+            let cell = min(vec2<u32>(uv * vec2<f32>(counts)), counts - vec2<u32>(1u));
+            let color = select(input.color, input.radii, ((cell.x + cell.y) & 1u) != 0u);
+            return vec4<f32>(color.rgb, color.a * alpha);
+        }
+    }
+    let phase = fract(vec3<f32>(hsv.x) + vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0));
+    let hue = saturate(abs(phase * 6.0 - vec3<f32>(3.0)) - vec3<f32>(1.0));
+    let srgb = hsv.z * mix(vec3<f32>(1.0), hue, hsv.y);
+    let high = pow((srgb + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    let linear_rgb = select(high, srgb / 12.92, srgb <= vec3<f32>(0.04045));
+    return vec4<f32>(linear_rgb, alpha);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let distance = rounded_rect_distance(input.local, input.size, input.radii);
     // Filled rectangles only need the outer distance. Compute both derivatives
     // in uniform control flow, before clipping can discard a quad neighbour.
     let ring = input.material.w <= -2.0;
+    let field = input.material.w == 1.25;
     let silk = input.material.w == 1.5;
     let track = input.material.w >= 2.0;
-    let width = select(input.material.x, 0.0, ring || silk || track);
+    let width = select(input.material.x, 0.0, ring || field || silk || track);
     var inner_distance = 0.0;
     if width > 0.0 {
         let inset = vec2<f32>(width);
@@ -280,6 +311,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     if ring {
         return progress_ring(input);
+    }
+    if field {
+        return color_field(input);
     }
     if silk {
         return silk_ribbon(input);
