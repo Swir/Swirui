@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import colorsys
 import math
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from string import hexdigits
 from typing import Literal
@@ -20,7 +21,7 @@ from swirui.rendering.geometry import (
     linear_contrast_ratio,
     mix_linear_colors,
 )
-from swirui.rendering.scene import SceneNode, SceneNodeKind, _ColorTile
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _ColorTile, _PaintGroup
 from swirui.theme import Theme
 
 from .base import Widget
@@ -78,6 +79,46 @@ def _linear_color(color: Color) -> Color:
 @lru_cache(maxsize=32)
 def _tile_path(width: float, height: float) -> Path2D:
     return Path2D((Point(0, 0), Point(width, 0), Point(width, height), Point(0, height)))
+
+
+_TileFactory = Callable[[bool], Iterator[SceneNode]]
+_TileFields = dict[int, _TileFactory]
+
+
+def _append_tiles(root: SceneNode, fields: _TileFields | None, make: _TileFactory) -> None:
+    # A single tile describes an entire analytical field to the native renderer.
+    if fields is not None:
+        fields[len(root.children)] = make
+    root.children.extend(make(fields is not None))
+
+
+def _defer_tiles(root: _PaintGroup, fields: _TileFields | None) -> None:
+    if not fields:
+        return
+    # Snapshot insertion order, including captions, handles and the focus frame.
+    children = tuple(root.children)
+
+    def make_children() -> list[SceneNode]:
+        result: list[SceneNode] = []
+        for index, child in enumerate(children):
+            if index in fields:
+                result.extend(fields[index](False))
+            else:
+                result.append(child)
+        return result
+
+    root.defer_paint(_ColorTile, make_children)
+
+
+def _gradient_color(channel: ColorChannel, ratio: float, hsv: Color) -> Color:
+    hue, saturation, value = hsv.r, hsv.g, hsv.b
+    if channel == "hue":
+        return Color(*colorsys.hsv_to_rgb(ratio, 1.0, 1.0))
+    if channel == "saturation":
+        return Color(*colorsys.hsv_to_rgb(hue, ratio, value))
+    if channel == "value":
+        return Color(*colorsys.hsv_to_rgb(hue, saturation, ratio))
+    return Color(*colorsys.hsv_to_rgb(hue, saturation, value), ratio)
 
 
 def _hex_channel(value: float) -> int:
@@ -364,8 +405,8 @@ class ColorPicker(Widget):
             self._TRACK_HEIGHT,
         )
 
-    def _panel(self) -> SceneNode:
-        return SceneNode(
+    def _panel(self) -> _PaintGroup:
+        return _PaintGroup(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
@@ -379,6 +420,7 @@ class ColorPicker(Widget):
 
     def build_scene_node(self) -> SceneNode:
         root = self._panel()
+        fields: _TileFields | None = {} if self.enabled else None
         _, preview_height = self._channel_layout()
         preview = Rect(
             self.bounds.x + self._PADDING,
@@ -386,7 +428,7 @@ class ColorPicker(Widget):
             min(112.0, max(0.0, self.bounds.width * 0.28)),
             preview_height,
         )
-        self._append_checkerboard(root, preview, "preview")
+        self._append_checkerboard(root, preview, "preview", fields)
         root.children.extend((
             SceneNode(
                 key=f"{self.key}:preview",
@@ -413,8 +455,9 @@ class ColorPicker(Widget):
         ))
         self._append_focus(root)
         for channel in self.channels:
-            self._append_channel(root, channel)
+            self._append_channel(root, channel, fields)
         self._add_theme_focus_frame(root)
+        _defer_tiles(root, fields)
         return root
 
     def _append_focus(self, root: SceneNode) -> None:
@@ -472,7 +515,9 @@ class ColorPicker(Widget):
             children=children,
         )
 
-    def _append_channel(self, root: SceneNode, channel: ColorChannel) -> None:
+    def _append_channel(
+        self, root: SceneNode, channel: ColorChannel, fields: _TileFields | None,
+    ) -> None:
         track = self.track_bounds(channel)
         label_y = track.y - self._LABEL_HEIGHT
         ink = self._muted if self.enabled else self._disabled_text
@@ -505,36 +550,43 @@ class ColorPicker(Widget):
                 self._font_family,
             ),
         ))
-        self._append_track(root, channel, track)
+        self._append_track(root, channel, track, fields)
 
-    def _append_track(self, root: SceneNode, channel: ColorChannel, track: Rect) -> None:
+    def _append_track(
+        self, root: SceneNode, channel: ColorChannel, track: Rect, fields: _TileFields | None,
+    ) -> None:
         if track.width <= 0 or track.height <= 0:
             return
         if channel == "alpha":
-            self._append_checkerboard(root, track, "alpha")
+            self._append_checkerboard(root, track, "alpha", fields)
         segments = min(self._GRADIENT_SEGMENTS, max(16, math.ceil(track.width / 2)))
         segment_width = track.width / segments
-        tile = _ColorTile if self.enabled else SceneNode
-        for index in range(segments):
-            x = track.x + index * segment_width
-            width = segment_width if index < segments - 1 else track.right - x
-            ratio = (index + 0.5) / segments
-            node = tile(
-                key=f"{self.key}:track:{channel}:{index}",
-                kind=SceneNodeKind.PATH,
-                bounds=Rect(x, track.y, max(0.0, width), track.height),
-                path=_tile_path(width, track.height),
-                fill=(_linear_color(self._gradient_color(channel, ratio))
-                      if self.enabled else self._disabled_surface),
-                z_index=2,
-                hit_testable=False,
-            )
-            if index == 0 and isinstance(node, _ColorTile):
-                node.color_field = (
-                    Color(self._hue, self._saturation, self._value), Color(0, 0, 0, 0),
-                    _CHANNELS.index(channel) + 1, segments, 1,
+        key, enabled, disabled = self.key, self.enabled, self._disabled_surface
+        hsv = Color(self._hue, self._saturation, self._value)
+
+        def tiles(compact: bool) -> Iterator[SceneNode]:
+            tile = _ColorTile if enabled else SceneNode
+            for index in range(1 if compact else segments):
+                x = track.x + index * segment_width
+                width = segment_width if index < segments - 1 else track.right - x
+                ratio = (index + 0.5) / segments
+                node = tile(
+                    key=f"{key}:track:{channel}:{index}",
+                    kind=SceneNodeKind.PATH,
+                    bounds=Rect(x, track.y, max(0.0, width), track.height),
+                    path=_tile_path(width, track.height),
+                    fill=(_linear_color(_gradient_color(channel, ratio, hsv))
+                          if enabled else disabled),
+                    z_index=2,
+                    hit_testable=False,
                 )
-            root.children.append(node)
+                if index == 0 and isinstance(node, _ColorTile):
+                    node.color_field = (
+                        hsv, Color(0, 0, 0, 0), _CHANNELS.index(channel) + 1, segments, 1,
+                    )
+                yield node
+
+        _append_tiles(root, fields, tiles)
         thumb = self._thumb_outline(channel, track)
         # A dark outline and white center remain visible over every hue/value,
         # independently of the application's light or dark appearance.
@@ -598,40 +650,32 @@ class ColorPicker(Widget):
             key=lambda neutral: linear_contrast_ratio(neutral, self._background),
         )
 
-    def _append_checkerboard(self, root: SceneNode, bounds: Rect, name: str) -> None:
+    def _append_checkerboard(
+        self, root: SceneNode, bounds: Rect, name: str, fields: _TileFields | None,
+    ) -> None:
         if bounds.width <= 0 or bounds.height <= 0:
             return
         columns = min(32, max(1, math.ceil(bounds.width / 8)))
         rows = min(8, max(1, math.ceil(bounds.height / 8)))
         width, height = bounds.width / columns, bounds.height / rows
         path = _tile_path(width, height)
-        for row in range(rows):
-            for column in range(columns):
-                root.children.append(_ColorTile(
-                    key=f"{self.key}:checker:{name}:{row}:{column}",
+        key, surface, border = self.key, self._surface, self._border
+
+        def tiles(compact: bool) -> Iterator[SceneNode]:
+            for index in range(1 if compact else rows * columns):
+                row, column = divmod(index, columns)
+                yield _ColorTile(
+                    key=f"{key}:checker:{name}:{row}:{column}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(bounds.x + column * width, bounds.y + row * height, width, height),
                     path=path,
-                    fill=self._surface if (row + column) % 2 else self._border,
-                    color_field=(self._border, self._surface, 5, columns, rows)
-                    if row == column == 0 else None,
+                    fill=surface if (row + column) % 2 else border,
+                    color_field=(border, surface, 5, columns, rows) if index == 0 else None,
                     z_index=1,
                     hit_testable=False,
-                ))
+                )
 
-    def _gradient_color(self, channel: ColorChannel, ratio: float) -> Color:
-        ratio = _clamp_unit(ratio)
-        if channel == "hue":
-            red, green, blue = colorsys.hsv_to_rgb(ratio, 1.0, 1.0)
-            return Color(float(red), float(green), float(blue), 1.0)
-        if channel == "saturation":
-            red, green, blue = colorsys.hsv_to_rgb(self._hue, ratio, self._value)
-            return Color(float(red), float(green), float(blue), 1.0)
-        if channel == "value":
-            red, green, blue = colorsys.hsv_to_rgb(self._hue, self._saturation, ratio)
-            return Color(float(red), float(green), float(blue), 1.0)
-        red, green, blue = colorsys.hsv_to_rgb(self._hue, self._saturation, self._value)
-        return Color(float(red), float(green), float(blue), ratio)
+        _append_tiles(root, fields, tiles)
 
     def _channel_text(self, channel: ColorChannel) -> str:
         value = self.channel_value(channel)

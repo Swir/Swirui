@@ -15,7 +15,7 @@ from swirui.rendering.gradients import (
     _supports_track_palette,
     _track_bands,
 )
-from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _PaintGroup
 from swirui.theme import ColorRole, Theme
 
 ThemeStyle = tuple[Literal["surface", "text", "token", "constant"], str, object]
@@ -56,24 +56,39 @@ def _gradient_track_fill(
 ) -> SceneNode:
     """Clip a fixed gradient to a control face or a selected part of a track."""
     if _supports_track_palette(gradient):
-        paint = SceneNode(key, SceneNodeKind.GROUP, visible, z_index=1,
-                          clip_to_bounds=True, hit_testable=False)
-        for color, path in _track_bands(gradient, track.width, track.height, radius):
-            band = _GradientFace(key, SceneNodeKind.PATH, track, fill=color, path=path,
-                                 hit_testable=False)
-            if not paint.children:
-                # Only the first band describes the full native gradient.
-                band.gradient = gradient
-                band.corner_radius = radius
-                band.gloss = gloss
-                band.light = light
-            paint.children.append(band)
+        paint = _PaintGroup(key, SceneNodeKind.GROUP, visible, z_index=1,
+                            clip_to_bounds=True, hit_testable=False)
+        # Keep the full track separate from the selection clip.
+        paint.children.append(_GradientFace(
+            key, SceneNodeKind.RECTANGLE, track,
+            hit_testable=False, gradient=gradient, corner_radius=radius, gloss=gloss, light=light,
+        ))
+
+        def bands() -> list[SceneNode]:
+            nodes: list[SceneNode] = []
+            for color, path in _track_bands(gradient, track.width, track.height, radius):
+                band = _GradientFace(key, SceneNodeKind.PATH, track, fill=color, path=path,
+                                     hit_testable=False)
+                if not nodes:
+                    band.gradient = gradient
+                    band.corner_radius = radius
+                    band.gloss = gloss
+                    band.light = light
+                nodes.append(band)
+            return nodes
+
+        if min(track.width, track.height) < 1.0:
+            # Degenerate strips may all be rejected by the path tessellator.
+            # Resolve sub-DIP faces before any parent magnifies them.
+            paint.children = bands()
+        else:
+            paint.defer_paint(_GradientFace, bands)
         return paint
-    paint = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)
-    paint.bounds = visible
-    for node in paint.walk():
+    fallback = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)
+    fallback.bounds = visible
+    for node in fallback.walk():
         node.hit_testable = False
-    return paint
+    return fallback
 
 
 @dataclass(frozen=True, slots=True)

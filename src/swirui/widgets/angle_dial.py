@@ -38,6 +38,8 @@ class AngleDial(Widget):
     ) -> None:
         self._value = _degrees(value)
         self._grab: float | None = None
+        self._tick_style: tuple[str, Rect, bool, Color, Color] | None = None
+        self._ticks: list[tuple[str, Rect, CornerRadius, Color]] = []
         super().__init__(
             bounds=bounds, key=key, focusable=True, opacity=opacity, z_index=z_index,
             clip_to_bounds=True, accessibility_role=AccessibilityRole.SLIDER,
@@ -185,12 +187,28 @@ class AngleDial(Widget):
                 corner_radius=CornerRadius.uniform(r), hit_testable=False,
             ))
 
-        interval = 10 if min(self.bounds.width, self.bounds.height) >= 128 else 30
-        for degree in range(0, 360, interval):
-            major = degree % 30 == 0
-            color = accent if focused and major else ink.with_alpha(.85 if major else .48)
-            radius = 2.8 if focused else 2.0
-            dot(str(degree), self._point(degree), radius if major else 1.0, color)
+        # A drag changes the handle, not the tick geometry. Keep only immutable
+        # paint data so a parent can still transform each compiled scene in place.
+        style = (self.key, self.bounds, focused, accent, ink)
+        if style != self._tick_style:
+            self._ticks.clear()
+            interval = 10 if min(self.bounds.width, self.bounds.height) >= 128 else 30
+            major_ink = accent if focused else ink.with_alpha(.85)
+            minor_ink = ink.with_alpha(.48)
+            for degree in range(0, 360, interval):
+                major = degree % 30 == 0
+                radius = 2.8 if focused else 2.0
+                r = (radius if major else 1.0) * unit
+                p = self._point(degree)
+                box = Rect(p.x - r, p.y - r, r * 2, r * 2)
+                self._ticks.append((f"{self.key}:{degree}", box, CornerRadius.uniform(r),
+                                    major_ink if major else minor_ink))
+            self._tick_style = style
+        for key, bounds, corners, paint in self._ticks:
+            root.children.append(SceneNode(
+                key, SceneNodeKind.RECTANGLE, bounds, fill=paint,
+                corner_radius=corners, hit_testable=False,
+            ))
         thumb = self.thumb_center()
         dot("rim", thumb, 12 if focused else 10, Color(0, 0, 0))
         dot("thumb", thumb, 10 if focused else 8, Color(1, 1, 1))

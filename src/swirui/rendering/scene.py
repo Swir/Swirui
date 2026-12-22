@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 
 from .affine import Affine2D
@@ -127,6 +127,10 @@ class SceneNode:
         for child in sorted(self.children, key=lambda item: item.z_index):
             yield from child.walk()
 
+    def _retained_children(self) -> list[SceneNode]:
+        """Children relevant to identity, hit testing and transform discovery."""
+        return self.children
+
     def walk_with_opacity(
         self,
         inherited_opacity: float = 1.0,
@@ -155,6 +159,14 @@ class SceneNode:
         from the pointer target.
         """
 
+        yield from self._walk_composited(inherited_opacity, inherited_clip, ())
+
+    def _walk_composited(
+        self,
+        inherited_opacity: float,
+        inherited_clip: Rect | None,
+        compact: tuple[type[SceneNode], ...],
+    ) -> Iterator[tuple[SceneNode, float, Rect | None]]:
         if not self.transform.is_identity:
             raise RuntimeError(
                 "Affine SceneNode raster transforms require the native transform compositor."
@@ -175,8 +187,17 @@ class SceneNode:
                 return
 
         yield self, effective_opacity, effective_clip
-        for child in sorted(self.children, key=lambda item: item.z_index):
-            yield from child.walk_composited(effective_opacity, effective_clip)
+        children = (
+            self._retained_children()
+            if isinstance(self, _PaintGroup) and self._material in compact
+            else self.children
+        )
+        if children:
+            for child in sorted(children, key=lambda item: item.z_index):
+                if type(child).walk_composited is SceneNode.walk_composited:
+                    yield from child._walk_composited(effective_opacity, effective_clip, compact)
+                else:
+                    yield from child.walk_composited(effective_opacity, effective_clip)
 
     def walk_composited_affine(
         self,
@@ -219,17 +240,19 @@ class SceneNode:
         # Membership and cycle checks need identity, independent of paint order.
         if self is target:
             return True
-        if not self.children:
+        children = self._retained_children()
+        if not children:
             return False
-        pending = self.children.copy()
+        pending = children.copy()
         expanded: set[int] = set()
         while pending:
             node = pending.pop()
             if node is target:
                 return True
-            if node.children and id(node) not in expanded:
+            children = node._retained_children()
+            if children and id(node) not in expanded:
                 expanded.add(id(node))
-                pending.extend(node.children)
+                pending.extend(children)
         return False
 
     def hit_test(self, point: Point) -> SceneNode | None:
@@ -278,10 +301,10 @@ class SceneNode:
         candidates: list[tuple[int, SceneNode]] = []
         point_x = authored_point.x
         point_y = authored_point.y
-        for index, child in enumerate(self.children):
+        for index, child in enumerate(self._retained_children()):
             # Decorative bands need no bounds checks or sorting. A decorative
             # parent can still contain an interactive descendant.
-            if child.opacity <= 0.0 or (not child.hit_testable and not child.children):
+            if child.opacity <= 0.0 or (not child.hit_testable and not child._retained_children()):
                 continue
             if child.transform.is_identity:
                 bounds = child.bounds
@@ -289,7 +312,7 @@ class SceneNode:
                     bounds.x <= point_x <= bounds.x + bounds.width
                     and bounds.y <= point_y <= bounds.y + bounds.height
                 )
-                if inside or (child.children and not child.clip_to_bounds):
+                if inside or (not child.clip_to_bounds and child._retained_children()):
                     candidates.append((index, child))
             elif child._subtree_may_hit(point, world_transform):
                 candidates.append((index, child))
@@ -345,7 +368,7 @@ class SceneNode:
             return True
         if self.clip_to_bounds:
             return False
-        return bool(self.children)
+        return bool(self._retained_children())
 
     def _contains_visual_point(
         self,
@@ -391,6 +414,75 @@ class SceneNode:
         if world_transform.is_identity:
             return point
         return world_transform.inverse_transform_point(point)
+
+
+class _PaintGroup(SceneNode):
+    """Keep a compact representation of decorative paint until a consumer needs paths.
+
+    The stored children include every interactive or transformed node. Only inert
+    bands may be elided. Public access materializes a normal, per-scene list once,
+    after which all traversals use that same list, including any edits to it.
+    """
+
+    __slots__ = ("_factory", "_material", "_nodes")
+    _factory: Callable[[], list[SceneNode]] | None
+    _material: type[SceneNode] | None
+    _nodes: list[SceneNode]
+
+    def defer_paint(
+        self, material: type[SceneNode], factory: Callable[[], list[SceneNode]],
+    ) -> None:
+        self._material = material
+        self._factory = factory
+
+    def _retained_children(self) -> list[SceneNode]:
+        return self._nodes
+
+    @property
+    def children(self) -> list[SceneNode]:
+        if self._factory is not None:
+            self.children = self._factory()
+        return self._nodes
+
+    @children.setter
+    def children(self, nodes: list[SceneNode]) -> None:
+        self._nodes = nodes
+        self._factory = None
+        self._material = None
+
+    def __getstate__(self) -> tuple[None, dict[str, object]]:
+        # Persist ordinary scene data, including the complete list of children.
+        # A deferred factory may close over local functions or mutable nodes.
+        return None, {f.name: getattr(self, f.name) for f in fields(SceneNode)}
+
+    def __eq__(self, other: object) -> bool:
+        # SceneNode.add checks for duplicates. Comparing distinct paint groups
+        # must not force either group to generate its fallback list.
+        if self is other:
+            return True
+        if not isinstance(other, _PaintGroup) or self.key != other.key:
+            return False
+        return super().__eq__(other)
+
+    def _map_paint(self, transform: Callable[[SceneNode], None]) -> None:
+        """Apply a visual transform now and replay it on newly created bands."""
+        factory = self._factory
+        if factory is None or self._material is _ColorTile:
+            # Color pickers share the ordinary labels and handles with the
+            # fallback. Expand before scaling so these transform only once.
+            for child in self.children:
+                transform(child)
+            return
+        for child in self._nodes:
+            transform(child)
+
+        def mapped() -> list[SceneNode]:
+            nodes = factory()
+            for item in nodes:
+                transform(item)
+            return nodes
+
+        self._factory = mapped
 
 
 @dataclass(slots=True)
@@ -441,7 +533,14 @@ class Scene:
     def has_affine_transforms(self) -> bool:
         """Return whether any retained node carries a non-identity affine transform."""
 
-        return any(not node.transform.is_identity for node in self.walk())
+        # Ordering is irrelevant here. Do not expand decorative fallback paths.
+        pending = [self.root]
+        while pending:
+            node = pending.pop()
+            if not node.transform.is_identity:
+                return True
+            pending.extend(node._retained_children())
+        return False
 
     def touch(self) -> None:
         self.generation += 1
@@ -458,6 +557,14 @@ class Scene:
         """Yield painter-ordered nodes with cumulative opacity and clip bounds."""
 
         yield from self.root.walk_composited()
+
+    def _walk_for_renderer(
+        self, compact: tuple[type[SceneNode], ...],
+    ) -> Iterator[tuple[SceneNode, float, Rect | None]]:
+        if (type(self).walk_composited is not Scene.walk_composited
+                or type(self.root).walk_composited is not SceneNode.walk_composited):
+            return self.walk_composited()
+        return self.root._walk_composited(1.0, None, compact)
 
     def walk_composited_affine(self) -> Iterator[AffineCompositedNode]:
         """Yield painter-ordered nodes with world transforms and exact clip regions."""

@@ -56,6 +56,31 @@ def test_value_wraps_without_duplicate_notifications():
     assert dial.value == 270 and len(events) == 3
 
 
+def test_drag_reuses_tick_geometry_without_sharing_mutable_scene_nodes(controls):
+    window, dial, other = controls
+    window.focus_component(other)
+    dial.theme = ui.FUTURE_DARK
+
+    def ticks():
+        return dial.build_scene_node().children[:-3]
+
+    first = ticks()
+    dial.value = 315
+    second = ticks()
+    assert len(first) == len(second) == 36
+    for old, current in zip(first, second, strict=True):
+        assert old is not current and old.bounds is current.bounds
+    first[0].bounds = Rect(0, 0, 0, 0)
+    assert ticks()[0].bounds == second[0].bounds
+    window.focus_component(dial)
+    assert ticks()[0].bounds.width > second[0].bounds.width
+    dial.theme = ui.FUTURE_LIGHT
+    assert ticks()[0].fill == ui.FUTURE_LIGHT.surface_color("accent")
+    dial.bounds = Rect(15, 10, 64, 64)
+    assert len(ticks()) == 12
+    assert all(dial.bounds.contains(Point(t.bounds.x, t.bounds.y)) for t in ticks())
+
+
 def test_tab_navigation_clockwise_keys_and_accessible_degree_value(controls):
     window, dial, other = controls
     window.focus_component(other)
@@ -136,3 +161,12 @@ def test_compact_dial_keeps_its_thumb_in_bounds(size):
     dial = ui.AngleDial(bounds=bounds, value=317)
     assert dial.build_scene_node().bounds == bounds
     assert bounds.contains(dial.thumb_center())
+
+
+def test_rekeying_the_dial_updates_the_cached_tick_names():
+    dial = ui.AngleDial(bounds=Rect(0, 0, 150, 150), key="first")
+    first = dial.build_scene_node()
+    dial.key = "second"
+    second = dial.build_scene_node()
+    assert all(n.key.startswith("first:") for n in first.children)
+    assert all(n.key.startswith("second:") for n in second.children)

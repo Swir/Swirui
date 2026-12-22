@@ -13,7 +13,7 @@ from functools import lru_cache
 from swirui.core.config import VisualQuality
 
 from .geometry import Color, CornerRadius, Point, Rect
-from .scene import SceneNode, SceneNodeKind, _EffectBand
+from .scene import SceneNode, SceneNodeKind, _EffectBand, _PaintGroup
 
 _DEFAULT_EFFECT_STEPS = 12
 _MAX_EFFECT_STEPS = 64
@@ -89,6 +89,31 @@ def _expanded_bounds(bounds: Rect, offset: Point, extent: float) -> Rect:
     )
 
 
+def _expanded_radius(radius: CornerRadius, extent: float) -> CornerRadius:
+    return CornerRadius(
+        radius.top_left + extent,
+        radius.top_right + extent,
+        radius.bottom_right + extent,
+        radius.bottom_left + extent,
+    )
+
+
+@lru_cache(maxsize=_MAX_EFFECT_STEPS)
+def _weights(steps: int) -> tuple[tuple[float, ...], float]:
+    weights = tuple(
+        math.exp(-_GAUSSIAN_FALLOFF * (index / steps) ** 2)
+        for index in range(1, steps + 1)
+    )
+    return weights, sum(weights)
+
+
+@lru_cache(maxsize=64)
+def _effect_alphas(steps: int, alpha: float) -> tuple[float, ...]:
+    """Keep the original compositing order while the effect moves or changes size."""
+    weights, total = _weights(steps)
+    return tuple(alpha * weight / total for weight in reversed(weights))
+
+
 @lru_cache(maxsize=64)
 def _effect_layers(
     bounds: Rect,
@@ -98,31 +123,14 @@ def _effect_layers(
     blur_radius: float,
     spread: float,
     steps: int,
-) -> tuple[tuple[tuple[Rect, CornerRadius, Color], ...], tuple[float, ...]]:
-    """Share immutable paint between frames, never mutable scene nodes."""
-    weights: tuple[float, ...]
-    if blur_radius == 0.0:
-        steps = 1
-        weights = (1.0,)
-    else:
-        weights = tuple(
-            math.exp(-_GAUSSIAN_FALLOFF * (index / steps) ** 2)
-            for index in range(1, steps + 1)
-        )
-    total_weight = sum(weights)
+) -> tuple[tuple[Rect, CornerRadius, Color], ...]:
+    """Share immutable fallback geometry between frames, never mutable scene nodes."""
     layers = []
-    # Paint the widest/softest layer first and the tightest layer last.
-    for index in range(steps, 0, -1):
-        extent = spread + blur_radius * (index / steps)
-        corners = CornerRadius(
-            radius.top_left + extent,
-            radius.top_right + extent,
-            radius.bottom_right + extent,
-            radius.bottom_left + extent,
-        )
-        fill = Color(color.r, color.g, color.b, color.a * weights[index - 1] / total_weight)
-        layers.append((_expanded_bounds(bounds, offset, extent), corners, fill))
-    return tuple(layers), tuple(fill.a for _, _, fill in layers)
+    for index, alpha in enumerate(_effect_alphas(steps, color.a)):
+        extent = spread + blur_radius * ((steps - index) / steps)
+        layers.append((_expanded_bounds(bounds, offset, extent), _expanded_radius(radius, extent),
+                       color.with_alpha(alpha)))
+    return tuple(layers)
 
 
 def _gaussian_layers(
@@ -146,7 +154,8 @@ def _gaussian_layers(
         raise ValueError("Effect opacity must be between 0.0 and 1.0.")
 
     maximum_extent = spread + blur_radius
-    group = SceneNode(
+    soft = blur_radius > 0 and steps > 1
+    group = (_PaintGroup if soft else SceneNode)(
         key=key,
         kind=SceneNodeKind.GROUP,
         bounds=_expanded_bounds(bounds, offset, maximum_extent),
@@ -155,25 +164,36 @@ def _gaussian_layers(
         hit_testable=False,
     )
 
-    layers, alphas = _effect_layers(
-        bounds, corner_radius, color, offset, blur_radius, spread, steps,
-    )
+    outer_radius = _expanded_radius(corner_radius, maximum_extent)
+    if not isinstance(group, _PaintGroup):
+        group.children.append(SceneNode(
+            f"{key}:layer:0", SceneNodeKind.RECTANGLE, group.bounds,
+            fill=color, corner_radius=outer_radius, hit_testable=False,
+        ))
+        return group
+
     # Only the first (outermost) band carries the full effect. The ratio survives
     # visual scaling. Each alpha is needed to compose inherited opacity correctly.
-    band = _EffectBand if len(layers) > 1 else SceneNode
-    for index, (layer_bounds, radius, fill) in enumerate(layers):
-        node = band(
-            key=f"{key}:layer:{index}",
-            kind=SceneNodeKind.RECTANGLE,
-            bounds=layer_bounds,
-            fill=fill,
-            corner_radius=radius,
-            hit_testable=False,
-        )
-        if index == 0 and isinstance(node, _EffectBand):
-            ratio = blur_radius / min(layer_bounds.width, layer_bounds.height)
-            node.soft_effect = color, ratio, alphas
-        group.children.append(node)
+    alphas = _effect_alphas(steps, color.a)
+    effect = color, blur_radius / min(group.bounds.width, group.bounds.height), alphas
+    group.children.append(_EffectBand(
+        f"{key}:layer:0", SceneNodeKind.RECTANGLE, group.bounds,
+        fill=color.with_alpha(alphas[0]), corner_radius=outer_radius,
+        hit_testable=False, soft_effect=effect,
+    ))
+
+    def make_layers() -> list[SceneNode]:
+        layers = _effect_layers(bounds, corner_radius, color, offset, blur_radius, spread, steps)
+        return [
+            _EffectBand(
+                f"{key}:layer:{index}", SceneNodeKind.RECTANGLE, box,
+                fill=fill, corner_radius=radius, hit_testable=False,
+                soft_effect=effect if index == 0 else None,
+            )
+            for index, (box, radius, fill) in enumerate(layers)
+        ]
+
+    group.defer_paint(_EffectBand, make_layers)
     return group
 
 

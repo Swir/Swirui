@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import colorsys
+from collections.abc import Iterator
 from functools import lru_cache
 from typing import Literal
 
@@ -20,22 +21,29 @@ from .color_picker import (
     _VK_UP,
     ColorChannel,
     ColorPicker,
+    _append_tiles,
     _clamp_unit,
+    _defer_tiles,
     _linear_color,
     _text,
     _tile_path,
+    _TileFields,
 )
 
 _COLUMNS, _ROWS = 24, 16
+
+
+def _plane_color(hue: float, column: int, row: int) -> Color:
+    return _linear_color(Color(*colorsys.hsv_to_rgb(
+        hue, (column + .5) / _COLUMNS, 1 - (row + .5) / _ROWS,
+    )))
 
 
 @lru_cache(maxsize=8)
 def _plane_colors(hue: float) -> tuple[Color, ...]:
     # Older renderers and affine scenes sample the same HSV function at tile centers.
     return tuple(
-        _linear_color(Color(*colorsys.hsv_to_rgb(
-            hue, (column + .5) / _COLUMNS, 1 - (row + .5) / _ROWS,
-        )))
+        _plane_color(hue, column, row)
         for row in range(_ROWS) for column in range(_COLUMNS)
     )
 
@@ -183,7 +191,9 @@ class ColorPlane(ColorPicker):
             self.set_channel_value(channel, self.channel_value(channel) + delta, input_event=event)
         return True
 
-    def _append_plane(self, root: SceneNode, plane: Rect) -> None:
+    def _append_plane(
+        self, root: SceneNode, plane: Rect, fields: _TileFields | None,
+    ) -> None:
         if not self.enabled:
             root.add(SceneNode(key=f"{self.key}:field", kind=SceneNodeKind.RECTANGLE,
                                bounds=plane, fill=self._disabled_surface, hit_testable=False))
@@ -192,14 +202,20 @@ class ColorPlane(ColorPicker):
         path = _tile_path(width, height)
         field = (Color(self._hue, self._saturation, self._value), Color(0, 0, 0, 0),
                  0, _COLUMNS, _ROWS)
-        for index, color in enumerate(_plane_colors(self._hue)):
-            row, column = divmod(index, _COLUMNS)
-            root.children.append(_ColorTile(
-                key=f"{self.key}:field:{row}:{column}", kind=SceneNodeKind.PATH,
-                bounds=Rect(plane.x + column * width, plane.y + row * height, width, height),
-                path=path, fill=color, z_index=2, hit_testable=False,
-                color_field=field if index == 0 else None,
-            ))
+        key, hue = self.key, self._hue
+
+        def tiles(compact: bool) -> Iterator[SceneNode]:
+            colors = (_plane_color(hue, 0, 0),) if compact else _plane_colors(hue)
+            for index, color in enumerate(colors):
+                row, column = divmod(index, _COLUMNS)
+                yield _ColorTile(
+                    key=f"{key}:field:{row}:{column}", kind=SceneNodeKind.PATH,
+                    bounds=Rect(plane.x + column * width, plane.y + row * height, width, height),
+                    path=path, fill=color, z_index=2, hit_testable=False,
+                    color_field=field if index == 0 else None,
+                )
+
+        _append_tiles(root, fields, tiles)
         center = self._handle(plane)
         for name, radius, ink in (
             ("outline", self._RADIUS, Color(0, 0, 0, .9)),
@@ -214,6 +230,7 @@ class ColorPlane(ColorPicker):
 
     def build_scene_node(self) -> SceneNode:
         root = self._panel()
+        fields: _TileFields | None = {} if self.enabled else None
         self._append_focus(root)
         plane = self.plane_bounds()
         if plane.width <= 0 or plane.height <= 0:
@@ -222,7 +239,7 @@ class ColorPlane(ColorPicker):
         ink = self._foreground if self.enabled else self._disabled_text
         if not self.stacked and hue.y - plane.y >= 48 and hue.width >= 130:
             swatch = Rect(hue.x, plane.y, hue.width - 114, min(34., hue.y - plane.y - 28))
-            self._append_checkerboard(root, swatch, "preview")
+            self._append_checkerboard(root, swatch, "preview", fields)
             root.children.append(SceneNode(
                 key=f"{self.key}:preview", kind=SceneNodeKind.RECTANGLE, bounds=swatch,
                 fill=_linear_color(self.value) if self.enabled else self._disabled_surface,
@@ -252,7 +269,8 @@ class ColorPlane(ColorPicker):
                     f"{self.key}:value:{channel}", Rect(track.x, track.y - 23, track.width, 18),
                     text, 13., color, self._font_family,
                 ))
-            self._append_track(root, channel, track)
-        self._append_plane(root, plane)
+            self._append_track(root, channel, track, fields)
+        self._append_plane(root, plane, fields)
         self._add_theme_focus_frame(root)
+        _defer_tiles(root, fields)
         return root

@@ -14,7 +14,7 @@ from .affine_text_wgpu_renderer import WgpuRenderer as _AffineTextRenderer
 from .backdrop_wgpu_renderer import BackdropRegion
 from .geometry import Rect
 from .gradients import LinearGradient, _GradientFace
-from .scene import Scene, SceneNodeKind, _ColorTile, _EffectBand, _RingWedge, _SilkBand
+from .scene import Scene, SceneNode, SceneNodeKind, _ColorTile, _EffectBand, _RingWedge, _SilkBand
 from .wgpu_renderer import (
     ClipRect,
     ColorFieldInstance,
@@ -145,6 +145,12 @@ class WgpuRenderer(_AffineTextRenderer):
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
         native_fields = getattr(self._native, "supports_color_fields", False)
         native_effects = getattr(self._native, "supports_soft_effects", False)
+        compact: tuple[type[SceneNode], ...] = tuple(
+            material for material, supported in (
+                (_GradientFace, native_tracks), (_ColorTile, native_fields),
+                (_EffectBand, native_effects),
+            ) if supported
+        )
 
         def split(boundary: BackdropRegion | None) -> None:
             boundaries.append(boundary)
@@ -153,7 +159,7 @@ class WgpuRenderer(_AffineTextRenderer):
             images.append([])
             paths.append([])
 
-        for node, opacity, inherited_clip in scene.walk_composited():
+        for node, opacity, inherited_clip in scene._walk_for_renderer(compact):
             bounds = node.bounds
             effect = None
             if native_effects and isinstance(node, _EffectBand):
@@ -177,7 +183,7 @@ class WgpuRenderer(_AffineTextRenderer):
                     continue
             gloss = light = 0.0
             if native_tracks and isinstance(node, _GradientFace):
-                if node.kind is SceneNodeKind.PATH:
+                if node.gradient is not None or node.kind is SceneNodeKind.PATH:
                     gradient = node.gradient
                     if gradient is None:
                         continue  # Only the first fallback band carries the complete face.
@@ -202,7 +208,8 @@ class WgpuRenderer(_AffineTextRenderer):
                 split(self._backdrop_region(node, visible, window.scale))
                 previous_rank = -1
                 continue
-            if node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP) and node.fill is None:
+            if (node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP)
+                    and node.fill is None and gradient is None):
                 continue
             analytic = (ring is not None or gradient is not None or silk is not None
                         or field is not None)

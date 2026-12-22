@@ -221,6 +221,12 @@ when creating a card. On the updated ordered wgpu path, a soft glow or
 shadow uses one rectangle with a continuous fade. Bloom uses two. Older
 native modules and scenes with affine transforms retain the sampled layers.
 
+On compatible wgpu builds, dragging a dial or editing a color also skips
+building the individual shadow layers, gradient bands and HSV tiles that
+the GPU can draw directly. Inspecting `node.children` or walking the scene
+with `scene.walk()` builds those portable layers on demand. To keep drag
+handlers lightweight, read the control's value from its change event.
+
 Use `ui.AngleDial(bounds=Rect(0, 0, 160, 160), value=45)` in your own app.
 Its `changed` event reports `old_value` and `value` in whole degrees clockwise
 from the right. Arrow keys move one degree and Page Up/Down move ten.

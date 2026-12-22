@@ -10,7 +10,7 @@ from swirui.core import Component, Event
 from swirui.core.state import schedule_reactive_update
 from swirui.rendering.affine import Affine2D
 from swirui.rendering.geometry import CornerRadius, Path2D, Point, Rect
-from swirui.rendering.scene import Scene, SceneNode, SceneNodeKind
+from swirui.rendering.scene import Scene, SceneNode, SceneNodeKind, _PaintGroup
 from swirui.window import Window
 
 from .base import Widget
@@ -186,8 +186,11 @@ def _scale_scene_subtree(node: SceneNode, scale: float, origin_x: float, origin_
             Point(point.x * scale, point.y * scale) for point in node.path.points
         )
         node.path = Path2D(scaled_points)
-    for child in node.children:
-        _scale_scene_subtree(child, scale, origin_x, origin_y)
+    if isinstance(node, _PaintGroup):
+        node._map_paint(lambda part: _scale_scene_subtree(part, scale, origin_x, origin_y))
+    else:
+        for child in node.children:
+            _scale_scene_subtree(child, scale, origin_x, origin_y)
 
 
 def _translate_scene_subtree(node: SceneNode, dx: float, dy: float) -> None:
@@ -197,8 +200,11 @@ def _translate_scene_subtree(node: SceneNode, dx: float, dy: float) -> None:
     node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
     if not node.transform.is_identity:
         _rebase_scene_transform(node, scale=1.0, dx=dx, dy=dy)
-    for child in node.children:
-        _translate_scene_subtree(child, dx, dy)
+    if isinstance(node, _PaintGroup):
+        node._map_paint(lambda part: _translate_scene_subtree(part, dx, dy))
+    else:
+        for child in node.children:
+            _translate_scene_subtree(child, dx, dy)
 
 
 def _rebase_scene_transform(node: SceneNode, *, scale: float, dx: float, dy: float) -> None:
