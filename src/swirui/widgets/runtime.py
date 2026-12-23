@@ -10,6 +10,7 @@ from swirui.core import Component, Event
 from swirui.core.state import schedule_reactive_update
 from swirui.rendering.affine import Affine2D
 from swirui.rendering.geometry import CornerRadius, Path2D, Point, Rect
+from swirui.rendering.materials import _MaterialLayer
 from swirui.rendering.scene import Scene, SceneNode, SceneNodeKind, _PaintGroup
 from swirui.window import Window
 
@@ -179,6 +180,9 @@ def _scale_scene_subtree(node: SceneNode, scale: float, origin_x: float, origin_
         radius.bottom_left * scale,
     )
     node.font_size *= scale
+    if isinstance(node, _MaterialLayer):
+        # Keep the native outline aligned with the separately scaled tint.
+        node.inset *= scale
     if node.blur_radius > 0.0:
         node.blur_radius *= scale
     if node.path is not None:

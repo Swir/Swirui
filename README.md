@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/assets/readme/hero.svg" width="100%" alt="SwirUI — native reactive GPU-first Python desktop UI framework">
+<img src="https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/assets/readme/hero.svg" width="100%" alt="SwirUI — native reactive GPU-first Python desktop UI framework">
 
 # ⚡ SwirUI
 
@@ -24,20 +24,47 @@
 
 ## 📸 Native Studio
 
-Install the Windows desktop beta with `python -m pip install --upgrade swirui==0.2.0b7`
-and launch it with `python -m swirui studio`.
+On Windows x64 with 64-bit CPython 3.11–3.14 and a wgpu-compatible GPU,
+install the native wheel and open the built-in Studio.
 
-In beta 7, file and folder pickers follow your app’s theme. When a pane
+```powershell
+python -m pip install --upgrade --only-binary=:all: swirui==0.2.0b8
+python -m swirui studio
+```
+
+### Build your first themed window
+
+Save [welcome.py](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/examples/welcome.py)
+and run `python welcome.py --lang en`. Omit `--lang en` for Polish.
+Pick a palette, turn the folded ribbon and switch to a light theme.
+Open the project to try a three-item checklist. Switch languages or edit
+the theme again and your progress stays in memory until you close the window.
+Use **Reduce motion** or start with `--reduced-motion` for instant changes.
+
+![Polish welcome example with a translucent settings card and a violet and cyan SilkLoop](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/studio-welcome.png)
+
+Edit `COLORS` in the script to try your own pair of HEX colors. The first
+sets the app accent and the front of the loop. The second colors the back
+of the loop and the far end of the button gradient.
+
+The wheel includes the library and the built-in Studio. For the other examples,
+[download the beta 8 source](https://github.com/Swir/Swirui/archive/refs/tags/v0.2.0b8.zip),
+extract the whole folder including `examples/themes` and run the commands
+from the directory containing `examples`.
+
+### Explore Studio and the controls
+
+File and folder pickers follow your app’s theme. When a pane
 narrows, you can still distinguish files ending in `Midnight.py` and
 `Sunrise.py`. Press Enter to confirm the full path.
-[See the native file pickers](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#read-long-paths-in-a-narrow-picker).
+[See the native file pickers](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#read-long-paths-in-a-narrow-picker).
 
 In beta 6, focus a color picker and paste a brand color such as `#945CE0B3`
 with **Ctrl+V**. Press **Ctrl+C** to reuse the exact color and opacity in another
 app. Short inspectors keep all four channels within reach.
-[Try the Windows color picker](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
+[Try the Windows color picker](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
 
-![Dark and light material previews in Studio](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/docs/screenshots/studio-comparison.png)
+![Dark and light material previews in Studio](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/studio-comparison.png)
 
 In Studio 0.2, drag **Corners** to shape the buttons, fields
 and material cards in your design. The tilted layers behind each card follow
@@ -48,21 +75,21 @@ two forms stack vertically, keeping the current field and selection. Both
 versions follow changes to the material, accent and corners while the
 comparison is open. Select **Disable form** in either pane to compare its
 disabled field and button with the other appearance. Your draft stays in the
-field when you turn editing back on. [Try the disabled palette](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#compare-disabled-form-colors).
+field when you turn editing back on. [Try the disabled palette](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#compare-disabled-form-colors).
 
 In beta 3 the checkbox tick stays centered inside the keyboard focus ring. When you lock a checkbox, radio button or
 switch, its indicator uses your theme’s disabled colors. Changing themes
-keeps the selected value visible. [Compare locked settings in both appearances](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#compare-locked-settings).
+keeps the selected value visible. [Compare locked settings in both appearances](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#compare-locked-settings).
 
 Use the arrow keys to move focus and selection together within a radio
-button group. [Try keyboard selection in the rendering preferences demo](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
+button group. [Try keyboard selection in the rendering preferences demo](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
 
 In beta 4, checkbox, radio and switch captions wrap when
 their row has room. Clicking any visible line activates the control.
 Use `auto_height=True` in a layout to let the row grow as a form narrows.
-[Try a resizable settings form](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#size-settings-rows-to-their-captions).
+[Try a resizable settings form](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#size-settings-rows-to-their-captions).
 
-In the development checkout, Space, Return and keypad Enter activate focused
+In beta 8, Space, Return and keypad Enter activate focused
 buttons, checkboxes, radio buttons, switches and disclosure headers on macOS and X11.
 If you press a button or switch and release outside it, the next click or
 Space press works immediately. A parent can cancel activation by calling
@@ -70,7 +97,7 @@ Space press works immediately. A parent can cancel activation by calling
 
 Project names and card headings now adjust their type size to the width of
 each appearance pane. Use `Label(..., font_size=31, min_font_size=16)` for
-the same behavior in your own app. [See a narrow preview with long names](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#fit-a-heading-to-its-panel).
+the same behavior in your own app. [See a narrow preview with long names](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#fit-a-heading-to-its-panel).
 
 In the Inspector, edit **Tilt X (°)** and **Tilt Y (°)**
 to turn the layers behind a card while its controls stay in place.
@@ -81,15 +108,15 @@ folder where you saved it. If your package contains more variants than are
 on screen, select a variant name above a preview and type to find another.
 In beta 5 the picker shows the accent color beside each variant. Narrow panes
 and search results shorten long names in the middle, keeping endings such as
-`midnight` and `daylight` visible when they fit. [Compare theme variants](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#compare-variants-with-long-names).
+`midnight` and `daylight` visible when they fit. [Compare theme variants](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#compare-variants-with-long-names).
 Your other preview and any draft text stay in place. After saving a new
 color, font or material to the same JSON file, press **F5** in the preview
 to see the change with your draft and text selection still in place.
-[See a theme reload in the running preview](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#reload-your-theme-while-editing).
+[See a theme reload in the running preview](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#reload-your-theme-while-editing).
 **Copy theme JSON** also exports to the clipboard.
 The `SilkRibbon` behind each preview card now has a continuous satin fold.
 Its highlight and shaded reverse follow your accent when you switch themes.
-On this branch, [Silk studio](examples/silk_studio.py) lets you move the light
+[Silk studio](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/silk_studio.py) lets you move the light
 and see the result through glass.
 Text fields in the preview and in your own apps support mouse drag selection.
 Enter submits an `Input` or `PasswordInput`. In a `TextArea`, Enter starts
@@ -109,7 +136,7 @@ In your own app, use `Button("Save", bounds=bounds, text_align="center")` to
 center an action label. `IconButton` centers its glyph by default.
 Tabbing through checkboxes, radio buttons and switches outlines the focused
 control, even when its checked color matches the theme's focus color.
-In the development checkout, themed buttons and selected chips also have a
+In beta 8, themed buttons and selected chips also have a
 thin gap inside the focus ring. Move the pointer over a Neon Blue button and
 press Tab to see where keyboard input will go, even when the hover and focus
 colors match.
@@ -117,20 +144,20 @@ Press Space or Enter to activate the focused control on Windows, macOS or X11.
 A form can reserve either key for its own shortcut by calling
 `event.prevent_default()` in a capture handler for `key_down` or `key_up`.
 Tab visits each radio group once. Shift+Tab
-returns to its selected option. [Try the keyboard demo](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
+returns to its selected option. [Try the keyboard demo](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#choose-a-radio-option-with-the-arrow-keys).
 In Studio **Settings**, press Space on a switch to see its track change color
 as the thumb slides. Press it again mid-travel to reverse both smoothly. Your own
 `Switch(..., animations=clock)` follows the theme’s motion duration and
-reduced-motion setting. [Watch the native switch and try it in Python](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#animate-a-switch-thumb).
+reduced-motion setting. [Watch the native switch and try it in Python](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#animate-a-switch-thumb).
 
 Tooltips display keyboard shortcuts on a second line and wrap longer hints
 when their box has room. Hover over **Focus for help** in the component
 gallery or Tab to it. Press Escape to hide the hint while keeping keyboard
-focus and text selection. [See the tooltip and Python example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#show-more-than-one-line-in-a-tooltip).
+focus and text selection. [See the tooltip and Python example](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#show-more-than-one-line-in-a-tooltip).
 For image cards, set `image_position=Point(1, 0.5)` with `ImageFit.COVER`
 to keep the right edge in view as the card narrows. Try the live crop slider
 with `python examples/image_framing.py` from the 0.2 source checkout.
-[Try the 0.2 Studio preview](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md).
+[Try the 0.2 Studio preview](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md).
 
 In your own apps, Tab visits both ends of a `RangeSlider`. Arrow keys edit
 the selected limit, and Shift+Tab goes back. A small arrow inside the
@@ -140,16 +167,16 @@ You can grab the edge of a handle without changing its value. Clicking the
 track beside it jumps to that position.
 Both slider types include the exact maximum. With a 0–100 scale and a step
 of 9, Right goes from 99 to 100 and Left returns to 99.
-[Try the range controls](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-range-with-the-keyboard).
+[Try the range controls](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#edit-a-range-with-the-keyboard).
 
-**Preview a value on this branch.** Point at either end of a range to
+**Preview a value.** Point at either end of a range to
 highlight the handle that would move. Hover leaves the keyboard selection
 alone. The small arrow in the focus ring still shows which limit the keys
 control. While dragging, the highlight follows the handle you grabbed.
 
 Pass a single-line formatter as `value_tip` to `Slider` or `RangeSlider`
 to see the value above the handle. Try
-[`python examples/range_progress_demo.py --tips --step 0.01`](examples/range_progress_demo.py).
+[`python examples/range_progress_demo.py --tips --step 0.01`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/range_progress_demo.py).
 
 ```python
 from swirui import RangeSlider
@@ -169,7 +196,7 @@ as the tip appears. Smaller controls keep their compact layout. Empty,
 multiline and oversized readings stay hidden so a number never loses
 its sign or unit. Set `value_tip = None` to reclaim the row.
 
-**Design a theme palette on this branch.** Run
+**Design a theme palette.** Run
 `python examples/chroma_mixer.py --wheel` or add `--lang pl` for Polish.
 Choose a hue around the wheel, move inward for softer colors and adjust
 brightness below. The smaller circles show matching colors. Click a
@@ -182,7 +209,7 @@ press **Turn** to see the light move. Add `--reduced-motion` to compare
 poses instantly. Try your own colors and shape with
 `python examples/chroma_mixer.py --wheel --accent 38D7FF --harmony split-complementary --twist .9`.
 
-![Chroma showing violet and mint on a folded silk loop beside the HSV wheel](docs/screenshots/chroma-wheel.png)
+![Chroma showing violet and mint on a folded silk loop beside the HSV wheel](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/chroma-wheel.png)
 
 ```python
 from swirui import ColorWheel, FUTURE_DARK
@@ -196,20 +223,20 @@ accent, first, second = wheel.harmony_colors()
 theme = FUTURE_DARK.with_accent(wheel.hex_value)
 ```
 
-See [keyboard controls and five color harmonies](docs/theme-packages.md#choose-colors-on-a-wheel).
-Use [SilkLoop in your own window](docs/theme-packages.md#light-a-folded-loop)
+See [keyboard controls and five color harmonies](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#choose-colors-on-a-wheel).
+Use [SilkLoop in your own window](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#light-a-folded-loop)
 to follow an inherited theme or supply two colors. On Windows with the
 matching wgpu extension, a loop uses one draw instance at the window's
 pixel density and needs no image file.
 You can translate a `SegmentedControl` in place by setting `labels` to
 a sequence of the same length. Focus and selection stay put.
 
-**Build a color mixer with vertical sliders on this branch.** Run
+**Build a color mixer with vertical sliders.** Run
 `python examples/chroma_mixer.py` or add `--lang pl` for Polish. Pick a
 preset, then drag the red, green and blue handles. The preview uses the
 same hex value you can pass to `FUTURE_DARK.with_accent("#A37BFF")`.
 
-![Chroma showing a two-tone loop, three RGB faders and seven accent presets](docs/screenshots/chroma-mixer.png)
+![Chroma showing a two-tone loop, three RGB faders and seven accent presets](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/chroma-mixer.png)
 
 ```python
 from swirui import Slider
@@ -230,7 +257,7 @@ colors from bottom to top. Up increases the value and Down decreases it.
 Tab visits each range handle. Changing orientation during a drag releases
 the pointer and keeps the current values.
 
-**Try glass handles on this branch.** Set `glass_thumb=True` on a `Slider`
+**Try glass handles.** Set `glass_thumb=True` on a `Slider`
 or `RangeSlider`. The lens shows the theme accent or the color under that
 handle on the full gradient. Changing either limit leaves the other handle's
 color in place. Set `glass_thumb=False` to restore the default flat style.
@@ -255,25 +282,25 @@ Use `thumb_names` to label the two limits in the accessibility tree.
 Try `python examples/range_progress_demo.py --tips --range-step 0.1 --lang pl`
 for Polish labels and decimal commas. Omit `--lang pl` for English.
 
-![The upper glass handle previews 80% while the lower handle retains keyboard focus](docs/screenshots/range-value-tip.png)
+![The upper glass handle previews 80% while the lower handle retains keyboard focus](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/range-value-tip.png)
 
 Give a `Slider` or `RangeSlider` a color scale with `fill_gradient`. When
 someone narrows a selection from 20–80% to 40–60%, the color at 50% stays
-the same. [See the running Python example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#color-a-selected-range).
+the same. [See the running Python example](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#color-a-selected-range).
 
 A magnetic button follows the pointer with a spring. Repeated mouse messages
 at the same position let the motion finish smoothly. Try the glass preview
-and switch its accent with a click. [Magnetic hover example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#add-magnetic-hover-to-a-button).
+and switch its accent with a click. [Magnetic hover example](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#add-magnetic-hover-to-a-button).
 
 **Aim a light with the mouse or keyboard.** Run
-[`python examples/halo_lab.py`](examples/halo_lab.py) on this branch.
+[`python examples/halo_lab.py`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/halo_lab.py).
 Drag the dot around the disk to turn the colored shadow. Choose **Glow**
 or **Bloom**, then tune radius, intensity and offset. The preview scales
 to fit the largest halo, so moving a slider keeps the disk still. Switch
 between English and Polish with **EN / PL** or start in Polish with
 `python examples/halo_lab.py --lang pl`.
 
-![Halo Lab on Windows showing a violet glow and a coral shadow at 45 degrees](docs/screenshots/halo-lab.png)
+![Halo Lab on Windows showing a violet glow and a coral shadow at 45 degrees](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/halo-lab.png)
 
 **Make your own palette.** Select **Glow color** or **Shadow color**.
 Drag in the color field or enter six HEX digits. Pick the other swatch to
@@ -285,25 +312,24 @@ The generated code follows the dial even while the controls are hidden.
 
 **Try the light on glass.** Choose **Show card** and move over the card
 to see its reflection shift. Select **Rotate light 45°** to move the shadow.
-**Save as…** writes a [theme with reusable lighting](docs/theme-packages.md#card-lighting).
+**Save as…** writes a [theme with reusable lighting](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#card-lighting).
 Open it in Focus to see how it works around a different shape. Both examples
-accept a file path and `--lang pl`. Try the included Iris theme with this
-branch's development build.
+accept a file path and `--lang pl`. Try the included Iris theme.
 
 ```sh
 python examples/halo_lab.py examples/themes/halo.swirui-theme.json
 python examples/aurora_focus.py examples/themes/halo.swirui-theme.json
 ```
 
-![Halo Lab preview of Iris lighting on a glass card in Windows](docs/screenshots/halo-card.png)
+![Halo Lab preview of Iris lighting on a glass card in Windows](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/halo-card.png)
 
 **Fine-tune a color.** Hold Shift during a drag to move at one tenth
 the normal speed. Press or release Shift without letting go of the handle.
 The narrow swatch shows the color at the start of the drag. The wider
 swatch and HEX code show the current color. Turn this on in your own app
-with [`ColorPlane(drag_preview=True)`](docs/theme-packages.md#pick-a-color).
+with [`ColorPlane(drag_preview=True)`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#pick-a-color).
 
-Use [`ColorSwatch` with a stacked `ColorPlane`](docs/theme-packages.md#edit-a-color-in-a-narrow-panel)
+Use [`ColorSwatch` with a stacked `ColorPlane`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#edit-a-color-in-a-narrow-panel)
 in your own editor. For a card with the default Iris lighting, start with
 the following example.
 
@@ -347,22 +373,22 @@ Its `changed` event reports `old_value` and `value` in whole degrees clockwise
 from the right. Arrow keys move one degree and Page Up/Down move ten.
 The dial wraps at 360°. Home and End jump to 0° and 359°.
 
-**Design a gradient button on this branch.** Run
-[`python examples/gradient_studio.py`](examples/gradient_studio.py). Enter three
+**Design a gradient button.** Run
+[`python examples/gradient_studio.py`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/gradient_studio.py). Enter three
 hex colors, move the middle stop and rotate the gradient. Drag **Gloss** to
 see how the edges catch light. Press and hold Space on a focused button
 to reverse the lighting. Choose **Python**
 to get the code for your current design. **Edit** returns to the same settings.
 
-![Gradient studio with editable hex colors and two live buttons over frosted glass](docs/screenshots/gradient-studio.png)
+![Gradient studio with editable hex colors and two live buttons over frosted glass](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/gradient-studio.png)
 
 **Reopen a design and edit individual stops.** Run
-[`python examples/gradient_lab.py`](examples/gradient_lab.py) on this branch.
+[`python examples/gradient_lab.py`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/gradient_lab.py).
 Gradient Lab and the Focus timer start in English. Use **EN / PL** to
 switch languages while editing or counting down. Add `--lang pl` to
 either command to start in Polish.
 
-Gradient Lab opens [Opal](examples/themes/opal.swirui-theme.json), with four colors
+Gradient Lab opens [Opal](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/opal.swirui-theme.json), with four colors
 over dark glass and a separate palette over light acrylic. Choose **Open
 theme…** to load a Gradient Studio file. Click a color below the gradient
 to select it without moving it, even when several stops share a pixel.
@@ -371,28 +397,28 @@ opacity. Choose **Angle and gloss** to adjust the lighting. **Undo** reverses
 one whole drag, including a diagonal move across the color plane.
 **Save as…** saves the complete package with its original default variant.
 
-![Gradient Lab on Windows with Opal's saturation and brightness plane, hue and opacity strips and live preview](docs/screenshots/gradient-lab.png)
+![Gradient Lab on Windows with Opal's saturation and brightness plane, hue and opacity strips and live preview](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/gradient-lab.png)
 
-Use [`GradientEditor`](docs/theme-packages.md#edit-a-gradient) in your own
+Use [`GradientEditor`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#edit-a-gradient) in your own
 window for 2–32 stops. Set `show_swatches=True` to add the same row of
 colors to your editor. With keyboard focus on the rail, press Up or Down
 to select a color, then Left or Right to move it. Hold Shift for fine steps.
-For a standalone picker, add [`ColorPlane`](docs/theme-packages.md#pick-a-color)
+For a standalone picker, add [`ColorPlane`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#pick-a-color)
 to any panel and listen for `color_changed`. The arrow keys move its circle.
 Page Up and Page Down change the hue. Hold Shift with those keys for opacity.
 
 **Use the design in another app.** In Gradient Studio, choose **Save theme…** to export dark
 and light variants together. The current variant opens first. Try the
-[saved Aurora design](examples/themes/aurora-buttons.swirui-theme.json) with
+[saved Aurora design](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/aurora-buttons.swirui-theme.json) with
 `python examples/aurora_focus.py examples/themes/aurora-buttons.swirui-theme.json`.
 Start the timer, then choose **Open theme…** to load your own file.
 Edit and save it again in Studio, then choose **Refresh** in the timer.
 The active duration and the Pause button pick up the new finish mid-session.
 
-![A running focus timer with Aurora on its selected duration and pause button](docs/screenshots/gradient-theme-focus.png)
+![A running focus timer with Aurora on its selected duration and pause button](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/gradient-theme-focus.png)
 
-**Switch between your own themes.** Try [Chroma](examples/themes/chroma.swirui-theme.json)
-in the development build. Choose **tide**, **ember**, **iris** or **pearl**
+**Switch between your own themes.** Try [Chroma](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/chroma.swirui-theme.json)
+in beta 8. Choose **tide**, **ember**, **iris** or **pearl**
 with the arrows next to the swatches. Edit one variant, save the package
 and open it in Focus. You can change colors while the timer is running.
 
@@ -401,20 +427,20 @@ python examples/gradient_lab.py examples/themes/chroma.swirui-theme.json
 python examples/aurora_focus.py examples/themes/chroma.swirui-theme.json
 ```
 
-![Chroma in Gradient Lab with the tide variant selected and live swatches next to the name](docs/screenshots/chroma-gradient-lab.png)
+![Chroma in Gradient Lab with the tide variant selected and live swatches next to the name](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/chroma-gradient-lab.png)
 
-Use [`ThemePicker`](docs/theme-packages.md#switch-variants-in-your-app) for
+Use [`ThemePicker`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#switch-variants-in-your-app) for
 up to 32 named variants. Left and Right step through them. Home and End
 select the first and last. `ThemePackage.with_variant()` validates only
 the edited theme during a color drag. Saving still checks the whole package.
 
-In the development checkout, open Focus with Chroma and switch from Pearl
+In beta 8, open Focus with Chroma and switch from Pearl
 to Tide. The timer keeps running as the ring changes color and the acrylic
 light and grain fade into glass. Press an arrow key mid-transition to
 change direction. Choose **EN** or **PL** in the footer, or start with
 `--lang en` or `--lang pl`. For an embedded `FocusApp`, call
 `enable_theme_motion()` to opt in. In your own app, use
-[`ThemeController.override_theme`](docs/system-appearance.md#preview-a-named-theme).
+[`ThemeController.override_theme`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/system-appearance.md#preview-a-named-theme).
 
 **Try Spectra in Focus.** Enable Gradient and switch between Frost and
 Solar using the arrow keys. Watch the light move across the primary button
@@ -426,10 +452,10 @@ python examples/aurora_focus.py examples/themes/spectra.swirui-theme.json
 python examples/gradient_lab.py examples/themes/spectra.swirui-theme.json
 ```
 
-For purely decorative shapes, [`theme.decorative_color("warning")`](docs/theme-packages.md#decorative-colors)
+For purely decorative shapes, [`theme.decorative_color("warning")`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#decorative-colors)
 keeps the original color blend while text contrast protection is active.
 
-**Cut a sharp reflection into a button.** Open [Facet](examples/themes/facet.swirui-theme.json)
+**Cut a sharp reflection into a button.** Open [Facet](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/facet.swirui-theme.json)
 in Gradient Lab. The third and fourth swatches sit almost on top of each
 other at 20.2%. Pick either swatch to change just one side of the reflection.
 Switch between Jade and Amber to see it lean in the opposite direction.
@@ -439,16 +465,16 @@ python examples/gradient_lab.py examples/themes/facet.swirui-theme.json
 python examples/aurora_focus.py examples/themes/facet.swirui-theme.json
 ```
 
-![Facet in Gradient Lab with an amber glass card and sharp diagonal highlights on the buttons](docs/screenshots/facet-gradient-lab.png)
+![Facet in Gradient Lab with an amber glass card and sharp diagonal highlights on the buttons](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/facet-gradient-lab.png)
 
 **Offer a language choice in your own app.** Connect [`SegmentedControl`
-and `Translations`](docs/languages.md) to update labels, validation messages
+and `Translations`](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/languages.md) to update labels, validation messages
 and accessible names together. The selector supports arrow keys, Home, End
 and reduced motion. Each window can use its own language.
 
 To style all primary buttons in a subtree, set `button_style` once.
-This API and [theme package format 4](docs/theme-packages.md#shared-button-styles)
-require the development build on this branch.
+This API and [theme package format 4](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#shared-button-styles)
+are available in beta 8.
 
 ```python
 from dataclasses import replace
@@ -485,10 +511,10 @@ inherited lighting, or `button.gloss = None` to follow the theme again.
 Set `button.gloss` between `0` (flat, the default) and `1` (full reflection)
 on a solid or gradient `Button` or `IconButton`. Light follows the rounded
 edges, leaving the center clear for the label. The effect uses the ordered
-wgpu renderer in this branch. Older native modules, affine scenes and
+wgpu renderer in beta 8. Older native modules, affine scenes and
 gradients that need the portable path renderer keep their flat colors.
 
-**Keep labels readable on two-tone buttons.** On this branch, `Button`
+**Keep labels readable on two-tone buttons.** `Button`
 and `IconButton` choose black or white using the part of an opaque gradient
 behind the label. A bright edge can now frame white lettering on a dark
 center. The color stays stable on focus, hover and press. An explicit
@@ -498,10 +524,10 @@ Try `python examples/gradient_lab.py examples/themes/eclipse.swirui-theme.json`.
 Switch between **EN** and **PL** to see how a longer label reaches farther
 across the gradient. When the estimated contrast falls below 4.5, select
 **Adjust** or **Popraw** to edit the active variant. **Undo** restores its
-original colors. The [contrast guide](docs/theme-packages.md#button-label-contrast)
+original colors. The [contrast guide](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md#button-label-contrast)
 shows how to check a button or adjust a whole gradient in Python.
 
-![Eclipse with a white label over the dark center of a violet and yellow button](docs/screenshots/gradient-eclipse.png)
+![Eclipse with a white label over the dark center of a violet and yellow button](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/gradient-eclipse.png)
 
 Pass `animations=clock` with the window's `AnimationController` for smooth
 gradient and reflection changes on hover and press. Reduced motion applies
@@ -512,18 +538,18 @@ state. A disabled button uses its solid disabled style.
 Pass a `LinearGradient` to `ProgressBar(fill_gradient=...)`
 to give the bar a fixed color scale. As the value rises, it reveals the
 next color while each previous stop stays in place.
-[See the gallery recording and Python example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#give-a-progress-bar-a-color-scale).
+[See the gallery recording and Python example](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#give-a-progress-bar-a-color-scale).
 
 `ProgressRing` also shows partial segments. At 99% you can still see a gap,
 even on an eight-sided ring. The gap closes when the value reaches its maximum.
-[See the native ring at 1% and 99%](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#show-the-last-percent-on-a-ring).
+[See the native ring at 1% and 99%](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#show-the-last-percent-on-a-ring).
 
 Use `ProgressRing(sweep_stops=scale.stops, ...)` to carry a slider or bar's
 color scale clockwise around the ring. Dragging the slider reveals the same
 violet, blue and mint in all three controls.
-[Watch the example on Windows](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#share-a-color-scale-with-a-progress-ring).
+[Watch the example on Windows](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#share-a-color-scale-with-a-progress-ring).
 
-**Try [Orbit](examples/orbit.py) on this branch.** Run `python examples/orbit.py`
+**Try [Orbit](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/orbit.py).** Run `python examples/orbit.py`
 with the matching native build, or add `--lang pl` for Polish. Drag the
 handle around the ring or click the arc. Hold Shift while dragging the dial
 or either horizontal slider for one tenth of the usual speed. The progress
@@ -531,7 +557,7 @@ slider and the dial share a color scale, so their handles match at every value.
 Switch off **Smooth gradient** to see the color steps, or change **Track
 opacity** to adjust the unfilled arc.
 
-![Orbit showing a draggable gradient dial set to 78 percent with a matching color slider](docs/screenshots/orbit.png)
+![Orbit showing a draggable gradient dial set to 78 percent with a matching color slider](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/orbit.png)
 
 `RadialSlider` is a bounded input. Dragging clockwise past twelve stops at
 the maximum, and reversing through twelve brings the value back down.
@@ -561,7 +587,7 @@ outside the supported 2–32 distinct GPU stop positions retain that look.
 Set `ring.track_opacity` from `0` (invisible) to `1` (the theme's original
 track opacity, also the default). Both settings can change at runtime.
 
-**Try your own palette on this branch.** Run the [range demo](examples/range_progress_demo.py)
+**Try your own palette.** Run the [range demo](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/range_progress_demo.py)
 with two to 32 hex colors (`RRGGBB` or `RRGGBBAA`). The demo spaces them evenly
 across the slider, range, bar and ring. For unequal spacing, pass your own
 `GradientStop` offsets to `LinearGradient`.
@@ -578,9 +604,9 @@ endpoints inside the unit square. Older renderers, affine scenes, axes
 that are too short and stops that merge at GPU precision keep the portable
 path rendering.
 
-![Horizontal and diagonal gradients on three long Windows progress bars](docs/screenshots/gradient-tracks.png)
+![Horizontal and diagonal gradients on three long Windows progress bars](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/gradient-tracks.png)
 
-**Animated progress on this branch.** Give a bar and ring the same
+**Animated progress.** Give a bar and ring the same
 `AnimationController` to animate both fills in one scene update per frame.
 The value, `changed` event and accessibility information update immediately.
 A new target starts from the visible fill. The theme sets the duration,
@@ -616,7 +642,7 @@ app.run()
 
 Use `bar.set_value(value, animate=False)` for continuous input such as a
 drag. Without a controller, changes remain instant. Run
-[`python examples/range_progress_demo.py --step 0.01`](examples/range_progress_demo.py),
+[`python examples/range_progress_demo.py --step 0.01`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/range_progress_demo.py),
 focus the top slider and press **Home** or **End**. Reverse direction mid-sweep,
 drag the thumb, then try **Reduce motion**.
 
@@ -628,14 +654,14 @@ percentage, set `min_font_size` to fit the text before aligning it. Explicit
 line breaks and text that still exceeds the available width keep the full
 label box for wrapping and clipping.
 
-![A centered 88.88% readout and a right-aligned interval on Windows](docs/screenshots/aligned-progress.png)
+![A centered 88.88% readout and a right-aligned interval on Windows](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aligned-progress.png)
 
 Disabled progress bars and rings keep showing how much work is complete.
 Lock a slider and its selected interval stays visible. Enabling the controls
 restores their color scale at the current value.
-[Watch the Windows demo](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#keep-progress-visible-when-an-indicator-is-disabled).
+[Watch the Windows demo](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#keep-progress-visible-when-an-indicator-is-disabled).
 
-![SwirUI Studio in dark appearance, captured without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/docs/screenshots/studio-dark.png)
+![SwirUI Studio in dark appearance, captured without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/studio-dark.png)
 
 ### Your signature, across the whole interface
 
@@ -644,11 +670,11 @@ own hex color. Accent, button states, focus and selection update together while
 editing state and material choices stay intact. Compact settings scroll and
 reveal keyboard-focused controls automatically.
 
-In beta 7, type an opaque hex color to preview
+Type an opaque hex color to preview
 its fill and lettering on **Apply**. Press Enter to use it throughout Studio.
-[Preview a signature color](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#preview-a-signature-color-before-applying-it).
+[Preview a signature color](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#preview-a-signature-color-before-applying-it).
 
-![Studio live accent authoring, without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/docs/screenshots/studio-appearance.png)
+![Studio live accent authoring, without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/studio-appearance.png)
 
 Use the same authoring API in your own applications:
 
@@ -665,20 +691,20 @@ brand = replace(
 ThemePackage("My signature", {"night": brand}, "night").save("signature.json")
 ```
 
-[Accent authoring](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/accent-authoring.md)
+[Accent authoring](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/accent-authoring.md)
 describes the generated roles and contrast boundaries. Studio keeps these settings
 for the current session; use `ThemePackage` in your own code to save/share a theme.
 
-### Focus timer with live themes (development checkout)
+### Focus timer with live themes
 
 Run `python examples/aurora_focus.py` on Windows x64 with the native build
-from this branch. [Focus](examples/aurora_focus.py) starts with the
-[Laguna theme](examples/themes/laguna.swirui-theme.json). Pick 5, 25 or 50
+from PyPI. [Focus](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/aurora_focus.py) starts with the
+[Laguna theme](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/laguna.swirui-theme.json). Pick 5, 25 or 50
 minutes and press **Start**. Switch on **Gradient** for a multicolor dial.
 Its endpoints follow your theme accent and the colors stay in place as
 time runs down. Tab and Space work on the controls.
 
-![Focus timer showing 16 minutes and 34 seconds on Laguna glass](docs/screenshots/aurora-focus.png)
+![Focus timer showing 16 minutes and 34 seconds on Laguna glass](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-focus.png)
 
 Use **Open theme…** to load your own JSON. After saving edits in Aurora,
 press **Refresh** to reload the file without restarting the countdown or
@@ -697,9 +723,9 @@ Focus uses smooth color and a dimmed track to distinguish the remaining time
 even when the accent and the border have similar brightness. By default,
 other rings sample colors at segment midpoints over a full turn.
 
-### Aurora theme editor (development checkout)
+### Aurora theme editor
 
-Try [Studio światła](examples/aurora_light_studio.py) with
+Try [Studio światła](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/aurora_light_studio.py) with
 `python examples/aurora_light_studio.py` on Windows x64. Compare three
 lighting styles side by side. Turn on **Wspólny kolor** to compare them
 with the same palette and illustration. Each card has its own glow slider.
@@ -708,7 +734,7 @@ window. The original cards stay available for comparison. Moving a slider
 updates just the active theme, without rebuilding both palettes and validating
 a new package on every move.
 
-![Three lighting styles in SwirUI on Windows](docs/screenshots/aurora-light-studio.png)
+![Three lighting styles in SwirUI on Windows](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-light-studio.png)
 
 Choose **Otwórz motyw…** to try the three lights on your own JSON theme.
 The illustration takes its color from the active accent. Adjust each slider,
@@ -722,11 +748,11 @@ keeps its original settings. Open the editor while viewing the original
 to skip the preset. The active appearance becomes the default for the copy.
 You can save it to a new file from Aurora.
 
-![Three previews using one custom accent and material](docs/screenshots/aurora-custom-light.png)
+![Three previews using one custom accent and material](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-custom-light.png)
 
 On Windows x64 with the native build installed, run
 `python examples/aurora_theme_editor.py` to try the
-[Polish-language editor](examples/aurora_theme_editor.py).
+[Polish-language editor](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/aurora_theme_editor.py).
 Pick a swatch or enter a six-digit hex color. Switch between glass, acrylic
 and solid finishes, then adjust the corner radius, depth and tint.
 Move the pointer over the card to try parallax, or turn off **Animacje**
@@ -739,7 +765,7 @@ The editor loads each extra background on first use and shares the texture
 between windows. Every window keeps its own selection. **Świt** adjusts
 the crop on wide and narrow screens to keep the sun in the frame.
 
-![Aurora with a glass card at sunrise](docs/screenshots/aurora-theme-editor.png)
+![Aurora with a glass card at sunrise](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-theme-editor.png)
 
 **Cofnij** and **Ponów** undo and redo design changes in the current
 window. One drag, one preset or a reset each takes one step. Aurora
@@ -764,9 +790,9 @@ For example, a 1280 × 680 work area at 200% scale leaves room for a
 HEX field share one row, the sliders keep their full width and the studio
 fades the glow behind its controls.
 
-![Compact Studio światła on Windows](docs/screenshots/aurora-compact.png)
+![Compact Studio światła on Windows](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-compact.png)
 
-![Tilted lavender glass over the Pryzmat background](docs/screenshots/aurora-effects.png)
+![Tilted lavender glass over the Pryzmat background](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-effects.png)
 
 In **Światło**, try **Satyna** for a fine edge, **Łuna** for a soft halo
 or **Neon** for a wide glow. Each preset sets the glow radius and strength
@@ -787,7 +813,7 @@ A solid finish can store zero blur. Switching it to glass or acrylic
 uses 1 px when no positive blur was stored.
 
 **Refleks** moves a soft highlight across the glass or acrylic as you tilt
-the card. Try the [Laguna theme](examples/themes/laguna.swirui-theme.json)
+the card. Try the [Laguna theme](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/laguna.swirui-theme.json)
 with the native build from this checkout.
 
 ```console
@@ -800,10 +826,10 @@ Choose **Światło** and press **Tło** twice for the view below. Adjust
 switches from dark glass to pale acrylic. **Mat** keeps the reflection
 setting for when you switch back.
 
-![Laguna glass with a directional reflection in Aurora on Windows](docs/screenshots/aurora-lighting.png)
+![Laguna glass with a directional reflection in Aurora on Windows](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/aurora-lighting.png)
 
 In your own app, use `SurfaceStyle(kind="glass", reflection=0.75)` on a
-`ThemeSurface`. See [pointer tracking and compatibility](docs/custom-material-themes.md#directional-reflections)
+`ThemeSurface`. See [pointer tracking and compatibility](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/custom-material-themes.md#directional-reflections)
 for a working example. Reflection requires at least JSON format 3.
 For format 2 readers, set **Refleks** to zero and remove any shared
 button styles from every variant before saving a copy.
@@ -868,12 +894,12 @@ To use the Windows file picker in your own app, call
 `window.choose_open_file(extension="json")` on a running window.
 It returns a path or `None` on cancellation. The app decides how to read it.
 
-The [slider benchmark](benchmarks/aurora_sliders.py) counts scene updates
+The [slider benchmark](https://github.com/Swir/Swirui/blob/v0.2.0b8/benchmarks/aurora_sliders.py) counts scene updates
 and measures CPU time during a sweep across 100 tint values.
 
 ### Materials, depth and your own visual identity
 
-Run [`python examples/silk_studio.py --accent 3CC9EE`](examples/silk_studio.py)
+Run [`python examples/silk_studio.py --accent 3CC9EE`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/silk_studio.py)
 from this checkout. Drag **Highlight position** or press **Sweep light**.
 The color buttons and **Light theme** leave the highlight in place.
 
@@ -885,7 +911,7 @@ from 1 to 64 logical pixels. Switch **Acrylic** on and off to compare the
 materials. Hiding the lens stops its sweep and retains the current radius.
 **Reduce motion** finishes both sweeps and makes subsequent changes instant.
 
-![Silk studio with an adjustable frosted glass lens over a blue satin fold](docs/screenshots/silk-studio.png)
+![Silk studio with an adjustable frosted glass lens over a blue satin fold](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/silk-studio.png)
 
 In your app, set `ribbon.glint_position` to a number between 0 (upper edge)
 and 1 (fold). The default is 0.27. This changes only the lighting on the front
@@ -932,7 +958,7 @@ Passing identical points keeps the current interaction state.
 The compact console leaves more room for your canvas. A centered material
 preview keeps useful proportions at desktop and compact window sizes.
 
-![SwirUI Studio material preview, captured without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/docs/screenshots/studio-preview.png)
+![SwirUI Studio material preview, captured without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/studio-preview.png)
 
 Adjust **Tint** and **Edge glow** in the preview to see the finish on the
 current surface. Solid surfaces keep their opaque fill. On wide canvases the
@@ -954,24 +980,24 @@ root.theme = package.default  # root is your application's panel
 Cards respond to hover, press and keyboard focus with animated shadow, accent
 glow and a soft diagonal sheen; reduced-motion settings apply immediately.
 Use `SurfaceInteraction` with your own `ThemeSurface` containers and authored
-themes. The [material guide](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/custom-material-themes.md)
+themes. The [material guide](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/custom-material-themes.md)
 shows how to control glass, acrylic, depth and motion from Python.
 
 In the 0.2 Studio preview, move the pointer across a card with depth layers.
 The layers tilt toward the pointer while the field and button stay in place.
 To give a card in your own app the same response, use
 `SurfaceInteraction(animations, card, tilt_degrees=14)` after mounting it.
-[See the native preview and Python example](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#tilt-a-material-with-the-pointer).
+[See the native preview and Python example](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#tilt-a-material-with-the-pointer).
 
 On Windows, moving the pointer onto the title bar lets the card settle and
 dismisses hover-only tooltips. You can keep typing in the focused field.
-[See the native gallery capture](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#leave-the-window-with-the-keyboard-selection-intact).
+[See the native gallery capture](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#leave-the-window-with-the-keyboard-selection-intact).
 
 You can click and type in a field inside an `Expander`.
 Arrow keys move the caret, and clicking the header folds the section.
-[Try the editable section in the gallery](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-field-inside-an-expander).
+[Try the editable section in the gallery](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#edit-a-field-inside-an-expander).
 
-On the development branch, calling `expander.collapse()` while editing inside
+Calling `expander.collapse()` while editing inside
 the section returns keyboard focus to its header and preserves the field's text
 selection. Press Right to reopen the section, then Tab to return to its controls.
 Replacing an open section's editor with `expander.set_content(new_editor)`
@@ -985,7 +1011,7 @@ the following headers move down to make room for it.
 Fields in a `SplitView` follow the pointer as you resize the panes. Select
 part of a filename and use the arrow keys to edit it. Focus the divider to
 resize with the keyboard.
-[Try the split-pane editor](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-text-in-a-split-pane).
+[Try the split-pane editor](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#edit-text-in-a-split-pane).
 
 In the 0.2 checkout, run `python examples/appearance_gallery.py`, leave the
 window idle, then switch between **Dark** and **Light**. The mint glass card
@@ -995,7 +1021,7 @@ between two glass styles in your own app.
 
 ### One workspace, two appearances
 
-![SwirUI Studio in light appearance, captured without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/docs/screenshots/studio-light.png)
+![SwirUI Studio in light appearance, captured without a cursor](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/docs/screenshots/studio-light.png)
 
 Charts, mini histories and decorative layers follow the active palette.
 Switching themes retains chart selection, zoom and editing state; explicit
@@ -1004,7 +1030,7 @@ demo data**, not device telemetry or a measured frame-rate claim.
 
 These are actual Windows/wgpu client frames captured on AMD Radeon graphics,
 without the OS cursor or window chrome. See the
-[capture procedure](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/screenshots/README.md).
+[capture procedure](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/screenshots/README.md).
 
 <img width="100%" src="https://raw.githubusercontent.com/Swir/Swir/main/assets/power-divider-v4.svg" alt="SWIR electric divider" />
 
@@ -1019,7 +1045,7 @@ Scope       12 / 12 layout groups verified
 
 > PyPI-safe text progress is the portable status view. The SVG below is an optional GitHub visual.
 
-<img width="100%" src="https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/assets/readme/progress-card.svg" alt="SwirUI project progress: 68.0% — 0.5 Alpha Layout Engine complete; 12 of 12 layout groups verified">
+<img width="100%" src="https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/assets/readme/progress-card.svg" alt="SwirUI project progress: 68.0% — 0.5 Alpha Layout Engine complete; 12 of 12 layout groups verified">
 
 **68% authoritative weighted project progress — 0.8 Beta Professional Widgets is complete at 13 / 13 groups; Media Engine is complete at 8 / 8 groups verified.**
 
@@ -1035,9 +1061,9 @@ Scope       12 / 12 layout groups verified
 
 The published 68% value preserves the verified weighting documented in `ROADMAP.md` through completed 0.5. Completed later milestone functionality is tracked by its canonical checklist until an explicit project-weighting extension is documented; later work is never double-counted or used to invent project progress.
 
-**0.2.0b7 is the Windows desktop beta**, for building your own Python programs
+**0.2.0b8 is the Windows desktop beta**, for building your own Python programs
 with SwirUI controls, materials and custom themes. See the
-[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b7) for publication
+[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b8) for publication
 status and qualification evidence.
 Beta scope and release readiness are separate from full roadmap completion;
 public APIs may still change before 1.0.
@@ -1076,7 +1102,7 @@ The completed 0.5 layout layer provides content-aware intrinsic measurement, min
 
 ## Quick Start
 
-### Windows desktop beta — 0.2.0b7
+### Windows desktop beta — 0.2.0b8
 
 This beta targets **Windows x64 with 64-bit CPython 3.11–3.14**. Its native wheel
 includes the Rust/wgpu core, so users do not need Rust or a repository checkout.
@@ -1084,7 +1110,7 @@ Install the pinned beta from PyPI in a fresh environment:
 
 ```powershell
 py -3.13 -m venv .venv
-.venv\Scripts\python -m pip install --only-binary=:all: swirui==0.2.0b7
+.venv\Scripts\python -m pip install --only-binary=:all: swirui==0.2.0b8
 .venv\Scripts\python -m swirui doctor
 .venv\Scripts\python -m swirui demo
 .venv\Scripts\python -m swirui studio
@@ -1100,7 +1126,7 @@ pip selects the native ABI3 wheel automatically. A compatible graphics driver
 is still required; `doctor` checks installation and `demo --smoke-test` checks rendering.
 The portable wheel supports Python models and tooling; it does not provide
 equivalent GPU desktop rendering on Linux/macOS. See the
-[beta scope and limitations](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/beta.md) before adopting this prerelease.
+[beta scope and limitations](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/beta.md) before adopting this prerelease.
 
 ### Your first program
 
@@ -1131,7 +1157,7 @@ finally:
 
 Choose another built-in preset, replace palette/font tokens, or distribute your
 own JSON theme package. For glass, acrylic and decorative depth, see
-[custom material themes](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/custom-material-themes.md).
+[custom material themes](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/custom-material-themes.md).
 These perspective layers are visual decoration, not a general-purpose 3D viewport.
 
 ### Customize the visual system
@@ -1176,18 +1202,18 @@ call `super().on_theme_changed(...)` to retain built-in style bindings.
 Custom appearances can be shared as versioned JSON `ThemePackage` files with
 multiple variants, complete palettes and tokens. Load with `ThemePackage.load(path)`
 and assign `root.theme = package.default` or `package.themes["day"]`. The
-[theme-package guide](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/theme-packages.md) covers authoring, validation and
+[theme-package guide](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-packages.md) covers authoring, validation and
 atomic saves. Try Aurora with
 `python examples/workbench_gallery.py --theme-package examples/themes/aurora.swirui-theme.json`.
 `ThemeController(window)` follows the Windows application color preference and
 supports explicit system/light/dark choices, custom theme pairs and an explicit
 fallback on unsupported backends. It preserves local scopes and editing state;
-see [system appearance](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/system-appearance.md) and run
+see [system appearance](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/system-appearance.md) and run
 `python examples/appearance_gallery.py` for a native preview.
 Connect an `AnimationController` to opt into appearance transitions. Nine built-in
 presets include Neon Blue, Neon Green, Matrix, Cyberpunk, OLED, Minimal and
 Professional alongside Future Dark/Light. Try `python examples/theme_gallery.py`;
-see [presets and motion](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/theme-presets.md) for reduced motion and interpolation
+see [presets and motion](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/theme-presets.md) for reduced motion and interpolation
 behavior. Linux/macOS synchronization remains unimplemented. Direct theme assignment
 continues to apply immediately.
 
@@ -1215,24 +1241,24 @@ ThemePackage("My appearance", {"main": my_theme}, "main").save("my-theme.json")
 ```
 
 Try `python examples/custom_theme_gallery.py` or load
-[Ocean Studio](https://github.com/Swir/Swirui/blob/v0.2.0b7/examples/themes/ocean-studio.swirui-theme.json).
+[Ocean Studio](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/themes/ocean-studio.swirui-theme.json).
 In the development gallery, use the arrow keys in the material picker to compare
 Glass, Acrylic and Solid. Toggle **Dark appearance** to see the same material in
 daylight. The selected material and the name you enter stay in place down to 400 × 560.
 Use **Save theme…** to export all three materials in the active palette. In your
 app, apply the selected material with `panel.theme = ThemePackage.load(path).default`.
-[Compare the dark and light previews](docs/custom-material-themes.md#sharing-and-compatibility).
-The [custom-material guide](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/custom-material-themes.md) covers local overrides,
+[Compare the dark and light previews](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/custom-material-themes.md#sharing-and-compatibility).
+The [custom-material guide](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/custom-material-themes.md) covers local overrides,
 portable sharing and rendering limits. Perspective layers provide a dimensional
 UI treatment; a full 3D model viewport remains on the roadmap.
 
 ### Release preparation
 
-The [release workflow](https://github.com/Swir/Swirui/blob/v0.2.0b7/.github/workflows/publish-pypi.yml) qualifies candidate
+The [release workflow](https://github.com/Swir/Swirui/blob/v0.2.0b8/.github/workflows/publish-pypi.yml) qualifies candidate
 packages and publishes only for a matching GitHub Release after its checks pass.
 It validates versions, tests the installed Windows native wheel, checks identical
 Python sources across distributions and uses PyPI Trusted Publishing.
-See [release instructions](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/releasing.md). The matching release page records actual qualification and publication
+See [release instructions](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/releasing.md). The matching release page records actual qualification and publication
 results. A passing candidate check alone is not a publication.
 
 Notification colors use `accent`, `success`, `warning` and `error` palette roles.
@@ -1247,13 +1273,13 @@ preserve active pages, hidden-page content, expansion, multi-selection, filters,
 sorting, scrolling and cell-edit buffers. Explicit style overrides retain priority.
 In beta 6, short tab captions share spare width with longer
 ones as a window narrows. The focus outline and click area follow each visible
-header. [Try the resizable palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#keep-long-tab-captions-readable).
+header. [Try the resizable palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#keep-long-tab-captions-readable).
 Tab headers handle arrows/Home/End only while the header owns keyboard focus;
 page controls and nested tabs keep their own navigation keys.
-In beta 7, press Ctrl+Page Down or Ctrl+Page Up
+Press Ctrl+Page Down or Ctrl+Page Up
 from a page control to change tabs. When you return to a text field, its draft,
-caret and selection are still there. [Try the palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#switch-tabs-while-editing).
-In the development checkout, `Tabs.set_tabs()` can rename or reorder the
+caret and selection are still there. [Try the palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#switch-tabs-while-editing).
+In beta 8, `Tabs.set_tabs()` can rename or reorder the
 active tab during a text selection. Reuse its key and content component to
 keep the drag and keyboard focus in place. Closing the active tab selects the
 next available tab to its right, or the preceding one if no tab to its right is available.
@@ -1280,7 +1306,7 @@ Windows, macOS (Cocoa) and Linux (X11). Unconsumed wheel motion can bubble
 to enclosing scroll surfaces.
 In beta 6, Page Down and Page Up move the highlight by a
 page of results. Enter invokes the highlighted command. [Try paging through
-a library of themes](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#page-through-a-theme-library).
+a library of themes](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#page-through-a-theme-library).
 The palette reuses the `Input` editing model: Left/Right, Shift selection,
 Backspace/Delete, Ctrl+A/C/X/V, `caret_index`, `selected_text` and `select()` work
 on the query. Home/End retain result navigation; Ctrl+Home/End moves to query
@@ -1300,12 +1326,12 @@ Once keyboard focus enters a `Modal`/`Dialog`, Tab and Shift+Tab wrap through
 available content instead of reaching controls behind it. The application still
 chooses initial focus when opening and restores focus when dismissing; the gallery
 demonstrates both steps. Controls that consume Tab themselves retain that behavior.
-In the development checkout, custom keyboard handlers can use `PlatformEvent.is_tab`
+In beta 8, custom keyboard handlers can use `PlatformEvent.is_tab`
 to recognize Tab across platforms, including when a Mac letter key shares its numeric code.
 Mac text fields accept names such as `Clockwork` without moving the caret or
 submitting mid-word. Return submits a single-line field and starts a new line in notes.
 
-In the development checkout, `window.can_focus(control)` checks whether a saved
+In beta 8, `window.can_focus(control)` checks whether a saved
 control still belongs to the window and can receive keyboard focus.
 Pointer coordinates inside modal content follow its dialog-local coordinate space,
 including nested dialogs and pointer capture; the original logical window event
@@ -1313,8 +1339,8 @@ remains available as `event.data["window_event"]` on routed pointer events.
 `python examples/workspace_gallery.py` demonstrates the professional controls with
 a filterable/editable sample portfolio, 2,000 virtualized assets, a retained file
 tree and synchronized sidebar/tab navigation. Ctrl+K opens a modal command palette
-with page navigation, theme switching and asset bookmarks. In the development
-checkout, Escape or Ctrl+K returns to the previous control with its text selection.
+with page navigation, theme switching and asset bookmarks. Escape or Ctrl+K
+returns to the previous control with its text selection.
 When editing a project name, Ctrl+K keeps the cell draft while you use the palette.
 Press Enter back in the grid to save the name or Escape to discard the draft.
 Custom dialogs can use `window.focus_component(dialog, preserve_edit=True)` when
@@ -1323,7 +1349,7 @@ Enter on a page or asset bookmark moves focus to that destination so you can
 continue with the arrow keys. Sample data stays local in memory.
 
 In lists and expanded trees, Home and End select the first and last enabled rows.
-In the development checkout, type the start of a row's name to select it and bring
+In beta 8, type the start of a row's name to select it and bring
 it into view. Repeat the first letter to cycle through matches. After a one-second
 pause, typing starts a new search. Tree searches skip children of collapsed folders.
 Page Up and Page Down skip disabled rows and stop at the nearest selectable edge.
@@ -1334,14 +1360,14 @@ Hold Shift in a multi-select list or tree to extend the selection.
 When you refresh a list with `set_items()` or a tree with `set_nodes()`, selected
 rows keep their stable keys across reordering. If a selected row disappears or
 becomes disabled, `selection_changed` reports the remaining selection once.
-In the development checkout, scroll over the asset list or file tree with the mouse
+In beta 8, scroll over the asset list or file tree with the mouse
 wheel or trackpad to browse without changing the selection. Inside a `ScrollView`,
 scrolling continues in the surrounding panel when you reach the first or last row.
 Narrow lists can show an asset's name and type on two lines within the same row.
-[See the compact list example](docs/development-0.2.md#fit-asset-names-in-a-narrow-list).
+[See the compact list example](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#fit-asset-names-in-a-narrow-list).
 This interactive showcase is not the future visual application editor.
 
-In the development checkout after beta 7, Backspace corrections in `DataGrid`
+In beta 8, Backspace corrections in `DataGrid`
 and `Inspector` reach your application as clean text or a parsed number.
 In the workspace table, a focus outline follows the active cell as you move
 with the arrow keys. Select a project name and press F2 or Enter to edit it.
@@ -1365,14 +1391,14 @@ other pages while keeping the current page open. Click a row to switch pages.
 
 `python examples/text_editing_gallery.py` opens Compose, an editable notes/code
 showcase with an idea-completion popup and live light/dark appearance switching.
-To try minimap scrolling in the development checkout, paste a long file into
+To try minimap scrolling in the source examples, paste a long file into
 the Code pane. Grab the highlighted viewport to scroll from your current
 line, or click elsewhere on the minimap to jump there. You can release over
 Notes. The editor stays at the release position and keeps your text selection.
 In beta 5, Page Up and Page Down move through multiline notes.
-Hold Shift to select a passage by the page. [Try it in Compose](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#page-through-a-text-area).
+Hold Shift to select a passage by the page. [Try it in Compose](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#page-through-a-text-area).
 You can also click straight into a prefilled note and replace a word on the
-visible line. [Try the handoff form](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-a-prefilled-note-on-the-first-click).
+visible line. [Try the handoff form](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#edit-a-prefilled-note-on-the-first-click).
 `CodeEditor` inherits its gutter, current-line, minimap and syntax colors; partial
 `syntax_colors` overrides remain fixed while other token colors follow the theme.
 Selected code uses the input foreground so syntax colors do not reduce selection
@@ -1383,54 +1409,54 @@ re-running its provider or changing its query, selected suggestion or input sele
 Static `items` have priority. If they fill `max_suggestions`, the field skips the
 provider. Otherwise it reads provider results until the popup is full or it has
 examined 1024 provider entries. A generator lets your app produce results on demand.
-In the development checkout after beta 7, **Shift+Tab** returns to the previous
+In beta 8, **Shift+Tab** returns to the previous
 control and keeps your typed query. **Tab** or **Enter** accepts a highlighted
 suggestion. Click a popup row to accept it with the mouse, or drag off the row
 before releasing to keep your draft. When results change, the highlight follows
 the same suggestion. If it disappears, **Tab** keeps your text and moves focus.
-[Try it in Compose](docs/development-0.2.md#keep-a-partial-autocomplete-query).
+[Try it in Compose](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#keep-a-partial-autocomplete-query).
 
-In beta 7, `FilePicker` and `FolderPicker`
+`FilePicker` and `FolderPicker`
 inherit your application’s theme. Switching appearance keeps the current
-directory, selected entry and scroll position. [Try both pickers in a light theme](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#theme-the-file-and-folder-pickers).
+directory, selected entry and scroll position. [Try both pickers in a light theme](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#theme-the-file-and-folder-pickers).
 
-In the development checkout, small trackpad movements scroll the file and folder
+In beta 8, small trackpad movements scroll the file and folder
 lists by a fraction of a row. In a surrounding `ScrollView`, continuing a gesture
 past the list's edge scrolls the surrounding view by the remaining distance.
 
-In the development checkout after beta 7, press **Backspace** in either picker
+In beta 8, press **Backspace** in either picker
 to go up one level with the folder you just left selected and in view.
-[Try keyboard folder navigation](docs/development-0.2.md#return-to-the-folder-you-just-left).
+[Try keyboard folder navigation](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#return-to-the-folder-you-just-left).
 
 `python examples/picker_gallery.py` opens Details, a synchronized calendar/date/time
 and color-picker showcase. All four controls inherit palettes, fonts, radius and
 keyboard-focus styling. Explicit `font_family` values remain fixed across theme changes.
-In the development checkout after beta 7, `Calendar` centers dates beneath their
+In beta 8, `Calendar` centers dates beneath their
 weekday headings even in a 196-DIP sidebar. The header shortens long month names
 and moves the year to a second line when space is tight.
-[See the compact calendar in both appearances](docs/development-0.2.md#fit-a-calendar-in-a-sidebar).
+[See the compact calendar in both appearances](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#fit-a-calendar-in-a-sidebar).
 Short `DatePicker` and `TimePicker` controls can share a toolbar row. At 32 DIP
-high, values and segment names sit side by side. [See the compact date and time fields](docs/development-0.2.md#fit-date-and-time-in-a-toolbar).
+high, values and segment names sit side by side. [See the compact date and time fields](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#fit-date-and-time-in-a-toolbar).
 
-In the development checkout, the time picker starts at `10:30:58` with
+In beta 8, the time picker starts at `10:30:58` with
 five-minute and two-second steps. Tab to the time picker, press Right to
 select seconds, then Up to reach `10:35:00`. Down returns to `10:30:58`.
 ColorPicker values, HSV channels and HEX are encoded sRGB; preview and track shapes
 convert to the renderer's linear RGB, preserving alpha. In beta 6,
 you can choose a hue while the swatch is gray, then raise saturation to apply it.
-[Try the neutral color controls](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#choose-a-hue-while-the-swatch-is-gray).
+[Try the neutral color controls](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#choose-a-hue-while-the-swatch-is-gray).
 Short color pickers can also show the four channels in two columns, keeping
-opacity within reach. [Try the compact ink inspector](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#edit-opacity-in-a-short-inspector).
+opacity within reach. [Try the compact ink inspector](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#edit-opacity-in-a-short-inspector).
 On Windows, focus a picker and press Ctrl+V to apply an exact HEX value,
-or Ctrl+C to copy the current color with its opacity. [Try a brand color](https://github.com/Swir/Swirui/blob/v0.2.0b7/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
+or Ctrl+C to copy the current color with its opacity. [Try a brand color](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#copy-and-paste-an-exact-accent-color).
 In this checkout, macOS uses Command+V and Command+C. X11 uses Ctrl+V and Ctrl+C
 with the clipboard provider supplied to the window. Use Up and Down to select a
 channel, then Left and Right to adjust it before copying the color.
 
-In the development checkout after beta 7, a short bar marks the channel that the
+In beta 8, a short bar marks the channel that the
 arrow keys adjust. Click a channel name or its numeric readout to select it
 without changing the color. Its caption stays readable even when your accent matches the
-picker surface. [See the active channel in Palette notebook](docs/development-0.2.md#find-the-active-color-channel).
+picker surface. [See the active channel in Palette notebook](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/development-0.2.md#find-the-active-color-channel).
 Checkerboards show transparency,
 and grabbing a channel handle keeps its exact value until you move it. You can
 drag outside the control and release there.
@@ -1444,9 +1470,9 @@ supported foreground codes can be overridden with `ansi_colors={31: Color(...)}`
 these colors use encoded sRGB, like text. DockWorkspace itself accepts Left/Right
 and Home/End to activate panes when it has keyboard focus. The example interprets
 only `help`, `status` and `clear` in Python and never executes shell commands.
-In the development checkout after beta 7, click inside **Console**, type `status`
+In beta 8, click inside **Console**, type `status`
 and press Enter to see the Workbench reply. Press ↑ to recall the command and ↓
-to return to your unfinished input. [See the console after a command](docs/screenshots/workbench-console-input.png).
+to return to your unfinished input. [See the console after a command](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/screenshots/workbench-console-input.png).
 When handling a typed character, Backspace or Delete in a terminal `changed` listener,
 read `terminal.caret_index` for the new insertion position and `event.data["input_event"]`
 for the key or text event that caused the edit.
@@ -1484,10 +1510,10 @@ At most 4096 spans per scene node and 512 visible editor spans per frame are use
 Older cores retain legacy editor overlays and reject explicitly supplied rich
 text nodes. Run `python examples/text_editing_gallery.py` for editable notes and code.
 
-In the Windows development checkout after beta 7, typing a supplementary
+On Windows with beta 8, typing a supplementary
 Unicode character such as 🌍 inserts one Python character. In the Compose
 example, insert 🌍 inside the title string, then use Ctrl+Z and Ctrl+Y to
-undo and redo that edit. [See the native Windows capture](docs/screenshots/compose-unicode-input.png).
+undo and redo that edit. [See the native Windows capture](https://github.com/Swir/Swirui/blob/v0.2.0b8/docs/screenshots/compose-unicode-input.png).
 
 Headless, portable and older native cores retain deterministic estimated widths.
 This is not complete IME,
@@ -1606,7 +1632,7 @@ On Windows, `window.minimized` tracks whether the native window is minimized.
 SwirUI keeps its last logical size and pauses rendering that window until it is
 restored. Other windows continue rendering. Subscribe with
 `window.on("minimized_changed", callback)` and read `event.data["minimized"]`
-in the callback. This API is available on the development branch.
+in the callback. This API is available in beta 8.
 
 When a window is restored, or shown again after `window.hide()`, its
 `AnimationController` resumes from the last visible animation sample. The first
@@ -1702,7 +1728,7 @@ renderer = WgpuRenderer(custom_shader=effect)
 
 ## GPU and Runtime Examples
 
-From this development checkout, try a timeline with a custom accent. It inherits
+From the examples folder’s parent directory, try a timeline with a custom accent. It inherits
 the parent panel’s theme and keeps the selected event when you switch themes.
 
 ```shell
@@ -1835,18 +1861,18 @@ SwirUI does not claim performance superiority over other frameworks without repr
 
 ## Roadmap
 
-The authoritative plan and its single roadmap progress graphic are in **[ROADMAP.md](https://github.com/Swir/Swirui/blob/v0.2.0b7/ROADMAP.md)**.
+The authoritative plan and its single roadmap progress graphic are in **[ROADMAP.md](https://github.com/Swir/Swirui/blob/v0.2.0b8/ROADMAP.md)**.
 
-**0.8 Beta — Professional Widgets is complete at 13 / 13 groups, and Media Engine is complete at 8 / 8 groups verified.** The Media Engine credit includes the merged Image/SVG/GIF, Lottie, VideoPlayer, AudioPlayer, CameraView, Microphone input, Waveform and Spectrum visualizer qualification chains. The project-wide weighted percentage intentionally remains 68% until the documented weighting model is explicitly extended. The named 0.8 roadmap milestone and the separately scoped `0.2.0b7` Windows desktop beta do not imply completion of the full roadmap. Markdown closeout remains tracked separately in PR #189.
+**0.8 Beta — Professional Widgets is complete at 13 / 13 groups, and Media Engine is complete at 8 / 8 groups verified.** The Media Engine credit includes the merged Image/SVG/GIF, Lottie, VideoPlayer, AudioPlayer, CameraView, Microphone input, Waveform and Spectrum visualizer qualification chains. The project-wide weighted percentage intentionally remains 68% until the documented weighting model is explicitly extended. The named 0.8 roadmap milestone and the separately scoped `0.2.0b8` Windows desktop beta do not imply completion of the full roadmap. Markdown closeout remains tracked separately in PR #189.
 
 ## Releases
 
-**SwirUI v0.2.0b7** is the Windows desktop beta. Each release is built and tested by GitHub Actions before PyPI Trusted Publishing. The payload contains a Windows x64 ABI3 native wheel, a portable Python wheel and a source archive. The release notes record actual qualification and publication results.
+**SwirUI v0.2.0b8** is the Windows desktop beta. Each release is built and tested by GitHub Actions before PyPI Trusted Publishing. The payload contains a Windows x64 ABI3 native wheel, a portable Python wheel and a source archive. The release notes record actual qualification and publication results.
 
-- PyPI: **[swirui 0.2.0b7](https://pypi.org/project/swirui/0.2.0b7/)**
-- GitHub prerelease: **[v0.2.0b7](https://github.com/Swir/Swirui/releases/tag/v0.2.0b7)**
-- Development history: **[CHANGELOG.md](https://github.com/Swir/Swirui/blob/v0.2.0b7/CHANGELOG.md)**
-- Full roadmap: **[ROADMAP.md](https://github.com/Swir/Swirui/blob/v0.2.0b7/ROADMAP.md)**
+- PyPI: **[swirui 0.2.0b8](https://pypi.org/project/swirui/0.2.0b8/)**
+- GitHub prerelease: **[v0.2.0b8](https://github.com/Swir/Swirui/releases/tag/v0.2.0b8)**
+- Development history: **[CHANGELOG.md](https://github.com/Swir/Swirui/blob/v0.2.0b8/CHANGELOG.md)**
+- Full roadmap: **[ROADMAP.md](https://github.com/Swir/Swirui/blob/v0.2.0b8/ROADMAP.md)**
 - CI status: **[GitHub Actions](https://github.com/Swir/Swirui/actions)**
 
 ## Repository Structure
@@ -1876,7 +1902,7 @@ Swirui/
 
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b7/assets/swirui-icon.svg" width="76" alt="SwirUI icon">
+<img src="https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/assets/swirui-icon.svg" width="76" alt="SwirUI icon">
 
 ### `BUILD • TEST • RENDER • EVOLVE`
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from swirui import FUTURE_DARK, App, SurfaceStyle, Window
+import pytest
+
+from swirui import FUTURE_DARK, App, Panel, SurfaceStyle, ThemeSurface, Window
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import (
     BackdropBlur,
@@ -14,6 +16,7 @@ from swirui.rendering import (
     SceneNodeKind,
     WgpuRenderer,
 )
+from swirui.widgets import compile_component_scene
 
 
 class FakeBackdropContext:
@@ -218,6 +221,43 @@ def test_reflection_uses_existing_tint_and_rim_slots_and_falls_back_for_older_bu
         ]
         assert all(len(item) == 16 for item in extra)
         assert all(not child.hit_testable for child in panel.walk())
+
+
+@pytest.mark.parametrize(("kind", "reflection"), [("glass", 0.25), ("acrylic", 0.0)])
+@pytest.mark.parametrize(("parent_scale", "child_scale"), [(0.5, 0.5), (2.0, 0.75)])
+def test_scaled_material_rim_meets_tint_in_both_gpu_paths(
+    kind: Literal["glass", "acrylic"], reflection: float, parent_scale: float, child_scale: float,
+) -> None:
+    class Native(FakeBackdropNative):
+        supports_material_borders = True
+        supports_material_reflections = True
+        supports_soft_effects = True
+
+    # The shadow selects the ordered compositor. Check the backdrop bridge too.
+    style = SurfaceStyle(
+        kind=kind, border_width=4, reflection=reflection, elevation=3, grain_samples=0,
+    )
+    parent = Panel(bounds=Rect(0, 0, 320, 240))
+    surface = ThemeSurface(bounds=Rect(124, 104, 72, 32), style=style)
+    parent.add(surface)
+    parent.visual_scale = parent_scale
+    surface.visual_scale = child_scale
+    scene = compile_component_scene(parent, width=320, height=240)
+    assert scene is not None
+    window = Window(width=320, height=240)
+    window.scale = 1.5
+    window.set_scene(scene)
+    renderer = WgpuRenderer(native_module=Native())
+    expected = style.border_width * child_scale * parent_scale * window.scale
+    for payload in (
+        renderer._ordered_payload(window, scene).payload,
+        renderer._backdrop_payload(window),
+    ):
+        assert payload is not None
+        rim, tint, *_ = payload[0][1]
+        assert len(rim) == (20 if reflection else 17)
+        assert rim[16] == expected == tint[0] - rim[0] == tint[1] - rim[1]
+        assert 2 * rim[16] < min(rim[2:4])  # Required by native outline validation.
 
 
 def test_backdrop_payload_cache_reuses_unchanged_scene_and_tracks_stats() -> None:

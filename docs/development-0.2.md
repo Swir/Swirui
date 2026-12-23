@@ -1,8 +1,8 @@
 # Studio in SwirUI 0.2 beta
 
-Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b7`,
+Install the Windows beta with `python -m pip install --upgrade swirui==0.2.0b8`,
 then run `python -m swirui studio`. The standalone scripts under `examples/`
-are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b7/examples).
+are in the [matching source checkout](https://github.com/Swir/Swirui/tree/v0.2.0b8/examples).
 In **Overview → Material library**, choose a
 material, then select **Launch preview**.
 
