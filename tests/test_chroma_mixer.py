@@ -123,3 +123,64 @@ def test_vertical_drag_updates_live_color_after_resize(mixer):
     pointer(PlatformEventKind.POINTER_UP, b.y + 13)
     assert window.pointer_capture_component is None
     check_color(mixer, prefix + "FF")
+
+
+@pytest.mark.parametrize("start_hsv", [False, True])
+def test_programmatic_mode_switch_moves_focus_to_mode_selector(mixer, start_hsv):
+    window, mode = mixer["window"], mixer["mode"]
+    mode.selected_index = int(start_hsv)
+    old = mixer["wheel"] if start_hsv else mixer["sliders"][0]
+    window.focus_component(old)
+    before = mixer["wheel"].value
+    mode.selected_index = int(not start_hsv)
+    assert not old.visible
+    assert window.focused_component is mode
+    assert mixer["wheel"].value == before
+    # Keyboard navigation continues without needing to find the selector again.
+    for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, key_code=0x23 if start_hsv else 0x24,
+        ))
+    assert mode.selected_index == int(start_hsv)
+    assert window.focused_component is mode
+    assert mixer["wheel"].value == before
+
+
+@pytest.mark.parametrize("start_hsv", [False, True])
+def test_switch_mode_during_drag_keeps_color_and_releases_capture(mixer, start_hsv):
+    window, mode = mixer["window"], mixer["mode"]
+    mode.selected_index = int(start_hsv)
+    control = mixer["wheel"] if start_hsv else mixer["sliders"][0]
+    b = control.wheel_bounds() if start_hsv else control.bounds
+    x, y = b.x + b.width / 2, b.y + b.height / 2
+
+    def send(kind, px, py):
+        window._apply_platform_event(PlatformEvent(
+            kind, window.native_handle, x=px * window.scale, y=py * window.scale,
+            button=None if kind == PlatformEventKind.POINTER_MOVE else PointerButton.LEFT,
+        ))
+
+    send(PlatformEventKind.POINTER_DOWN, x, y)
+    assert window.pointer_capture_component is control
+    before = mixer["wheel"].value
+    mode.selected_index = int(not start_hsv)
+    assert window.pointer_capture_component is None
+    assert window.focused_component is mode
+    # Switch back before the old mouse gesture ends: no stale capture may survive.
+    mode.selected_index = int(start_hsv)
+    send(PlatformEventKind.POINTER_MOVE, x, y - 30)
+    send(PlatformEventKind.POINTER_UP, x, y - 30)
+    assert mixer["wheel"].value == before
+    assert window.pointer_capture_component is None
+    send(PlatformEventKind.POINTER_DOWN, x, y - 40)
+    assert window.pointer_capture_component is control
+    send(PlatformEventKind.POINTER_UP, x, y - 40)
+    assert mixer["wheel"].value != before
+    assert window.pointer_capture_component is None
+
+
+def test_switch_mode_keeps_focus_on_unaffected_language_selector(mixer):
+    window, language = mixer["window"], mixer["language"]
+    window.focus_component(language)
+    mixer["mode"].selected_index = 1
+    assert window.focused_component is language

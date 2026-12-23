@@ -244,10 +244,19 @@ def load_preset(color):
 
 def change_mode(_event=None):
     hsv = mode.selected_index == 1
+    rgb_widgets = (presets, *sliders, *names, *numbers, *scales, *swatches)
+    hsv_widgets = (wheel, harmony, *companions)
+    outgoing = rgb_widgets if hsv else hsv_widgets
     with ui.state_transaction():
-        for widget in (presets, *sliders, *names, *numbers, *scales, *swatches):
+        # End edits before hiding the focused control; keep unrelated focus intact.
+        if window.focused_component in outgoing:
+            window.focus_component(mode)
+        captured = window.pointer_capture_component
+        if captured in outgoing:
+            window.release_pointer_capture(captured)
+        for widget in rgb_widgets:
             widget.visible = not hsv
-        for widget in (wheel, harmony, *companions):
+        for widget in hsv_widgets:
             widget.visible = hsv
         hint.text = strings.text("wheel_hint" if hsv else "hint")
 
