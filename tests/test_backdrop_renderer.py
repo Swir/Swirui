@@ -1,18 +1,22 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from swirui import App, Window
+import pytest
+
+from swirui import FUTURE_DARK, App, Panel, SurfaceStyle, ThemeSurface, Window
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import (
     BackdropBlur,
     Color,
+    FrostedGlass,
     Rect,
     Scene,
     SceneNode,
     SceneNodeKind,
     WgpuRenderer,
 )
+from swirui.widgets import compile_component_scene
 
 
 class FakeBackdropContext:
@@ -167,6 +171,93 @@ def test_backdrop_payload_splits_painter_order_and_scales_to_physical_pixels() -
     assert backdrops == [(160.0, 120.0, 640.0, 360.0, 32.0, 32.0, 32.0, 32.0, 32.0)]
     assert rectangles[1][0][12:] == (160.0, 120.0, 800.0, 480.0)
     assert texts[1][0][11] == (160.0, 120.0, 800.0, 480.0)
+
+
+def test_only_material_rims_use_the_optional_scaled_border_width() -> None:
+    class BorderNative(FakeBackdropNative):
+        supports_material_borders = True
+
+    bounds = Rect(8, 8, 100, 80)
+    glass = FrostedGlass(border_width=1.25).to_scene_node("glass", bounds)
+    window = Window(width=320, height=240)
+    window.scale = 1.5
+    window.set_scene(Scene(320, 240, glass))
+    legacy = WgpuRenderer(native_module=FakeBackdropNative())._backdrop_payload(window)
+    current = WgpuRenderer(native_module=BorderNative())._backdrop_payload(window)
+    assert legacy is not None and current is not None
+    plain, tint = legacy[0][1]
+    assert len(plain) == len(tint) == 16
+    assert current[0][1] == [(*plain, 1.875), tint]
+
+
+def test_reflection_uses_existing_tint_and_rim_slots_and_falls_back_for_older_builds() -> None:
+    class BorderNative(FakeBackdropNative):
+        supports_material_borders = True
+
+    class ReflectiveNative(BorderNative):
+        supports_material_reflections = True
+
+    for kind in ("glass", "acrylic"):
+        window = Window(width=320, height=240)
+        window.scale = 1.5
+        style = SurfaceStyle(
+            kind=kind, border_width=1.25, reflection=0.375, tilt_x=-35, tilt_y=17.5,
+            grain_samples=2, elevation=0,
+        )
+        panel = style.to_scene_node("face", Rect(10, 20, 170, 110), FUTURE_DARK)
+        window.set_scene(Scene(320, 240, panel))
+        payloads = []
+        for native in (FakeBackdropNative(), BorderNative(), ReflectiveNative()):
+            payload = WgpuRenderer(native_module=native)._backdrop_payload(window)
+            assert payload is not None and len(payload[-1]) == 1
+            payloads.append(payload[0][1])
+        (rim, tint, *extra), outlined, lit = payloads
+        assert len(rim) == len(tint) == 16
+        assert outlined == [(*rim, 1.875), tint, *extra]
+        assert lit == [
+            (*rim, 1.875, 0.375, -1.0, 0.5),
+            (*tint, 0.0, 0.375, -1.0, 0.5),
+            *extra,
+        ]
+        assert all(len(item) == 16 for item in extra)
+        assert all(not child.hit_testable for child in panel.walk())
+
+
+@pytest.mark.parametrize(("kind", "reflection"), [("glass", 0.25), ("acrylic", 0.0)])
+@pytest.mark.parametrize(("parent_scale", "child_scale"), [(0.5, 0.5), (2.0, 0.75)])
+def test_scaled_material_rim_meets_tint_in_both_gpu_paths(
+    kind: Literal["glass", "acrylic"], reflection: float, parent_scale: float, child_scale: float,
+) -> None:
+    class Native(FakeBackdropNative):
+        supports_material_borders = True
+        supports_material_reflections = True
+        supports_soft_effects = True
+
+    # The shadow selects the ordered compositor. Check the backdrop bridge too.
+    style = SurfaceStyle(
+        kind=kind, border_width=4, reflection=reflection, elevation=3, grain_samples=0,
+    )
+    parent = Panel(bounds=Rect(0, 0, 320, 240))
+    surface = ThemeSurface(bounds=Rect(124, 104, 72, 32), style=style)
+    parent.add(surface)
+    parent.visual_scale = parent_scale
+    surface.visual_scale = child_scale
+    scene = compile_component_scene(parent, width=320, height=240)
+    assert scene is not None
+    window = Window(width=320, height=240)
+    window.scale = 1.5
+    window.set_scene(scene)
+    renderer = WgpuRenderer(native_module=Native())
+    expected = style.border_width * child_scale * parent_scale * window.scale
+    for payload in (
+        renderer._ordered_payload(window, scene).payload,
+        renderer._backdrop_payload(window),
+    ):
+        assert payload is not None
+        rim, tint, *_ = payload[0][1]
+        assert len(rim) == (20 if reflection else 17)
+        assert rim[16] == expected == tint[0] - rim[0] == tint[1] - rim[1]
+        assert 2 * rim[16] < min(rim[2:4])  # Required by native outline validation.
 
 
 def test_backdrop_payload_cache_reuses_unchanged_scene_and_tracks_stats() -> None:

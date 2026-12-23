@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from swirui.core import AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
@@ -12,6 +12,10 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .runtime import _translate_scene_subtree
+
+if TYPE_CHECKING:
+    from swirui.window import Window
 
 _VK_END = 0x23
 _VK_HOME = 0x24
@@ -108,6 +112,7 @@ class SplitView(Widget):
         self.on("pointer_down", self._on_pointer_down)
         self.on("pointer_move", self._on_pointer_move)
         self.on("pointer_up", self._on_pointer_up)
+        self.on("pointer_capture_lost", self._on_capture_lost)
         self.on("key_down", self._on_key_down)
         self.on("focus_gained", self._on_focus_gained)
         self.on("focus_lost", self._on_focus_lost)
@@ -128,6 +133,8 @@ class SplitView(Widget):
             return
         self._orientation = normalized
         self._dragging = False
+        if self.mounted_window is not None:
+            self.mounted_window.release_pointer_capture(self)
         self.invalidate(reason="orientation")
 
     @property
@@ -268,6 +275,10 @@ class SplitView(Widget):
         )
         return True
 
+    def _keyboard_focus_indicator_key(self) -> str:
+        # The divider rectangle uses the split's key for pointer routing.
+        return self.key
+
     def build_scene_node(self) -> SceneNode:
         root = SceneNode(
             key=self.key,
@@ -308,7 +319,7 @@ class SplitView(Widget):
             child = node_by_key.get(component.key)
             if child is None:
                 continue
-            self._translate_subtree(child, dx=pane_bounds.x, dy=pane_bounds.y)
+            _translate_scene_subtree(child, dx=pane_bounds.x, dy=pane_bounds.y)
             wrapper = SceneNode(
                 key=f"{self.key}:pane:{label}",
                 kind=SceneNodeKind.GROUP,
@@ -370,21 +381,21 @@ class SplitView(Widget):
     def _map_child_pointer_event(self, child: Component, event: PlatformEvent) -> PlatformEvent:
         # A captured drag keeps its pane's origin even after crossing the divider.
         pane = self.first_pane_bounds if child is self._first else self.second_pane_bounds
-        return replace(event, x=None if event.x is None else event.x - pane.x,
-                       y=None if event.y is None else event.y - pane.y)
+        return self._inverse_visual_event(event, origin=pane)
 
     def _on_pointer_enter(self, event: Event) -> None:
         if self.enabled and self._event_targets_divider(event):
             self._set_interaction_state(hovered=True, reason="pointer_enter")
 
     def _on_pointer_leave(self, _event: Event) -> None:
-        if not self._dragging:
-            self._set_interaction_state(hovered=False, reason="pointer_leave")
+        self._set_interaction_state(hovered=False, reason="pointer_leave")
 
     def _on_pointer_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (
-            not self.enabled
+            event.source is not self
+            or event.default_prevented
+            or not self.enabled
             or platform_event is None
             or platform_event.button is not PointerButton.LEFT
             or not self._event_targets_divider(event)
@@ -394,6 +405,11 @@ class SplitView(Widget):
         coordinate = self._axis_coordinate(platform_event)
         if coordinate is None:
             return
+        window = self.mounted_window
+        if window is None or any(
+            not item.enabled or not item.visible for item in event.data["component_path"]
+        ):
+            return
         divider = self.divider_bounds
         divider_center = (
             divider.x + (divider.width * 0.5)
@@ -401,6 +417,9 @@ class SplitView(Widget):
             else divider.y + (divider.height * 0.5)
         )
         self._drag_anchor = coordinate - divider_center
+        window.capture_pointer(self)
+        if window.pointer_capture_component is not self:
+            return
         self._set_interaction_state(
             hovered=True,
             dragging=True,
@@ -414,12 +433,16 @@ class SplitView(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_MOVE)
         if platform_event is None:
             return
+        if self._resize_at_pointer(platform_event):
+            event.prevent_default()
+
+    def _resize_at_pointer(self, platform_event: PlatformEvent) -> bool:
         coordinate = self._axis_coordinate(platform_event)
         if coordinate is None:
-            return
-        ratio = self._ratio_for_coordinate(coordinate - self._drag_anchor)
-        if self.set_split_ratio(ratio, reason="pointer"):
-            event.prevent_default()
+            return False
+        return self.set_split_ratio(
+            self._ratio_for_coordinate(coordinate - self._drag_anchor), reason="pointer"
+        )
 
     def _on_pointer_up(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_UP)
@@ -429,8 +452,16 @@ class SplitView(Widget):
             or not self._dragging
         ):
             return
+        self._resize_at_pointer(platform_event)
         self._set_interaction_state(dragging=False, reason="pointer_up")
         event.prevent_default()
+
+    def _on_capture_lost(self, _event: Event) -> None:
+        self._set_interaction_state(dragging=False, reason="pointer_capture_lost")
+
+    def on_unmount(self, window: Window) -> None:
+        window.release_pointer_capture(self)
+        super().on_unmount(window)
 
     def _on_key_down(self, event: Event) -> None:
         if event.source is not self or event.default_prevented or not self.enabled:
@@ -441,32 +472,26 @@ class SplitView(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key_code = platform_event.key_code
-        delta = 0.0
+        key_code = platform_event.editing_key_code
         if self._orientation == "horizontal":
-            if key_code == _VK_LEFT:
-                delta = -self._keyboard_step
-            elif key_code == _VK_RIGHT:
-                delta = self._keyboard_step
+            decrease, increase = _VK_LEFT, _VK_RIGHT
         else:
-            if key_code == _VK_UP:
-                delta = -self._keyboard_step
-            elif key_code == _VK_DOWN:
-                delta = self._keyboard_step
-
-        changed = False
-        if delta:
-            changed = self.set_split_ratio(
-                self._split_ratio + delta,
-                reason="keyboard",
-            )
+            decrease, increase = _VK_UP, _VK_DOWN
+        if key_code == decrease:
+            ratio = self._split_ratio - self._keyboard_step
+        elif key_code == increase:
+            ratio = self._split_ratio + self._keyboard_step
         elif key_code == _VK_HOME:
-            changed = self.set_split_ratio(self._min_ratio, reason="keyboard")
+            ratio = self._min_ratio
         elif key_code == _VK_END:
-            changed = self.set_split_ratio(self._max_ratio, reason="keyboard")
+            ratio = self._max_ratio
+        else:
+            return
 
-        if changed:
-            event.prevent_default()
+        self.set_split_ratio(ratio, reason="keyboard")
+        event.prevent_default()
+        if self.mounted_window is not None:
+            self.mounted_window._request_keyboard_focus_reveal(self)
 
     def _on_focus_gained(self, _event: Event) -> None:
         self._set_interaction_state(focused=True, reason="focus_gained")
@@ -478,11 +503,17 @@ class SplitView(Widget):
             focused=False,
             reason="focus_lost",
         )
+        if self.mounted_window is not None:
+            self.mounted_window.release_pointer_capture(self)
 
     def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
+        if event.data.get("reason") in {"enabled", "visible"} and not (
+            self.enabled and self.visible
+        ):
             self._hovered = False
             self._dragging = False
+            if self.mounted_window is not None:
+                self.mounted_window.release_pointer_capture(self)
 
     def _set_interaction_state(
         self,
@@ -538,6 +569,7 @@ class SplitView(Widget):
         return isinstance(scene_target, SceneNode) and scene_target.key == self.key
 
     def _axis_coordinate(self, event: PlatformEvent) -> float | None:
+        event = self._inverse_visual_event(event)
         return event.x if self._orientation == "horizontal" else event.y
 
     def _clamp_ratio(self, value: float) -> float:
@@ -570,13 +602,6 @@ class SplitView(Widget):
         if normalized not in {"horizontal", "vertical"}:
             raise ValueError("orientation must be 'horizontal' or 'vertical'.")
         return normalized
-
-    @classmethod
-    def _translate_subtree(cls, node: SceneNode, *, dx: float, dy: float) -> None:
-        bounds = node.bounds
-        node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
-        for child in node.children:
-            cls._translate_subtree(child, dx=dx, dy=dy)
 
     @staticmethod
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:

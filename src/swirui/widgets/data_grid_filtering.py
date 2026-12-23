@@ -117,14 +117,15 @@ class DataGrid(_DataGrid):
         if self.is_editing:
             self.cancel_edit(reason="filter_changed")
 
-        selected = self.selected_rows
-        primary = self.selected_row
-        anchor = self._row_at_index(self._selection_anchor)
+        previous_filter = self._row_filter
         self._row_filter = predicate
-        self._rows = self._apply_sort(self._source_rows)
-        self._restore_selection(selected, primary=primary, anchor=anchor)
+        try:
+            view = self._apply_sort(self._source_rows)
+        except Exception:
+            self._row_filter = previous_filter
+            raise
+        self._set_view_rows(view)
         self._scroll_offset = min(self._scroll_offset, self._max_scroll_offset())
-        self._sync_accessible_selection()
         self.invalidate(reason="row_filter")
         self.emit(
             "filter_changed",

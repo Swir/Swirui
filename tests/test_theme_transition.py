@@ -21,6 +21,7 @@ from swirui import (
 from swirui.animation import linear
 from swirui.platforms import NullPlatformBackend
 from swirui.rendering import Rect
+from swirui.theme import ButtonStyle
 
 
 def test_linear_light_midpoint_exact_endpoints_and_font_switch():
@@ -50,6 +51,148 @@ def test_alpha_interpolation_is_premultiplied_and_zero_alpha_is_valid():
     transition.advance(.5)
     assert samples[-1].palette.surface == "#0000FF80"
     assert samples[-1].palette.canvas == "#00000000"
+
+
+def test_button_stops_move_and_mix_in_linear_light_across_the_angle_seam():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(
+        colors=("#000000", "#FF000000", "#FFFFFF"), offsets=(0, .1, 1),
+        angle=350, gloss=.1,
+    ))
+    last = replace(FUTURE_LIGHT, button_style=ButtonStyle(
+        colors=("#FFFFFF", "#0000FF", "#000000"), angle=10, gloss=.9,
+    ))
+    samples = []
+    motion = ThemeTransition(first, last, 1, samples.append, easing=linear).start()
+    assert samples[-1] is first
+    motion.advance(.5)
+    style = samples[-1].button_style
+    assert style.colors == ("#BCBCBC", "#0000FF80", "#BCBCBC")
+    assert style.offsets == pytest.approx((0, .3, 1))
+    assert style.angle == pytest.approx(0)
+    assert style.gloss == pytest.approx(.5)
+    motion.advance(.5)
+    assert samples[-1] is last
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_solid_button_fades_at_each_stop_and_keeps_the_gradient_direction(reverse):
+    first = FUTURE_DARK.with_accent("#000000")
+    last = replace(first, button_style=ButtonStyle(
+        colors=("#FFFFFF", "#FF0000"), angle=125, gloss=1,
+    ))
+    if reverse:
+        first, last = last, first
+    samples = []
+    ThemeTransition(first, last, 1, samples.append).start().advance(.5)
+    style = samples[-1].button_style
+    assert style.colors == ("#BCBCBC", "#BC0000")
+    assert style.angle == 125 and style.gloss == .5
+
+
+def test_button_ramps_with_different_stop_counts_use_both_sets_of_offsets():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(colors=("#000000", "#FFFFFF")))
+    last = replace(FUTURE_DARK, button_style=ButtonStyle(
+        colors=("#000000", "#000000", "#FFFFFF"), offsets=(0, .25, 1),
+    ))
+    samples = []
+    ThemeTransition(first, last, 1, samples.append).start().advance(.5)
+    style = samples[-1].button_style
+    assert style.offsets == (0, .25, 1)
+    assert style.colors == ("#000000", "#636363", "#FFFFFF")
+
+
+def test_extreme_finite_angles_and_rounding_of_neighboring_stops_keep_a_valid_ramp():
+    colors = ("#000000", "#FFFFFF", "#000000")
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(
+        colors=colors, angle=1e308, offsets=(.1, .10000000000000002, .75),
+    ))
+    last = replace(first, button_style=ButtonStyle(
+        colors=colors, angle=-1e308, offsets=(.2, .20000000000000004, 1),
+    ))
+    samples = []
+    ThemeTransition(first, last, 1, samples.append).start().advance(.5)
+    mid = samples[-1].button_style
+    assert mid.angle == 0 and mid.offsets[0] < mid.offsets[1]
+    assert mid.offsets[0] == pytest.approx(.15)
+    assert mid.offsets[-1] == .875
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_dense_button_ramps_blend_across_the_angle_seam_without_an_endpoint_jump(reverse):
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(("#000000",) * 31, angle=350))
+    last = replace(first, button_style=ButtonStyle(("#FFFFFF",) * 32, angle=10, gloss=.8))
+    if reverse:
+        first, last = last, first
+    samples = []
+    motion = ThemeTransition(first, last, 1, samples.append, easing=linear).start()
+    assert samples[-1] is first
+    motion.advance(.5)
+    mid = samples[-1].button_style
+    assert mid.colors == ("#BCBCBC",) * 32
+    assert mid.angle == 0 and mid.gloss == .4
+    motion.advance(.4999)
+    assert set(samples[-1].button_style.colors) == set(last.button_style.colors)
+    motion.advance(.001)
+    assert samples[-1] is last
+
+
+def _button_midpoint(first, last):
+    samples = []
+    ThemeTransition(first, last, 1, samples.append, easing=linear).start().advance(.5)
+    return samples[-1].button_style
+
+
+def test_dense_button_ramps_preserve_narrow_edges_and_sample_the_largest_gaps():
+    # The union has 36 stops. Extend the shorter gradient at .625, then .8125.
+    short = tuple(i / 64 for i in range(14)) + (.249998, .25, 1.)
+    long = tuple(i / 128 for i in range(1, 32, 2)) + (.625, .8125, .875)
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(
+        ("#000000",) * 15 + ("#FFFFFF", "#000000"), offsets=short,
+    ))
+    last = replace(first, button_style=ButtonStyle(("#000000",) * len(long), offsets=long))
+    mid = _button_midpoint(first, last)
+    padded = (*short[:-1], .625, .8125, 1.)
+    assert mid.offsets == tuple((a + b) / 2 for a, b in zip(padded, long, strict=True))
+    assert mid.colors == ("#000000",) * 15 + ("#BCBCBC", "#898989", "#636363", "#000000")
+    assert mid == _button_midpoint(last, first)
+
+
+def test_dense_translucent_ramps_mix_premultiplied_colors_and_survive_reversal():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(("#FF000000",) * 19))
+    last = replace(first, button_style=ButtonStyle(("#0000FF",) * 20))
+    mid = _button_midpoint(first, last)
+    assert mid.colors == ("#0000FF80",) * 20
+    back = _button_midpoint(replace(first, button_style=mid), first)
+    assert back.colors == ("#0000FF40",) * 20
+
+
+def test_dense_button_ramps_keep_adjacent_floating_point_stops_ordered():
+    # The first two positions collapse to one float if interpolated naively.
+    left = (.1, .10000000000000002, *(i / 64 for i in range(20, 35)))
+    right = (.2, .20000000000000004, *(i / 64 for i in range(36, 52)))
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(("#000000",) * len(left), left))
+    last = replace(first, button_style=ButtonStyle(("#FFFFFF",) * len(right), right))
+    mid = _button_midpoint(first, last)
+    assert len(mid.offsets) == len(set(mid.offsets)) == len(right)
+    assert mid.offsets[0] == pytest.approx(.15)
+    assert mid.offsets[-1] == right[-1]
+
+
+def test_button_union_at_capacity_keeps_every_authored_offset():
+    first = replace(FUTURE_DARK, button_style=ButtonStyle(("#000000",) * 2))
+    inner = tuple(i / 31 for i in range(1, 31))
+    last = replace(first, button_style=ButtonStyle(("#FFFFFF",) * len(inner), offsets=inner))
+    assert _button_midpoint(first, last).offsets == (0., *inner, 1.)
+
+
+def test_button_gloss_transitions_without_a_ramp_and_honors_reduced_motion():
+    target = replace(FUTURE_LIGHT, button_style=ButtonStyle(gloss=.8))
+    samples = []
+    ThemeTransition(FUTURE_DARK, target, 1, samples.append).start().advance(.5)
+    assert samples[-1].button_style == ButtonStyle(gloss=.4)
+    reduced = replace(target, reduced_motion=True)
+    motion = ThemeTransition(FUTURE_DARK, reduced, 1, samples.append).start()
+    assert samples[-1] is reduced and motion.status is AnimationStatus.COMPLETED
 
 
 def test_partitioned_time_matches_one_step_and_cancel_freezes_sample():

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import unicodedata
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from swirui.rendering.geometry import Size
 
@@ -17,6 +17,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from swirui.rendering.text_layout import TextShaper
+
+TextAlign = Literal["auto", "left", "center", "right"]
+
+
+def validate_text_align(value: TextAlign) -> TextAlign:
+    if value not in ("auto", "left", "center", "right"):
+        raise ValueError("text_align must be auto, left, center or right.")
+    return value
 
 
 def measure_line_width(text: str, size: float, family: str, scale: float,

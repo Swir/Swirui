@@ -4,19 +4,38 @@ from __future__ import annotations
 
 import colorsys
 import math
+from collections.abc import Callable, Iterator
+from functools import lru_cache
 from string import hexdigits
 from typing import Literal
 
 from swirui.clipboard import ClipboardError
-from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event
+from swirui.core import AccessibilityNode, AccessibilityRole, Component, Event, state_transaction
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering.geometry import Color, CornerRadius, Path2D, Point, Rect
-from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.rendering.geometry import (
+    Color,
+    CornerRadius,
+    Path2D,
+    Point,
+    Rect,
+    linear_contrast_ratio,
+    mix_linear_colors,
+)
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _ColorTile, _PaintGroup
 from swirui.theme import Theme
 
 from .base import Widget
+from .input import _command_edit_shortcut, _editing_key_code, _keyboard_backend
 
 ColorChannel = Literal["hue", "saturation", "value", "alpha"]
+_Harmony = Literal["analogous", "triadic", "split-complementary", "complementary", "square"]
+_HUE_OFFSETS = {
+    "analogous": (-30, 30),
+    "triadic": (-120, 120),
+    "split-complementary": (-150, 150),
+    "complementary": (180,),
+    "square": (90, 180, 270),
+}
 
 _VK_RETURN = 0x0D
 _VK_SPACE = 0x20
@@ -30,6 +49,8 @@ _VK_RIGHT = 0x27
 _VK_DOWN = 0x28
 _VK_C = 0x43
 _VK_V = 0x56
+# Win32 virtual keys and X11 keysyms. Cocoa supplies Shift on pointer events.
+_SHIFT_KEYS = frozenset({0x10, 0xA0, 0xA1, 0xFFE1, 0xFFE2})
 
 _BACKGROUND = Color.from_hex("#06101A")
 _SURFACE = Color.from_hex("#0A1824")
@@ -63,6 +84,53 @@ def _linear_color(color: Color) -> Color:
     def channel(value: float) -> float:
         return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
     return Color(channel(color.r), channel(color.g), channel(color.b), color.a)
+
+
+@lru_cache(maxsize=32)
+def _tile_path(width: float, height: float) -> Path2D:
+    return Path2D((Point(0, 0), Point(width, 0), Point(width, height), Point(0, height)))
+
+
+_TileFactory = Callable[[bool], Iterator[SceneNode]]
+_TileFields = dict[int, _TileFactory]
+
+
+def _append_tiles(root: SceneNode, fields: _TileFields | None, make: _TileFactory) -> None:
+    # A single tile describes an entire analytical field to the native renderer.
+    if fields is not None:
+        fields[len(root.children)] = make
+    root.children.extend(make(fields is not None))
+
+
+def _defer_tiles(
+    root: _PaintGroup, fields: _TileFields | None, material: type[_ColorTile] = _ColorTile,
+) -> None:
+    if not fields:
+        return
+    # Snapshot insertion order, including captions, handles and the focus frame.
+    children = tuple(root.children)
+
+    def make_children() -> list[SceneNode]:
+        result: list[SceneNode] = []
+        for index, child in enumerate(children):
+            if index in fields:
+                result.extend(fields[index](False))
+            else:
+                result.append(child)
+        return result
+
+    root.defer_paint(material, make_children)
+
+
+def _gradient_color(channel: ColorChannel, ratio: float, hsv: Color) -> Color:
+    hue, saturation, value = hsv.r, hsv.g, hsv.b
+    if channel == "hue":
+        return Color(*colorsys.hsv_to_rgb(ratio, 1.0, 1.0))
+    if channel == "saturation":
+        return Color(*colorsys.hsv_to_rgb(hue, ratio, value))
+    if channel == "value":
+        return Color(*colorsys.hsv_to_rgb(hue, saturation, ratio))
+    return Color(*colorsys.hsv_to_rgb(hue, saturation, value), ratio)
 
 
 def _hex_channel(value: float) -> int:
@@ -99,7 +167,11 @@ class ColorPicker(Widget):
     to linear RGB for native rendering while preserving alpha.
     Gray retains the chosen hue. Black also retains the chosen saturation.
     Short panels arrange channels in two columns when each track has room.
-    On Windows, Ctrl+C copies the displayed HEX and Ctrl+V applies a plain RGB or RGBA hex code.
+    Click a channel caption or numeric readout to select it for keyboard adjustments.
+    Hold Shift while dragging for one tenth of the normal movement. A click
+    on a track still sets the channel directly, even with Shift held.
+    Copy and paste the displayed RGB or RGBA hex code using Ctrl+C and Ctrl+V
+    on Windows and X11, or Command+C and Command+V on macOS.
     Python remains the public API while every visual compiles into ordinary
     retained ``SceneNode`` primitives, so the existing Rust/wgpu pipeline owns
     native GPU submission without a separate widget renderer.
@@ -124,6 +196,7 @@ class ColorPicker(Widget):
     _disabled_text: Color
     _disabled_surface: Color
     _corner_radius: float
+    _harmony: _Harmony | None = None
 
     def __init__(
         self,
@@ -153,7 +226,13 @@ class ColorPicker(Widget):
         self._show_alpha = bool(show_alpha)
         self._font_family = family
         self._active_channel: ColorChannel = "hue"
+        self._channel_labels = _LABELS
+        self._channel_description = "Color channel"
         self._drag_channel: ColorChannel | None = None
+        self._drag_position: Point | None = None
+        self._drag_track: Rect | None = None
+        self._drag_fine = False
+        self._thumb_grab: tuple[float, float] | None = None
         self._focused = False
         super().__init__(
             bounds=bounds,
@@ -188,6 +267,8 @@ class ColorPicker(Widget):
         self.on("pointer_down", self._on_pointer_down)
         self.on("pointer_move", self._on_pointer_move)
         self.on("pointer_up", self._on_pointer_up)
+        self.on("key_down", self._on_drag_modifier)
+        self.on("key_up", self._on_drag_modifier)
         self.on("key_down", self._on_key_down)
         self.on("focus_gained", self._on_focus_gained)
         self.on("focus_lost", self._on_focus_lost)
@@ -218,6 +299,24 @@ class ColorPicker(Widget):
             return rgb
         return f"{rgb}{_hex_channel(color.a):02X}"
 
+    def harmony_colors(self, scheme: _Harmony | None = None) -> tuple[Color, ...]:
+        """Return the current color and related sRGB swatches without changing selection.
+
+        With no argument use the wheel's active harmony, or a triad by default.
+        Rotate HSV hue by ±30° for analogous, ±120° for triadic, ±150° for
+        split-complementary, 180° for complementary or quarter turns for square.
+        Saturation, brightness and opacity stay fixed, including at gray and black.
+        """
+        if scheme is None:
+            scheme = self._harmony or "triadic"
+        if scheme not in _HUE_OFFSETS:
+            raise ValueError(f"Unknown color harmony {scheme!r}.")
+        return (self.value,) + tuple(
+            Color(*colorsys.hsv_to_rgb((self._hue + degrees / 360) % 1.,
+                                       self._saturation, self._value), self._alpha)
+            for degrees in _HUE_OFFSETS[scheme]
+        )
+
     def set_hex(self, value: str) -> ColorPicker:
         return self.set_color(Color.from_hex(value))
 
@@ -238,6 +337,23 @@ class ColorPicker(Widget):
             return self
         self._alpha = alpha
         self._publish_change(old, input_event=input_event)
+        return self
+
+    def set_channel_labels(
+        self, *, hue: str = "Hue", saturation: str = "Saturation",
+        value: str = "Value", alpha: str = "Alpha", description: str = "Color channel",
+    ) -> ColorPicker:
+        """Set captions and accessible slider names for this picker without changing its color."""
+        labels: dict[ColorChannel, str] = {
+            "hue": hue, "saturation": saturation, "value": value, "alpha": alpha,
+        }
+        if any(not isinstance(text, str) or not text.strip()
+               for text in (*labels.values(), description)):
+            raise ValueError("Channel labels and description must be nonempty strings.")
+        if labels != self._channel_labels or description != self._channel_description:
+            self._channel_labels = labels
+            self._channel_description = description
+            self.invalidate(reason="text")
         return self
 
     def activate_channel(self, channel: ColorChannel) -> ColorPicker:
@@ -327,8 +443,8 @@ class ColorPicker(Widget):
             self._TRACK_HEIGHT,
         )
 
-    def build_scene_node(self) -> SceneNode:
-        root = SceneNode(
+    def _panel(self) -> _PaintGroup:
+        return _PaintGroup(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
@@ -339,6 +455,10 @@ class ColorPicker(Widget):
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
+
+    def build_scene_node(self) -> SceneNode:
+        root = self._panel()
+        fields: _TileFields | None = {} if self.enabled else None
         _, preview_height = self._channel_layout()
         preview = Rect(
             self.bounds.x + self._PADDING,
@@ -346,8 +466,8 @@ class ColorPicker(Widget):
             min(112.0, max(0.0, self.bounds.width * 0.28)),
             preview_height,
         )
-        self._append_checkerboard(root, preview, "preview")
-        root.add(
+        self._append_checkerboard(root, preview, "preview", fields)
+        root.children.extend((
             SceneNode(
                 key=f"{self.key}:preview",
                 kind=SceneNodeKind.RECTANGLE,
@@ -370,9 +490,17 @@ class ColorPicker(Widget):
                 self._foreground if self.enabled else self._disabled_text,
                 self._font_family,
             ),
-        )
+        ))
+        self._append_focus(root)
+        for channel in self.channels:
+            self._append_channel(root, channel, fields)
+        self._add_theme_focus_frame(root)
+        _defer_tiles(root, fields)
+        return root
+
+    def _append_focus(self, root: SceneNode) -> None:
         if self._focused and self.enabled and self._theme is None:
-            root.add(
+            root.children.append(
                 SceneNode(
                     key=f"{self.key}:focus",
                     kind=SceneNodeKind.RECTANGLE,
@@ -388,10 +516,6 @@ class ColorPicker(Widget):
                     hit_testable=False,
                 )
             )
-        for channel in self.channels:
-            self._append_channel(root, channel)
-        self._add_theme_focus_frame(root)
-        return root
 
     def accessibility_snapshot(
         self,
@@ -402,8 +526,8 @@ class ColorPicker(Widget):
             AccessibilityNode(
                 key=f"{self.key}:a11y:{channel}",
                 role=AccessibilityRole.SLIDER,
-                name=_LABELS[channel],
-                description="Color channel",
+                name=self._channel_labels[channel],
+                description=self._channel_description,
                 enabled=self.enabled,
                 focusable=False,
                 focused=False,
@@ -429,17 +553,30 @@ class ColorPicker(Widget):
             children=children,
         )
 
-    def _append_channel(self, root: SceneNode, channel: ColorChannel) -> None:
+    def _append_channel(
+        self, root: SceneNode, channel: ColorChannel, fields: _TileFields | None,
+    ) -> None:
         track = self.track_bounds(channel)
         label_y = track.y - self._LABEL_HEIGHT
-        root.add(
+        ink = self._muted if self.enabled else self._disabled_text
+        if self.enabled and channel == self._active_channel:
+            ink = self._active_label_color()
+            root.children.append(SceneNode(
+                key=f"{self.key}:channel-marker:{channel}",
+                kind=SceneNodeKind.RECTANGLE,
+                bounds=Rect(track.x - 8, label_y + 4, 3, 8),
+                fill=_linear_color(ink),
+                corner_radius=CornerRadius.uniform(1.5),
+                z_index=5,
+                hit_testable=False,
+            ))
+        root.children.extend((
             _text(
                 f"{self.key}:label:{channel}",
                 Rect(track.x, label_y, max(0.0, track.width - 70.0), self._LABEL_HEIGHT),
-                _LABELS[channel],
+                self._channel_labels[channel],
                 11.0,
-                (self._disabled_text if not self.enabled else self._accent
-                 if channel == self._active_channel else self._muted),
+                ink,
                 self._font_family,
             ),
             _text(
@@ -450,49 +587,65 @@ class ColorPicker(Widget):
                 self._foreground if self.enabled else self._disabled_text,
                 self._font_family,
             ),
-        )
+        ))
+        self._append_track(root, channel, track, fields)
+
+    def _append_track(
+        self, root: SceneNode, channel: ColorChannel, track: Rect, fields: _TileFields | None,
+    ) -> None:
         if track.width <= 0 or track.height <= 0:
             return
         if channel == "alpha":
-            self._append_checkerboard(root, track, "alpha")
+            self._append_checkerboard(root, track, "alpha", fields)
         segments = min(self._GRADIENT_SEGMENTS, max(16, math.ceil(track.width / 2)))
         segment_width = track.width / segments
-        for index in range(segments):
-            x = track.x + index * segment_width
-            width = segment_width if index < segments - 1 else track.right - x
-            ratio = (index + 0.5) / segments
-            root.add(
-                SceneNode(
-                    key=f"{self.key}:track:{channel}:{index}",
+        key, enabled, disabled = self.key, self.enabled, self._disabled_surface
+        hsv = Color(self._hue, self._saturation, self._value)
+
+        def tiles(compact: bool) -> Iterator[SceneNode]:
+            tile = _ColorTile if enabled else SceneNode
+            for index in range(1 if compact else segments):
+                x = track.x + index * segment_width
+                width = segment_width if index < segments - 1 else track.right - x
+                ratio = (index + 0.5) / segments
+                node = tile(
+                    key=f"{key}:track:{channel}:{index}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(x, track.y, max(0.0, width), track.height),
-                    path=Path2D((Point(0, 0), Point(width, 0),
-                                 Point(width, track.height), Point(0, track.height))),
-                    fill=(_linear_color(self._gradient_color(channel, ratio))
-                          if self.enabled else self._disabled_surface),
+                    path=_tile_path(width, track.height),
+                    fill=(_linear_color(_gradient_color(channel, ratio, hsv))
+                          if enabled else disabled),
                     z_index=2,
                     hit_testable=False,
                 )
-            )
-        thumb_x = track.x + track.width * self.channel_value(channel)
-        thumb_left = max(track.x, min(track.right - 3.0, thumb_x - 1.5))
+                if index == 0 and isinstance(node, _ColorTile):
+                    node.color_field = (
+                        hsv, Color(0, 0, 0, 0), _CHANNELS.index(channel) + 1, segments, 1,
+                    )
+                yield node
+
+        _append_tiles(root, fields, tiles)
+        self._append_track_handle(root, channel, track)
+
+    def _append_track_handle(self, root: SceneNode, channel: ColorChannel, track: Rect) -> None:
+        thumb = self._thumb_outline(channel, track)
         # A dark outline and white center remain visible over every hue/value,
         # independently of the application's light or dark appearance.
-        root.add(SceneNode(
+        root.children.append(SceneNode(
             key=f"{self.key}:thumb-outline:{channel}",
             kind=SceneNodeKind.RECTANGLE,
-            bounds=Rect(thumb_left - 1.0, track.y - 4.0, 5.0, track.height + 8.0),
+            bounds=thumb,
             fill=Color(0, 0, 0) if self.enabled else self._border,
             corner_radius=CornerRadius.uniform(2.5),
             z_index=3,
             hit_testable=False,
         ))
-        root.add(
+        root.children.append(
             SceneNode(
                 key=f"{self.key}:thumb:{channel}",
                 kind=SceneNodeKind.RECTANGLE,
                 bounds=Rect(
-                    thumb_left,
+                    thumb.x + 1.0,
                     track.y - 3.0,
                     3.0,
                     track.height + 6.0,
@@ -504,7 +657,7 @@ class ColorPicker(Widget):
             )
         )
         if channel == self._active_channel:
-            root.add(
+            root.children.append(
                 SceneNode(
                     key=f"{self.key}:active:{channel}",
                     kind=SceneNodeKind.RECTANGLE,
@@ -521,39 +674,49 @@ class ColorPicker(Widget):
                 )
             )
 
-    def _append_checkerboard(self, root: SceneNode, bounds: Rect, name: str) -> None:
+    def _active_label_color(self) -> Color:
+        if self._theme is None:
+            return self._accent
+        if self._background.a < 1:
+            # The parent supplies the backdrop. Use the theme's regular caption color.
+            return self._foreground
+        for ink in (self._accent, self._foreground):
+            surface_ink = _linear_color(ink)
+            if ink.a < 1:
+                surface_ink = mix_linear_colors(self._background, surface_ink.with_alpha(1), ink.a)
+            if linear_contrast_ratio(surface_ink, self._background) >= 4.5:
+                return ink
+        return max(
+            (Color(0, 0, 0), Color(1, 1, 1)),
+            key=lambda neutral: linear_contrast_ratio(neutral, self._background),
+        )
+
+    def _append_checkerboard(
+        self, root: SceneNode, bounds: Rect, name: str, fields: _TileFields | None,
+    ) -> None:
         if bounds.width <= 0 or bounds.height <= 0:
             return
         columns = min(32, max(1, math.ceil(bounds.width / 8)))
         rows = min(8, max(1, math.ceil(bounds.height / 8)))
         width, height = bounds.width / columns, bounds.height / rows
-        path = Path2D((Point(0, 0), Point(width, 0),
-                       Point(width, height), Point(0, height)))
-        for row in range(rows):
-            for column in range(columns):
-                root.add(SceneNode(
-                    key=f"{self.key}:checker:{name}:{row}:{column}",
+        path = _tile_path(width, height)
+        key, surface, border = self.key, self._surface, self._border
+
+        def tiles(compact: bool) -> Iterator[SceneNode]:
+            for index in range(1 if compact else rows * columns):
+                row, column = divmod(index, columns)
+                yield _ColorTile(
+                    key=f"{key}:checker:{name}:{row}:{column}",
                     kind=SceneNodeKind.PATH,
                     bounds=Rect(bounds.x + column * width, bounds.y + row * height, width, height),
                     path=path,
-                    fill=self._surface if (row + column) % 2 else self._border,
+                    fill=surface if (row + column) % 2 else border,
+                    color_field=(border, surface, 5, columns, rows) if index == 0 else None,
                     z_index=1,
                     hit_testable=False,
-                ))
+                )
 
-    def _gradient_color(self, channel: ColorChannel, ratio: float) -> Color:
-        ratio = _clamp_unit(ratio)
-        if channel == "hue":
-            red, green, blue = colorsys.hsv_to_rgb(ratio, 1.0, 1.0)
-            return Color(float(red), float(green), float(blue), 1.0)
-        if channel == "saturation":
-            red, green, blue = colorsys.hsv_to_rgb(self._hue, ratio, self._value)
-            return Color(float(red), float(green), float(blue), 1.0)
-        if channel == "value":
-            red, green, blue = colorsys.hsv_to_rgb(self._hue, self._saturation, ratio)
-            return Color(float(red), float(green), float(blue), 1.0)
-        red, green, blue = colorsys.hsv_to_rgb(self._hue, self._saturation, self._value)
-        return Color(float(red), float(green), float(blue), ratio)
+        _append_tiles(root, fields, tiles)
 
     def _channel_text(self, channel: ColorChannel) -> str:
         value = self.channel_value(channel)
@@ -572,99 +735,203 @@ class ColorPicker(Widget):
             if channel_changed:
                 self.invalidate(reason="channel")
             return
-        self._sync_accessibility()
-        self.invalidate(reason="color")
-        self.emit(
-            "color_changed",
-            old_value=old,
-            value=new,
-            hex_value=self.hex_value,
-            input_event=input_event,
-        )
+        # A live preview and the picker should reach the scene in the same frame.
+        with state_transaction():
+            self._sync_accessibility()
+            self.invalidate(reason="color")
+            self.emit(
+                "color_changed",
+                old_value=old,
+                value=new,
+                hex_value=self.hex_value,
+                input_event=input_event,
+            )
 
     def _sync_accessibility(self) -> None:
         self.accessible_value_text = self.hex_value
 
-    def _channel_at(self, x: float, y: float) -> ColorChannel | None:
+    def _thumb_outline(self, channel: ColorChannel, track: Rect) -> Rect:
+        center = track.x + track.width * self.channel_value(channel)
+        left = max(track.x, min(track.right - 3.0, center - 1.5))
+        pad = self._THUMB_OVERHANG
+        return Rect(left - 1.0, track.y - pad, 5.0, track.height + 2 * pad)
+
+    def _channel_hit(
+        self, x: float, y: float,
+    ) -> tuple[ColorChannel, Literal["caption", "thumb", "track"]] | None:
         columns, _ = self._channel_layout()
         pad = self._THUMB_OVERHANG
         for channel in self.channels:
             track = self.track_bounds(channel)
+            if track.width > 0 and self._thumb_outline(channel, track).contains(Point(x, y)):
+                return channel, "thumb"
+            if track.x <= x <= track.right and track.y - self._LABEL_HEIGHT <= y < track.y:
+                return channel, "caption"
             in_column = columns == 1 or track.x - pad <= x <= track.right + pad
             if in_column and track.y - pad <= y <= track.bottom + pad:
-                return channel
+                return channel, "track"
         return None
 
-    def _value_from_x(self, channel: ColorChannel, x: float) -> float:
-        track = self.track_bounds(channel)
-        if track.width <= 0.0:
-            return 0.0
+    def _drag_delta(self, distance: float, extent: float) -> float:
+        return distance / (10 * extent if self._drag_fine else extent)
+
+    def _value_from_x(self, track: Rect, x: float) -> float:
+        if self._thumb_grab is not None:
+            start_value, offset = self._thumb_grab
+            # Compare offsets in the same order as _grab_thumb so a stationary
+            # fractional-DPI pointer gives exactly zero travel, even far outside.
+            dx = x - (track.x + start_value * track.width) - offset
+            return _clamp_unit(start_value + self._drag_delta(dx, track.width))
         return _clamp_unit((x - track.x) / track.width)
 
     def _on_pointer_down(self, event: Event) -> None:
         if event.source is not self or event.default_prevented:
             return
         platform = _platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if (
-            not self.enabled
-            or platform is None
-            or platform.button is not PointerButton.LEFT
-            or platform.x is None
-            or platform.y is None
-        ):
+        if not self.enabled or platform is None or platform.button is not PointerButton.LEFT:
             return
-        channel = self._channel_at(platform.x, platform.y)
-        if channel is None:
+        platform = self._inverse_visual_event(platform)
+        if platform.x is None or platform.y is None:
             return
-        self.activate_channel(channel)
-        self._drag_channel = channel
-        if self.mounted_window is not None:
-            self.mounted_window.capture_pointer(self)
-        self.set_channel_value(channel, self._value_from_x(channel, platform.x), input_event=event)
-        event.prevent_default()
+        hit = self._channel_hit(platform.x, platform.y)
+        if hit is None:
+            return
+        channel, part = hit
+        with state_transaction():
+            self.activate_channel(channel)
+            event.prevent_default()
+            if part == "caption":
+                return
+            track = self.track_bounds(channel)
+            if track.width <= 0 or track.height <= 0:
+                return
+            self._drag_channel = channel
+            position = Point(platform.x, platform.y)
+            self._drag_position = position
+            self._drag_track = track
+            self._drag_fine = platform.shift
+            self._thumb_grab = None
+            if part == "thumb":
+                self._grab_thumb(channel, track, position)
+            if self.mounted_window is not None:
+                self.mounted_window.capture_pointer(self)
+            self._drag_changed()
+            if part == "track" and self._drag_channel is not None:
+                self._drag_to(channel, track, platform.x, platform.y, event)
+                if self._drag_fine:
+                    # A track press selects an absolute color before slowing subsequent motion.
+                    self._grab_thumb(channel, track, position)
+
+    def _grab_thumb(self, channel: ColorChannel, track: Rect, position: Point) -> None:
+        start = self.channel_value(channel)
+        self._thumb_grab = (start, position.x - (track.x + start * track.width))
+
+    def _drag_to(
+        self, channel: ColorChannel, track: Rect, x: float, y: float | None, event: Event,
+    ) -> None:
+        self.set_channel_value(channel, self._value_from_x(track, x), input_event=event)
+
+    def _drag_changed(self) -> None:
+        """Allow a preview to react to a gesture even when the color stays the same."""
+
+    def _drag_moved(self, previous: Point, *, channels_changed: bool) -> None:
+        """Handle pointer motion separately from changes in drag state or speed."""
+        self._drag_changed()
+
+    def _set_drag_fine(self, fine: bool) -> bool:
+        channel, previous, track = self._drag_channel, self._drag_position, self._drag_track
+        if channel is None or previous is None or track is None or fine == self._drag_fine:
+            return False
+        # Use the previous sample's geometry. The next event may arrive after
+        # a layout change, with a new track width, height or origin.
+        self._grab_thumb(channel, track, previous)
+        self._drag_fine = fine
+        return True
+
+    def _on_drag_modifier(self, event: Event) -> None:
+        if self._drag_channel is None or event.source is not self or event.default_prevented:
+            return
+        platform = event.data.get("event")
+        if (isinstance(platform, PlatformEvent) and platform.key_code in _SHIFT_KEYS
+                and _keyboard_backend(self, event) != "cocoa"
+                and self._set_drag_fine(platform.kind == PlatformEventKind.KEY_DOWN)):
+            self._drag_changed()
+
+    def _move_drag(self, platform: PlatformEvent, event: Event) -> None:
+        channel, previous = self._drag_channel, self._drag_position
+        if not self.enabled or channel is None or previous is None:
+            return
+        platform = self._inverse_visual_event(platform)
+        if platform.x is None:
+            return
+        track = self.track_bounds(channel)
+        if track.width <= 0 or track.height <= 0:
+            return
+        position = Point(platform.x, previous.y if platform.y is None else platform.y)
+        changed = self._set_drag_fine(platform.shift)
+        self._drag_position = position
+        self._drag_track = track
+        before = self._hue, self._saturation, self._value, self._alpha
+        self._drag_to(channel, track, platform.x, platform.y, event)
+        if self._drag_channel is not None:
+            if changed:
+                self._drag_changed()
+            elif position != previous:
+                after = self._hue, self._saturation, self._value, self._alpha
+                self._drag_moved(previous, channels_changed=before != after)
+
+    def _end_drag(self) -> None:
+        if self._drag_channel is None:
+            return
+        self._drag_channel = None
+        self._drag_position = None
+        self._drag_track = None
+        self._drag_fine = False
+        self._thumb_grab = None
+        self._drag_changed()
 
     def _on_pointer_move(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_MOVE)
-        if (
-            not self.enabled
-            or self._drag_channel is None
-            or platform is None
-            or platform.x is None
-        ):
-            return
-        self.set_channel_value(
-            self._drag_channel,
-            self._value_from_x(self._drag_channel, platform.x),
-            input_event=event,
-        )
+        if platform is not None and self._drag_channel is not None:
+            with state_transaction():
+                self._move_drag(platform, event)
 
     def _on_pointer_up(self, event: Event) -> None:
         platform = _platform_event(event, PlatformEventKind.POINTER_UP)
         if platform is None or platform.button is not PointerButton.LEFT:
             return
-        if self._drag_channel is not None and platform.x is not None and self.enabled:
-            self.set_channel_value(
-                self._drag_channel,
-                self._value_from_x(self._drag_channel, platform.x),
-                input_event=event,
-            )
-        self._drag_channel = None
+        with state_transaction():
+            self._move_drag(platform, event)
+            self._end_drag()
 
     def _on_key_down(self, event: Event) -> None:
         if event.source is not self or event.default_prevented:
             return
         platform = _platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform is None or platform.alt or platform.meta:
+        if not self.enabled or platform is None or platform.alt:
             return
-        key_code = platform.key_code
-        if platform.ctrl:
+        backend = _keyboard_backend(self, event)
+        if platform.meta:
+            key_code = _command_edit_shortcut(backend, platform)
+        else:
+            key_code = _editing_key_code(backend, platform)
+        if platform.meta or platform.ctrl:
             if not platform.shift and key_code in (_VK_C, _VK_V):
                 event.prevent_default()
                 self._clipboard_action(event, paste=key_code == _VK_V)
             return
-        if key_code in {_VK_RETURN, _VK_SPACE}:
+        if self._adjust_key(key_code, platform.shift, event):
+            event.prevent_default()
+        elif key_code in {_VK_RETURN, _VK_SPACE}:
             self.emit("activated", value=self.value, hex_value=self.hex_value, input_event=event)
-        elif key_code == _VK_UP:
+            event.prevent_default()
+        elif key_code in (_VK_HOME, _VK_END):
+            self.set_channel_value(self._active_channel, float(key_code == _VK_END),
+                                   input_event=event)
+            event.prevent_default()
+
+    def _adjust_key(self, key_code: int | None, shift: bool, event: Event) -> bool:
+        if key_code == _VK_UP:
             self._cycle_channel(-1)
         elif key_code == _VK_DOWN:
             self._cycle_channel(1)
@@ -676,13 +943,9 @@ class ColorPicker(Widget):
             self.adjust_active(1, coarse=True)
         elif key_code == _VK_NEXT:
             self.adjust_active(-1, coarse=True)
-        elif key_code == _VK_HOME:
-            self.set_channel_value(self._active_channel, 0.0, input_event=event)
-        elif key_code == _VK_END:
-            self.set_channel_value(self._active_channel, 1.0, input_event=event)
         else:
-            return
-        event.prevent_default()
+            return False
+        return True
 
     def _clipboard_action(self, event: Event, *, paste: bool) -> None:
         window = event.data.get("window") or self.mounted_window
@@ -714,16 +977,17 @@ class ColorPicker(Widget):
             self.invalidate(reason="focus_gained")
 
     def _on_focus_lost(self, _event: Event) -> None:
-        changed = self._focused or self._drag_channel is not None
-        self._focused = False
-        self._drag_channel = None
-        if self.mounted_window is not None:
-            self.mounted_window.release_pointer_capture(self)
-        if changed:
-            self.invalidate(reason="focus_lost")
+        with state_transaction():
+            changed = self._focused or self._drag_channel is not None
+            self._focused = False
+            self._end_drag()
+            if self.mounted_window is not None:
+                self.mounted_window.release_pointer_capture(self)
+            if changed:
+                self.invalidate(reason="focus_lost")
 
     def _on_capture_lost(self, _event: Event) -> None:
-        self._drag_channel = None
+        self._end_drag()
 
 
 __all__ = ["ColorChannel", "ColorPicker"]

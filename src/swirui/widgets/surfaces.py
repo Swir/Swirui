@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 
 from swirui.core import AccessibilityRole
-from swirui.rendering.effects import DropShadow
+from swirui.rendering.bloom import Bloom
+from swirui.rendering.effects import DropShadow, DynamicShadow, Glow
 from swirui.rendering.geometry import Color, CornerRadius, Point, Rect
 from swirui.rendering.materials import FrostedGlass
 from swirui.rendering.scene import SceneNode, SceneNodeKind
@@ -17,9 +18,14 @@ _PANEL_BACKGROUND = Color.from_hex("#0A1823")
 _PANEL_BORDER = Color.from_hex("#203D4F")
 _CARD_BACKGROUND = Color.from_hex("#0B1B28")
 _CARD_BORDER = Color.from_hex("#2A5166")
+_CARD_SHADOW = DropShadow(
+    color=Color(0.0, 0.0, 0.0, 0.32), offset=Point(0.0, 7.0),
+    blur_radius=18.0, spread=1.0, steps=8,
+)
 _TRANSPARENT = Color(0.0, 0.0, 0.0, 0.0)
 _SURFACE_Z = -20
 _BORDER_Z = -30
+_GLOW_Z = -35
 _SHADOW_Z = -40
 
 
@@ -213,7 +219,13 @@ class Frame(Panel):
 
 
 class Card(Panel):
-    """Elevated retained content card built from the verified shadow/rectangle path."""
+    """A content card with independent shadow and glow layers.
+
+    Each unspecified effect follows theme.card_lighting. Use show_shadow=False
+    to start without a shadow. Assigning either effect at runtime overrides
+    that layer across theme changes, including assigning None to turn it off.
+    Effects extend beyond the card without changing layout or child hit areas.
+    """
 
     _default_background = _CARD_BACKGROUND
     _default_border = _CARD_BORDER
@@ -228,13 +240,23 @@ class Card(Panel):
         border_color: Color | None = None,
         border_width: float = 1.0,
         corner_radius: float = 18.0,
-        shadow: DropShadow | None = None,
+        shadow: DropShadow | DynamicShadow | None = None,
+        glow: Glow | Bloom | None = None,
         show_shadow: bool = True,
         opacity: float = 1.0,
         z_index: int = 0,
         accessible_name: str | None = None,
         accessible_description: str | None = None,
     ) -> None:
+        if shadow is not None and not isinstance(shadow, (DropShadow, DynamicShadow)):
+            raise TypeError("shadow must be a DropShadow, DynamicShadow or None.")
+        if glow is not None and not isinstance(glow, (Glow, Bloom)):
+            raise TypeError("glow must be a Glow, Bloom or None.")
+        # Panel binds its theme during construction, before the first mount.
+        self._inherit_shadow = show_shadow and shadow is None
+        self._inherit_glow = glow is None
+        self._shadow = (shadow or _CARD_SHADOW) if show_shadow else None
+        self._glow = glow
         super().__init__(
             bounds=bounds,
             key=key,
@@ -249,18 +271,43 @@ class Card(Panel):
             accessible_name=accessible_name,
             accessible_description=accessible_description,
         )
-        self._shadow = (
-            None
-            if not show_shadow
-            else shadow
-            or DropShadow(
-                color=Color(0.0, 0.0, 0.0, 0.32),
-                offset=Point(0.0, 7.0),
-                blur_radius=18.0,
-                spread=1.0,
-                steps=8,
-            )
-        )
+
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if not (self._inherit_shadow or self._inherit_glow):
+            return
+        lighting = current.card_lighting if current else None
+        shadow, glow = lighting.effects() if lighting is not None else (_CARD_SHADOW, None)
+        if self._inherit_shadow:
+            self._shadow = shadow
+        if self._inherit_glow:
+            self._glow = glow
+
+    @property
+    def shadow(self) -> DropShadow | DynamicShadow | None:
+        return self._shadow
+
+    @shadow.setter
+    def shadow(self, value: DropShadow | DynamicShadow | None) -> None:
+        if value is not None and not isinstance(value, (DropShadow, DynamicShadow)):
+            raise TypeError("shadow must be a DropShadow, DynamicShadow or None.")
+        self._inherit_shadow = False
+        if value != self._shadow:
+            self._shadow = value
+            self.invalidate(reason="effect")
+
+    @property
+    def glow(self) -> Glow | Bloom | None:
+        return self._glow
+
+    @glow.setter
+    def glow(self, value: Glow | Bloom | None) -> None:
+        if value is not None and not isinstance(value, (Glow, Bloom)):
+            raise TypeError("glow must be a Glow, Bloom or None.")
+        self._inherit_glow = False
+        if value != self._glow:
+            self._glow = value
+            self.invalidate(reason="effect")
 
     def build_scene_node(self) -> SceneNode:
         root = super().build_scene_node()
@@ -273,6 +320,10 @@ class Card(Panel):
                     z_index=_SHADOW_Z,
                 )
             )
+        if self._glow is not None:
+            root.add(self._glow.to_scene_node(
+                f"{self.key}:glow", self.bounds, corner_radius=self.corner_radius, z_index=_GLOW_Z,
+            ))
         return root
 
 

@@ -33,6 +33,7 @@ from .animation import (
 from .animation_timeline import DelayAnimation, RepeatAnimation
 from .app import App
 from .appearance import ThemeController, ThemeMode
+from .card_lighting import CardLighting
 from .clipboard import ClipboardError, MemoryClipboard, TextClipboard
 from .core import (
     AccessibilityNode,
@@ -76,7 +77,7 @@ from .rotation_animation import RotateTransition
 from .shared_element_transition import SharedElementTransition
 from .surface_interaction import SurfaceInteraction
 from .surface_style import SurfaceStyle
-from .theme import FUTURE_DARK, FUTURE_LIGHT, ButtonVariant, Palette, Theme
+from .theme import FUTURE_DARK, FUTURE_LIGHT, ButtonStyle, ButtonVariant, Palette, Theme
 from .theme_package import ThemePackage
 from .theme_presets import (
     CYBERPUNK,
@@ -97,10 +98,12 @@ from .transform_animation import (
     ScaleTransition,
     SlideTransition,
 )
+from .translations import Translations
 from .widgets import (
     Accordion,
     AdaptiveNavigation,
     AdaptiveNavigationSpec,
+    AngleDial,
     AreaChart,
     Autocomplete,
     AutocompleteProvider,
@@ -121,6 +124,9 @@ from .widgets import (
     CodeEditor,
     ColorChannel,
     ColorPicker,
+    ColorPlane,
+    ColorSwatch,
+    ColorWheel,
     Column,
     CommandItem,
     CommandPalette,
@@ -149,6 +155,7 @@ from .widgets import (
     Frame,
     GaugeChart,
     GlassCard,
+    GradientEditor,
     Grid,
     HeatmapCell,
     HeatmapChart,
@@ -185,6 +192,7 @@ from .widgets import (
     PropertyGrid,
     PropertyItem,
     RadarChart,
+    RadialSlider,
     RadioButton,
     RangeSlider,
     ResponsiveBreakpoints,
@@ -198,7 +206,9 @@ from .widgets import (
     ScatterPoint,
     ScatterSeries,
     ScrollView,
+    SegmentedControl,
     Sidebar,
+    SilkLoop,
     SilkRibbon,
     Slider,
     SpectrumVisualizer,
@@ -213,6 +223,7 @@ from .widgets import (
     Terminal,
     Text,
     TextArea,
+    ThemePicker,
     Timeline,
     TimelineChart,
     TimelineChartItem,
@@ -241,13 +252,16 @@ from .window import Window
 __all__ = [
     "SurfaceStyle",
     "SurfaceInteraction",
+    "ThemePicker",
     "ThemeSurface",
     "FUTURE_DARK",
     "FUTURE_LIGHT",
     "ClipboardError",
     "MemoryClipboard",
     "TextClipboard",
+    "ButtonStyle",
     "ButtonVariant",
+    "CardLighting",
     "Palette",
     "Theme",
     "ThemePackage",
@@ -272,6 +286,7 @@ __all__ = [
     "AdaptiveQualityPolicy",
     "AdaptiveQualityStats",
     "Accordion",
+    "AngleDial",
     "AnimationController",
     "AnimationParallel",
     "AnimationSequence",
@@ -303,6 +318,9 @@ __all__ = [
     "CodeEditor",
     "ColorChannel",
     "ColorPicker",
+    "ColorPlane",
+    "ColorSwatch",
+    "ColorWheel",
     "Column",
     "CommandItem",
     "CommandPalette",
@@ -338,6 +356,7 @@ __all__ = [
     "GaugeChart",
     "GlassCard",
     "GlowTransition",
+    "GradientEditor",
     "Grid",
     "HeatmapCell",
     "HeatmapChart",
@@ -388,6 +407,7 @@ __all__ = [
     "PropertyGrid",
     "PropertyItem",
     "RadarChart",
+    "RadialSlider",
     "RadioButton",
     "RangeSlider",
     "ReactiveProperty",
@@ -406,9 +426,11 @@ __all__ = [
     "ScatterPoint",
     "ScatterSeries",
     "ScrollView",
+    "SegmentedControl",
     "SharedElementTransition",
     "Sidebar",
     "SlideTransition",
+    "SilkLoop",
     "SilkRibbon",
     "Slider",
     "SpectrumVisualizer",
@@ -432,6 +454,7 @@ __all__ = [
     "TimelineOrientation",
     "TimePicker",
     "Toast",
+    "Translations",
     "Toolbar",
     "Tooltip",
     "TreeNode",
@@ -463,4 +486,4 @@ __all__ = [
     "tween_state",
     "waveform_envelope_pcm16",
 ]
-__version__ = "0.2.0b7"
+__version__ = "0.2.0b8"

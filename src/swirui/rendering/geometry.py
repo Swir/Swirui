@@ -262,6 +262,25 @@ class Color:
             raise ValueError("Invalid hexadecimal color.") from exc
         return cls(r, g, b, a)
 
+    @classmethod
+    def from_srgb_hex(cls, value: str) -> Color:
+        """Decode an sRGB surface swatch to linear light, leaving alpha unmodified."""
+        color = cls.from_hex(value)
+
+        def channel(v: float) -> float:
+            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+        return cls(channel(color.r), channel(color.g), channel(color.b), color.a)
+
+    def to_srgb_hex(self) -> str:
+        """Encode a linear color as #RRGGBB, including AA for non-opaque bytes."""
+        def channel(value: float) -> int:
+            encoded = 12.92 * value if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055
+            return round(min(1.0, max(0.0, encoded)) * 255)
+
+        values = (channel(self.r), channel(self.g), channel(self.b), round(self.a * 255))
+        return "#" + "".join(f"{v:02X}" for v in values[:3 if values[3] == 255 else 4])
+
     def with_alpha(self, alpha: float) -> Color:
         return Color(self.r, self.g, self.b, alpha)
 

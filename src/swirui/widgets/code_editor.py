@@ -9,9 +9,9 @@ import token as token_module
 import tokenize
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from swirui.core import Event
+from swirui.core import Component, Event
 from swirui.platforms import PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, Rect
 from swirui.rendering.scene import SceneNode, SceneNodeKind
@@ -20,7 +20,12 @@ from swirui.theme import ColorRole, Theme
 from .input import TextArea
 from .scroll_events import routed_scroll_deltas, update_scroll_residual
 
-_VK_TAB = 0x09
+if TYPE_CHECKING:
+    from swirui.window import Window
+
+_VK_ESCAPE = 0x1B
+# Win32 virtual keys and X11 keysyms. Cocoa reports Shift as a modifier flag.
+_SHIFT_KEYS = frozenset({0x10, 0xA0, 0xA1, 0xFFE1, 0xFFE2})
 _VK_Y = 0x59
 _VK_Z = 0x5A
 
@@ -189,6 +194,7 @@ class CodeEditor(TextArea):
         self._minimap_viewport = minimap_viewport or _DEFAULT_MINIMAP_VIEWPORT
         self._minimap_separator = minimap_separator or _DEFAULT_MINIMAP_SEPARATOR
         self._minimap_dragging = False
+        self._minimap_grab_fraction: float | None = None
         self._minimap_cache_value: str | None = None
         self._minimap_cache_bucket_count = 0
         self._minimap_cache: tuple[tuple[float, float], ...] = ()
@@ -202,6 +208,8 @@ class CodeEditor(TextArea):
         self._undo_stack: list[_EditorSnapshot] = []
         self._redo_stack: list[_EditorSnapshot] = []
         self._history_suspended = False
+        self._tab_moves_focus = False
+        self._held_escape_key: int | None = None
 
         super().__init__(
             value,
@@ -245,9 +253,9 @@ class CodeEditor(TextArea):
             },
         )
         self.on("pointer_scroll", self._on_pointer_scroll)
+        self.on("key_up", self._on_key_up)
         self.on("pointer_move", self._on_minimap_pointer_move)
         self.on("pointer_up", self._on_minimap_pointer_up)
-        self.on("focus_lost", self._on_minimap_focus_lost)
         self._sync_editor_accessibility()
 
     def _apply_theme_values(self, theme: Theme | None) -> None:
@@ -291,7 +299,7 @@ class CodeEditor(TextArea):
             return
         self._show_minimap = normalized
         if not normalized:
-            self._minimap_dragging = False
+            self._end_minimap_drag(self.mounted_window)
         self._clamp_scroll_offset()
         self._sync_editor_accessibility()
         self.invalidate(reason="minimap_visibility")
@@ -338,7 +346,7 @@ class CodeEditor(TextArea):
 
     @property
     def line_count(self) -> int:
-        return self._value.count("\n") + 1
+        return len(self._lines())
 
     @property
     def first_visible_line(self) -> int:
@@ -476,7 +484,7 @@ class CodeEditor(TextArea):
         root.add(overlay)
         syntax_lines = self._syntax_lines()
         line_starts = self._line_starts()
-        source_lines = self._value.split("\n")
+        source_lines = self._lines()
         char_width = self._estimated_char_width()
         visible_columns = max(1, int((content.width + self._horizontal_offset) / char_width) + 2)
         stop = min(len(source_lines), first_line + visible_lines)
@@ -838,7 +846,7 @@ class CodeEditor(TextArea):
         )
 
         buckets = self._minimap_buckets(bounds)
-        document_height = min(bounds.height, self.line_count * _MINIMAP_ROW_HEIGHT)
+        document_height, viewport = self._minimap_geometry(bounds)
         if buckets:
             row_height = document_height / len(buckets)
             inner_x = bounds.x + min(3.0, bounds.width)
@@ -869,21 +877,11 @@ class CodeEditor(TextArea):
                     )
                 )
 
-        capacity = self._visible_line_capacity()
-        first = self._first_visible_line_index(capacity)
-        total = max(1, self.line_count)
-        viewport_y = bounds.y + ((first / total) * document_height)
-        viewport_height = min(
-            document_height, max(4.0, (min(capacity, total) / total) * document_height)
-        )
-        viewport_y = min(
-            max(bounds.y, viewport_y), bounds.y + document_height - viewport_height
-        )
         root.add(
             SceneNode(
                 key=f"{self.key}:minimap:viewport",
                 kind=SceneNodeKind.RECTANGLE,
-                bounds=Rect(bounds.x, viewport_y, bounds.width, viewport_height),
+                bounds=viewport,
                 z_index=4,
                 fill=self._minimap_viewport,
                 hit_testable=False,
@@ -902,7 +900,7 @@ class CodeEditor(TextArea):
         ):
             return self._minimap_cache
 
-        lines = self._value.split("\n")
+        lines = self._lines()
         total = max(1, len(lines))
         buckets: list[tuple[float, float]] = []
         max_columns = 120.0
@@ -934,11 +932,27 @@ class CodeEditor(TextArea):
         width = min(self._minimap_width, available)
         return Rect(content.right - width, content.y, width, content.height)
 
+    def _minimap_geometry(self, bounds: Rect) -> tuple[float, Rect]:
+        total = self.line_count
+        capacity = self._visible_line_capacity()
+        document_height = min(bounds.height, total * _MINIMAP_ROW_HEIGHT)
+        height = min(document_height, max(4.0, document_height * capacity / total))
+        max_offset = self._max_scroll_offset(capacity)
+        progress = min(1.0, self._scroll_offset / max_offset) if max_offset else 0.0
+        top = bounds.y + progress * (document_height - height)
+        return document_height, Rect(bounds.x, top, bounds.width, height)
+
     def _scroll_minimap_to_y(self, y: float) -> bool:
         bounds = self._minimap_bounds()
-        document_height = min(bounds.height, self.line_count * _MINIMAP_ROW_HEIGHT)
+        document_height, viewport = self._minimap_geometry(bounds)
         if document_height <= 0.0:
             return False
+        if self._minimap_grab_fraction is not None:
+            travel = document_height - viewport.height
+            delta = y - (viewport.y + self._minimap_grab_fraction * viewport.height)
+            if travel <= 0.0 or math.isclose(delta, 0.0, abs_tol=1e-9):
+                return False
+            return self._scroll_by_dips(delta / travel * self._max_scroll_offset())
         ratio = min(1.0, max(0.0, (float(y) - bounds.y) / document_height))
         capacity = self._visible_line_capacity()
         max_start = max(0, self.line_count - capacity)
@@ -946,6 +960,9 @@ class CodeEditor(TextArea):
         return self.scroll_to_line(target_start + 1)
 
     def _on_pointer_down(self, event: Event) -> None:
+        if event.source is not self or event.default_prevented:
+            return
+        self._tab_moves_focus = False
         native = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (
             self.enabled
@@ -961,8 +978,21 @@ class CodeEditor(TextArea):
                 and bounds.x <= native.x <= bounds.right
                 and bounds.y <= native.y <= bounds.bottom
             ):
+                window = self.mounted_window
+                if window is not None:
+                    path = window._component_path_for_component(self)
+                    if not path or any(not item.visible or not item.enabled for item in path):
+                        return
+                document_height, viewport = self._minimap_geometry(bounds)
+                self._minimap_grab_fraction = None
+                if (0.0 < viewport.height < document_height
+                        and viewport.y <= native.y <= viewport.bottom):
+                    self._minimap_grab_fraction = (native.y - viewport.y) / viewport.height
                 self._minimap_dragging = True
-                self._scroll_minimap_to_y(native.y)
+                if window is not None:
+                    window.capture_pointer(self)
+                if self._minimap_dragging:
+                    self._scroll_minimap_to_y(native.y)
                 event.prevent_default()
                 return
         super()._on_pointer_down(event)
@@ -988,14 +1018,36 @@ class CodeEditor(TextArea):
             return
         if self.enabled and native.y is not None:
             self._scroll_minimap_to_y(native.y)
-        self._minimap_dragging = False
+        self._end_minimap_drag(self.mounted_window)
         event.prevent_default()
         self.invalidate(reason="minimap_pointer_up")
 
-    def _on_minimap_focus_lost(self, _event: Event) -> None:
+    def _on_focus_lost(self, event: Event) -> None:
+        self._tab_moves_focus = False
+        self._held_escape_key = None
+        super()._on_focus_lost(event)
+        if self._minimap_dragging:
+            self._end_minimap_drag(self.mounted_window)
+            self.invalidate(reason="minimap_focus_lost")
+
+    def _selection_capture_lost(self, event: Event) -> None:
+        self._minimap_dragging = False
+        super()._selection_capture_lost(event)
+
+    def on_unmount(self, window: Window) -> None:
+        self._end_minimap_drag(window)
+        super().on_unmount(window)
+
+    def on_update(self, *, reason: str, source: Component) -> None:
+        super().on_update(reason=reason, source=source)
+        if self._minimap_dragging and not (self.enabled and self.visible):
+            self._end_minimap_drag(self.mounted_window)
+
+    def _end_minimap_drag(self, window: Window | None) -> None:
         if self._minimap_dragging:
             self._minimap_dragging = False
-            self.invalidate(reason="minimap_focus_lost")
+            if window is not None:
+                window.release_pointer_capture(self)
 
     def _content_bounds(self) -> Rect:
         content = super()._content_bounds()
@@ -1071,6 +1123,7 @@ class CodeEditor(TextArea):
             self.invalidate(reason="editor_scroll")
 
     def _replace_range(self, start: int, end: int, text: str, *, input_event: Event) -> None:
+        self._tab_moves_focus = False
         previous_offset = self._scroll_offset
         before = self._capture_snapshot()
         old_value = self._value
@@ -1085,18 +1138,50 @@ class CodeEditor(TextArea):
         if previous_offset != self._scroll_offset:
             self.invalidate(reason="editor_scroll")
 
+    def _on_key_up(self, event: Event) -> None:
+        native = self._platform_event(event, PlatformEventKind.KEY_UP)
+        if native is not None and native.key_code == self._held_escape_key:
+            self._held_escape_key = None
+
     def _on_key_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if (event.default_prevented or not self.enabled or platform_event is None
+                or platform_event.key_code is None):
             return
 
         key = platform_event.key_code
+        window = self.mounted_window
+        escape = window._escape_key_code if window is not None else _VK_ESCAPE
+        plain = not (platform_event.ctrl or platform_event.alt or platform_event.meta)
+        if key == escape and plain and not platform_event.shift and not self._read_only:
+            if self._held_escape_key == key or not self._tab_moves_focus:
+                self._held_escape_key = key
+                self._tab_moves_focus = True
+                event.prevent_default()
+            else:
+                # A second, separate Escape is available to the enclosing dialog.
+                self._tab_moves_focus = False
+            return
+        if platform_event.is_tab and plain:
+            if self._read_only or self._tab_moves_focus:
+                self._tab_moves_focus = False
+                return
+            if platform_event.shift:
+                self._unindent(event)
+            else:
+                self._indent(event)
+            event.prevent_default()
+            return
+        if key not in _SHIFT_KEYS:
+            self._tab_moves_focus = False
+
+        editing_key = platform_event.editing_key_code
         command_modifier = (
             platform_event.ctrl
             and not platform_event.alt
             and not platform_event.meta
         )
-        if command_modifier and key == _VK_Z:
+        if command_modifier and editing_key == _VK_Z:
             if not self._read_only:
                 if platform_event.shift:
                     self.redo()
@@ -1104,20 +1189,9 @@ class CodeEditor(TextArea):
                     self.undo()
             event.prevent_default()
             return
-        if command_modifier and key == _VK_Y:
+        if command_modifier and editing_key == _VK_Y:
             if not self._read_only:
                 self.redo()
-            event.prevent_default()
-            return
-
-        if key == _VK_TAB and not (
-            platform_event.ctrl or platform_event.alt or platform_event.meta
-        ):
-            if not self._read_only:
-                if platform_event.shift:
-                    self._unindent(event)
-                else:
-                    self._indent(event)
             event.prevent_default()
             return
 
@@ -1168,8 +1242,10 @@ class CodeEditor(TextArea):
         block = self._value[start:end]
         prefix = (" " * self._tab_size) if self._insert_spaces else "\t"
         replacement = prefix + block.replace("\n", f"\n{prefix}")
-        self.select(start, end)
-        self._replace_selection(replacement, input_event=event)
+        added_length = len(replacement) - len(block)
+        if self._max_length is not None and len(self._value) + added_length > self._max_length:
+            return
+        self._replace_range(start, end, replacement, input_event=event)
         self.select(start, start + len(replacement))
 
     def _unindent(self, event: Event) -> None:
@@ -1179,8 +1255,7 @@ class CodeEditor(TextArea):
             replacement = "\n".join(self._unindent_line(line) for line in block.split("\n"))
             if replacement == block:
                 return
-            self.select(start, end)
-            self._replace_selection(replacement, input_event=event)
+            self._replace_range(start, end, replacement, input_event=event)
             self.select(start, start + len(replacement))
             return
 
@@ -1192,8 +1267,7 @@ class CodeEditor(TextArea):
         if removed <= 0:
             return
         original_caret = self._caret
-        self.select(line_start, line_start + removed)
-        self._replace_selection("", input_event=event)
+        self._replace_range(line_start, line_start + removed, "", input_event=event)
         self._move_caret(max(line_start, original_caret - removed), extend=False)
 
     def _selected_line_bounds(self) -> tuple[int, int]:

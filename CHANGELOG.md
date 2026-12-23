@@ -4,7 +4,26 @@ All notable changes to SwirUI will be documented in this file.
 
 The project uses semantic versioning where practical during development. Breaking API changes may occur before 1.0.
 
-## 0.2.0b7 — 2026-11-29
+## 0.2.0b8 — 2026-12-23
+
+This Windows desktop beta includes the changes prepared for beta 7.
+
+- Build a two-tone `SilkLoop` with adjustable folds and lighting. The Windows
+  wgpu renderer draws it at the window's pixel density. Turn it with an
+  animation controller or apply each change instantly with reduced motion.
+- Try the Polish and English `examples/welcome.py` starter. Switch languages
+  and themes while keeping your task selections and keyboard focus.
+- Pick a palette with `ColorWheel`, adjust colors in `ColorPlane` and edit
+  gradient stops with `GradientEditor`. Chroma, Aurora and Halo Lab show how
+  to reuse accents, button styles and lighting in your own applications.
+- Use glass slider handles, opt-in value tips, radial controls and animated
+  progress indicators. Try the controls in the range and Orbit examples.
+- Keep glass and acrylic outlines aligned with their fill as a panel or
+  its parent scales during an animation.
+- Improve keyboard navigation, text editing and scrolling across desktop
+  controls. Switch labels at runtime with `SegmentedControl.labels`.
+
+## 0.2.0b7 — 2026-11-29 (unpublished draft)
 
 - File and folder pickers inherit the application's colors, font and focus
   outline. Narrow panes shorten long labels in the middle so you can identify

@@ -53,6 +53,42 @@ def test_gradient_stop_validation_and_sampling() -> None:
         )
 
 
+def test_hex_surface_paint_decodes_srgb_once_and_keeps_straight_alpha() -> None:
+    ramp = LinearGradient.from_srgb_hex("#000000", "80808080", "#FFFFFF")
+    assert ramp == LinearGradient(Point(0, .5), Point(1, .5), (
+        GradientStop(0, Color(0, 0, 0)),
+        GradientStop(.5, Color.from_srgb_hex("#80808080")),
+        GradientStop(1, Color(1, 1, 1)),
+    ))
+    assert ramp.stops[1].color.r == pytest.approx(.2158605)
+    assert ramp.stops[1].color.a == 128 / 255
+    assert Color.from_srgb_hex("#0A0000").r == pytest.approx(10 / 255 / 12.92)
+    assert Color.from_hex("#808080").r == 128 / 255
+
+
+@pytest.mark.parametrize(("angle", "start", "end"), [
+    (45, Point(0, 0), Point(1, 1)), (450, Point(.5, 0), Point(.5, 1)),
+    (180, Point(1, .5), Point(0, .5)), (-90, Point(.5, 1), Point(.5, 0)),
+])
+def test_hex_gradient_rotates_in_normalized_coordinates(angle, start, end):
+    ramp = LinearGradient.from_srgb_hex("123456", "abcdef", angle=angle, offsets=[.2, .7])
+    assert (ramp.start, ramp.end) == (start, end)
+    assert [stop.offset for stop in ramp.stops] == [.2, .7]
+
+
+def test_hex_gradient_rejects_incomplete_or_ambiguous_scales():
+    with pytest.raises(ValueError, match="at least two"):
+        LinearGradient.from_srgb_hex("112233")
+    with pytest.raises(ValueError, match="one offset"):
+        LinearGradient.from_srgb_hex("112233", "335577", offsets=[0, .5, 1])
+    with pytest.raises(ValueError, match="strictly increasing"):
+        LinearGradient.from_srgb_hex("112233", "335577", offsets=[.5, .5])
+    with pytest.raises(ValueError, match="finite"):
+        LinearGradient.from_srgb_hex("112233", "335577", angle=math.inf)
+    with pytest.raises(ValueError, match="hexadecimal"):
+        LinearGradient.from_srgb_hex("112233", "#3344GG")
+
+
 def test_horizontal_gradient_builds_retained_path_bands() -> None:
     gradient = LinearGradient.two_color(
         Color.from_hex("#0066FF"),

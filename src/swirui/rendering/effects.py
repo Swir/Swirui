@@ -1,22 +1,19 @@
-"""Retained visual-effect primitives built from verified GPU scene nodes.
+"""Retained soft shadows and glows.
 
-Visual effects deliberately compose SwirUI's existing instanced rounded-rectangle
-pipeline instead of introducing parallel rendering paths. Drop shadows, elevation-
-aware dynamic shadows and glows all expand into deterministic non-interactive
-rounded-rectangle layers whose alpha follows a normalized Gaussian-like falloff.
-The resulting subtrees remain retained, HiDPI-aware, clip/compositing compatible
-and batchable by the persistent native wgpu renderer.
+Ordered wgpu draws each soft lobe as a single rounded rectangle with a continuous
+fade. The retained bands preserve the sampled appearance on other renderers.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 from swirui.core.config import VisualQuality
 
 from .geometry import Color, CornerRadius, Point, Rect
-from .scene import SceneNode, SceneNodeKind
+from .scene import SceneNode, SceneNodeKind, _EffectBand, _PaintGroup
 
 _DEFAULT_EFFECT_STEPS = 12
 _MAX_EFFECT_STEPS = 64
@@ -92,30 +89,48 @@ def _expanded_bounds(bounds: Rect, offset: Point, extent: float) -> Rect:
     )
 
 
-def _effect_layer(
-    *,
-    key: str,
-    layer_index: int,
+def _expanded_radius(radius: CornerRadius, extent: float) -> CornerRadius:
+    return CornerRadius(
+        radius.top_left + extent,
+        radius.top_right + extent,
+        radius.bottom_right + extent,
+        radius.bottom_left + extent,
+    )
+
+
+@lru_cache(maxsize=_MAX_EFFECT_STEPS)
+def _weights(steps: int) -> tuple[tuple[float, ...], float]:
+    weights = tuple(
+        math.exp(-_GAUSSIAN_FALLOFF * (index / steps) ** 2)
+        for index in range(1, steps + 1)
+    )
+    return weights, sum(weights)
+
+
+@lru_cache(maxsize=64)
+def _effect_alphas(steps: int, alpha: float) -> tuple[float, ...]:
+    """Keep the original compositing order while the effect moves or changes size."""
+    weights, total = _weights(steps)
+    return tuple(alpha * weight / total for weight in reversed(weights))
+
+
+@lru_cache(maxsize=64)
+def _effect_layers(
     bounds: Rect,
     radius: CornerRadius,
     color: Color,
     offset: Point,
-    extent: float,
-    alpha: float,
-) -> SceneNode:
-    return SceneNode(
-        key=f"{key}:layer:{layer_index}",
-        kind=SceneNodeKind.RECTANGLE,
-        bounds=_expanded_bounds(bounds, offset, extent),
-        fill=Color(color.r, color.g, color.b, alpha),
-        corner_radius=CornerRadius(
-            radius.top_left + extent,
-            radius.top_right + extent,
-            radius.bottom_right + extent,
-            radius.bottom_left + extent,
-        ),
-        hit_testable=False,
-    )
+    blur_radius: float,
+    spread: float,
+    steps: int,
+) -> tuple[tuple[Rect, CornerRadius, Color], ...]:
+    """Share immutable fallback geometry between frames, never mutable scene nodes."""
+    layers = []
+    for index, alpha in enumerate(_effect_alphas(steps, color.a)):
+        extent = spread + blur_radius * ((steps - index) / steps)
+        layers.append((_expanded_bounds(bounds, offset, extent), _expanded_radius(radius, extent),
+                       color.with_alpha(alpha)))
+    return tuple(layers)
 
 
 def _gaussian_layers(
@@ -139,7 +154,8 @@ def _gaussian_layers(
         raise ValueError("Effect opacity must be between 0.0 and 1.0.")
 
     maximum_extent = spread + blur_radius
-    group = SceneNode(
+    soft = blur_radius > 0 and steps > 1
+    group = (_PaintGroup if soft else SceneNode)(
         key=key,
         kind=SceneNodeKind.GROUP,
         bounds=_expanded_bounds(bounds, offset, maximum_extent),
@@ -148,44 +164,36 @@ def _gaussian_layers(
         hit_testable=False,
     )
 
-    if blur_radius == 0.0:
-        group.add(
-            _effect_layer(
-                key=key,
-                layer_index=0,
-                bounds=bounds,
-                radius=corner_radius,
-                color=color,
-                offset=offset,
-                extent=spread,
-                alpha=color.a,
-            )
-        )
+    outer_radius = _expanded_radius(corner_radius, maximum_extent)
+    if not isinstance(group, _PaintGroup):
+        group.children.append(SceneNode(
+            f"{key}:layer:0", SceneNodeKind.RECTANGLE, group.bounds,
+            fill=color, corner_radius=outer_radius, hit_testable=False,
+        ))
         return group
 
-    weights = tuple(
-        math.exp(-_GAUSSIAN_FALLOFF * (index / steps) ** 2)
-        for index in range(1, steps + 1)
-    )
-    total_weight = sum(weights)
+    # Only the first (outermost) band carries the full effect. The ratio survives
+    # visual scaling. Each alpha is needed to compose inherited opacity correctly.
+    alphas = _effect_alphas(steps, color.a)
+    effect = color, blur_radius / min(group.bounds.width, group.bounds.height), alphas
+    group.children.append(_EffectBand(
+        f"{key}:layer:0", SceneNodeKind.RECTANGLE, group.bounds,
+        fill=color.with_alpha(alphas[0]), corner_radius=outer_radius,
+        hit_testable=False, soft_effect=effect,
+    ))
 
-    # Paint the widest/softest layer first and the tightest layer last.
-    for layer_index, index in enumerate(range(steps, 0, -1)):
-        normalized_radius = index / steps
-        extent = spread + blur_radius * normalized_radius
-        alpha = color.a * weights[index - 1] / total_weight
-        group.add(
-            _effect_layer(
-                key=key,
-                layer_index=layer_index,
-                bounds=bounds,
-                radius=corner_radius,
-                color=color,
-                offset=offset,
-                extent=extent,
-                alpha=alpha,
+    def make_layers() -> list[SceneNode]:
+        layers = _effect_layers(bounds, corner_radius, color, offset, blur_radius, spread, steps)
+        return [
+            _EffectBand(
+                f"{key}:layer:{index}", SceneNodeKind.RECTANGLE, box,
+                fill=fill, corner_radius=radius, hit_testable=False,
+                soft_effect=effect if index == 0 else None,
             )
-        )
+            for index, (box, radius, fill) in enumerate(layers)
+        ]
+
+    group.defer_paint(_EffectBand, make_layers)
     return group
 
 
@@ -193,9 +201,9 @@ def _gaussian_layers(
 class DropShadow:
     """A retained rounded-rectangle drop shadow.
 
-    ``blur_radius`` and ``spread`` are expressed in logical DIPs. The effect is
-    tessellated once into a small stack of rounded rectangle instances, allowing
-    the existing native rectangle pipeline to batch it with ordinary UI surfaces.
+    ``blur_radius`` and ``spread`` are expressed in logical DIPs. The ordered
+    native renderer integrates the fade across the blur radius and preserves
+    the combined center opacity of the retained layers.
     Decorative shadow nodes opt out of SceneGraph hit testing so visual overflow
     never steals pointer input from nearby controls.
     """

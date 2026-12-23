@@ -86,3 +86,47 @@ def test_gpu_pixels_preserve_path_rectangle_image_text_order(
         for x in range(72, 178, 3)
         for y in range(82, 108, 3)
     )
+
+
+def test_gpu_disjoint_batches_match_separate_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from swirui.rendering import ordered_wgpu_renderer as ordered
+
+    renderer = WgpuRenderer()
+    backend = Win32PlatformBackend()
+    monkeypatch.setattr(backend, "show_window", lambda handle: None)
+    app = App(platform_backend=backend, renderer=renderer)
+    window = app.add_window(Window(width=320, height=200, min_width=200, min_height=100))
+    root = SceneNode("root", SceneNodeKind.GROUP, Rect(0, 0, 320, 200))
+    rows = SceneNode("rows", SceneNodeKind.GROUP, Rect(14.25, 12, 280, 148), clip_to_bounds=True)
+    for index in range(4):
+        y = 10.5 + 40 * index
+        rows.add(
+            SceneNode(f"row-{index}", SceneNodeKind.RECTANGLE, Rect(8, y, 300, 32),
+                      fill=Color(.12, .4, .9, .6)),
+            SceneNode(f"text-{index}", SceneNodeKind.TEXT, Rect(12, y, 143, 30),
+                      text="Światło / Light", font_size=17, fill=Color(1, 1, 1, .9)),
+        )
+    # This overlaps the first label, even though it misses the most recent label.
+    rows.add(SceneNode("overlay", SceneNodeKind.RECTANGLE, Rect(21, 15, 73, 18),
+                       fill=Color(.9, .2, .3, .7)))
+    root.add(rows)
+    scene = Scene(320, 200, root)
+    window.set_scene(scene)
+    try:
+        app.start()
+        assert window.native_handle is not None
+        context = renderer._contexts[window.native_handle.value]
+
+        def capture(expected_batches: int) -> bytes:
+            scene.touch()
+            renderer.render(window, None)
+            payload = renderer._ordered_payload(window, scene).payload
+            assert payload is not None and len(payload[0]) == expected_batches
+            return bytes(context.read_scene_rgba()[2])
+
+        batched = capture(2)
+        assert len(set(batched[::4])) > 3
+        monkeypatch.setattr(ordered, "_clear_of_text", lambda *_: False)
+        assert capture(5) == batched
+    finally:
+        app.stop()

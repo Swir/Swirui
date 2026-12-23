@@ -218,15 +218,19 @@ class DataGrid(_DataGrid):
         self._restore_selection(selected, primary=primary, anchor=anchor)
         return self
 
-    def sort_by(self, column_key: str | None, *, descending: bool = False) -> DataGrid:
-        """Sort while preserving the complete multi-selection by row snapshot."""
-
-        selected = self.selected_rows
+    def _set_view_rows(self, rows: tuple[Mapping[str, object], ...]) -> None:
+        # Sorting and filtering reorder existing snapshots. Equal rows can still be distinct.
+        selected_ids = {id(self.rows[index]) for index in self._selected_indices}
         primary = self.selected_row
         anchor = self._row_at_index(self._selection_anchor)
-        super().sort_by(column_key, descending=descending)
-        self._restore_selection(selected, primary=primary, anchor=anchor)
-        return self
+        positions = (
+            {id(row): index for index, row in enumerate(rows) if id(row) in selected_ids}
+            if selected_ids else {}
+        )
+        self._rows = rows
+        self._restore_selection_indices(
+            set(positions.values()), positions.get(id(primary)), positions.get(id(anchor))
+        )
 
     def build_scene_node(self) -> SceneNode:
         """Compile the base virtualized scene and paint all selected visible rows."""
@@ -270,7 +274,7 @@ class DataGrid(_DataGrid):
             and not platform_event.alt
             and not platform_event.meta
             and platform_event.ctrl
-            and platform_event.key_code == _VK_A
+            and platform_event.editing_key_code == _VK_A
         ):
             self.select_all(ensure_visible=False)
             event.prevent_default()
@@ -282,7 +286,7 @@ class DataGrid(_DataGrid):
             and not platform_event.alt
             and not platform_event.meta
             and platform_event.ctrl
-            and platform_event.key_code == _VK_SPACE
+            and platform_event.editing_key_code == _VK_SPACE
             and self._selected_index is not None
         ):
             self.select_row(self._selected_index, toggle=True, ensure_visible=True)
@@ -296,7 +300,7 @@ class DataGrid(_DataGrid):
             and not platform_event.ctrl
             and not platform_event.alt
             and not platform_event.meta
-            and platform_event.key_code in _ROW_NAVIGATION_KEYS
+            and platform_event.editing_key_code in _ROW_NAVIGATION_KEYS
         )
         try:
             super()._on_key_down(event)
@@ -345,14 +349,17 @@ class DataGrid(_DataGrid):
     ) -> None:
         mapped = self._matching_row_indices(selected)
         primary_index = self._matching_row_index(primary, allowed=mapped)
-        if primary_index is None and mapped:
-            primary_index = min(mapped)
         anchor_index = self._matching_row_index(anchor, allowed=mapped)
-        if anchor_index is None:
-            anchor_index = primary_index
+        self._restore_selection_indices(mapped, primary_index, anchor_index)
+
+    def _restore_selection_indices(
+        self, mapped: set[int], primary_index: int | None, anchor_index: int | None,
+    ) -> None:
+        if primary_index not in mapped:
+            primary_index = min(mapped, default=None)
         self._selected_indices = mapped
         self._selected_index = primary_index
-        self._selection_anchor = anchor_index
+        self._selection_anchor = anchor_index if anchor_index in mapped else primary_index
         self._sync_accessible_selection()
 
     def _matching_row_indices(

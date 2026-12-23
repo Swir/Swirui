@@ -21,10 +21,8 @@ from swirui import (
 from swirui.rendering import Color, Rect, WgpuRenderer
 
 
-def main() -> int:
-    app = App("Palette notebook", renderer=WgpuRenderer())
-    window = app.add_window(Window(title="Palette notebook", width=520, height=370,
-                                   min_width=320, min_height=350))
+def build_demo() -> tuple[Window, Tabs]:
+    window = Window(title="Palette notebook", width=520, height=370, min_width=320, min_height=350)
     unit = Rect(0, 0, 1, 1)
     accent = "#7EDAC0"
     root = Panel(bounds=unit, theme=FUTURE_DARK.with_accent(accent))
@@ -64,6 +62,13 @@ def main() -> int:
     resize()
     window.on("resized", resize)
     mount(window, root)
+    return window, tabs
+
+
+def main() -> int:
+    app = App("Palette notebook", renderer=WgpuRenderer())
+    window, _ = build_demo()
+    app.add_window(window)
     try:
         return app.run()
     finally:

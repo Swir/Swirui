@@ -3,7 +3,17 @@ from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-from swirui import FUTURE_DARK, FUTURE_LIGHT, Input, Panel, ThemePackage, Window, mount
+from swirui import (
+    FUTURE_DARK,
+    FUTURE_LIGHT,
+    ButtonStyle,
+    Input,
+    Panel,
+    SurfaceStyle,
+    ThemePackage,
+    Window,
+    mount,
+)
 from swirui.rendering import Rect
 
 
@@ -28,6 +38,77 @@ def test_package_round_trip_all_tokens_and_utf8_file(tmp_path):
     assert target.read_text(encoding="utf-8") == text
     assert ThemePackage.load(target) == original
     assert restored.themes["day"].surface_color("accent").a == pytest.approx(0.8)
+
+
+def test_v4_keeps_reflection_gradient_and_solid_buttons_in_any_order(tmp_path):
+    glass = replace(FUTURE_DARK, surface_style=SurfaceStyle(kind="glass", reflection=.9))
+    night = replace(glass, button_style=ButtonStyle(
+        colors=("#52E0BB", "#55aaeecc", "#9977FF"), offsets=(0, .385, 1),
+        angle=-72.5, gloss=.73,
+    ))
+    day = replace(FUTURE_LIGHT, button_style=ButtonStyle(gloss=.22))
+    variants = {"glass": glass, "night": night, "day": day, "plain": FUTURE_DARK}
+    for themes in (variants, dict(reversed(variants.items()))):
+        original = ThemePackage("Lights", themes, "night")
+        path = tmp_path / "lights.swirui-theme.json"
+        original.save(path)
+        restored = ThemePackage.load(path)
+        assert restored == original and restored.dumps() == original.dumps()
+        document = json.loads(restored.dumps())
+        assert document["format_version"] == 4
+        data = document["themes"]
+        assert data["glass"]["button_style"] is None
+        assert data["night"]["surface_style"]["reflection"] == .9
+        assert data["night"]["button_style"] == {
+            "colors": ["#52E0BB", "#55aaeecc", "#9977FF"], "offsets": [0, .385, 1],
+            "angle": -72.5, "gloss": .73,
+        }
+        assert data["day"]["button_style"] == {
+            "colors": [], "offsets": None, "angle": 0, "gloss": .22,
+        }
+
+
+@pytest.mark.parametrize(("version", "surface"), [
+    (1, None), (2, SurfaceStyle()), (3, SurfaceStyle(kind="glass", reflection=.3)),
+])
+def test_button_style_field_belongs_only_to_v4(version, surface):
+    theme = replace(FUTURE_DARK, surface_style=surface)
+    legacy = ThemePackage("Plain", {"main": theme}, "main").dumps()
+    document = json.loads(legacy)
+    assert document["format_version"] == version and "button_style" not in legacy
+    document["themes"]["main"]["button_style"] = None
+    with pytest.raises(ValueError, match="exactly"):
+        ThemePackage.loads(json.dumps(document))
+    newer = json.loads(ThemePackage("Plain", {"main": replace(
+        theme, button_style=ButtonStyle(gloss=.2))}, "main").dumps())
+    style = newer["themes"]["main"]
+    del style["button_style"]
+    with pytest.raises(ValueError, match="exactly"):
+        ThemePackage.loads(json.dumps(newer))
+    style["button_style"] = None
+    assert ThemePackage.loads(json.dumps(newer)).dumps() == legacy
+
+
+@pytest.mark.parametrize("invalid", [
+    {"colors": ""}, {"colors": {}}, {"colors": ["#001122", "AABBCC"]},
+    {"offsets": "01"}, {"offsets": [0, True]}, {"offsets": [.7, .7]},
+    {"angle": False}, {"angle": 10 ** 400}, {"gloss": "0.5"}, {"gloss": 1.1}, {"extra": 0},
+])
+def test_v4_rejects_invalid_button_style_tokens(invalid):
+    theme = replace(FUTURE_DARK, button_style=ButtonStyle(colors=("#001122", "#112233")))
+    document = json.loads(ThemePackage("Invalid", {"main": theme}, "main").dumps())
+    style = document["themes"]["main"]["button_style"]
+    style.update(invalid)
+    with pytest.raises(ValueError):
+        ThemePackage.loads(json.dumps(document))
+
+
+def test_v4_requires_even_nullable_button_style_tokens():
+    theme = replace(FUTURE_DARK, button_style=ButtonStyle(gloss=.6))
+    document = json.loads(ThemePackage("Gloss", {"main": theme}, "main").dumps())
+    del document["themes"]["main"]["button_style"]["offsets"]
+    with pytest.raises(ValueError, match="exactly"):
+        ThemePackage.loads(json.dumps(document))
 
 
 def test_package_defensively_copies_variants_and_is_immutable():

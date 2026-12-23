@@ -99,6 +99,17 @@ def test_timeline_native_input_keeps_persistent_wgpu_context() -> None:
         scene_keys = {node.key for node in window.scene.walk()}
         assert "native-timeline:axis" in scene_keys
         assert "native-timeline:item:0:marker" in scene_keys
+        width, _, data = renderer._contexts[hwnd].read_scene_rgba()
+        pixels = bytes(data)
+
+        def pixel(x: float, y: float) -> bytes:
+            offset = 4 * (round(y * window.scale) * width + round(x * window.scale))
+            return pixels[offset:offset + 3]
+
+        first = timeline.item_bounds(0)
+        axis_x = first.x + 28
+        assert pixel(axis_x, first.y + 58) != pixel(axis_x + 10, first.y + 58)
+        assert pixel(axis_x, first.y + 12) == pixel(axis_x + 10, first.y + 12)
         assert runtime.generation > 1
     finally:
         app.stop()

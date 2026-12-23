@@ -121,7 +121,7 @@ class Component(EventEmitter):
         if normalized == self._enabled:
             return
         self._enabled = normalized
-        self.invalidate(reason="enabled")
+        self._invalidate_availability("enabled", normalized)
 
     @property
     def visible(self) -> bool:
@@ -133,7 +133,45 @@ class Component(EventEmitter):
         if normalized == self._visible:
             return
         self._visible = normalized
-        self.invalidate(reason="visible")
+        self._invalidate_availability("visible", normalized)
+
+    def _invalidate_availability(self, reason: str, available: bool) -> None:
+        window = self._mounted_window
+        if not available and window is not None and (
+            window.focused_component is not None
+            or window.pointer_capture_component is not None
+            or window._pointer_press is not None
+        ):
+            # Capture and a pending click can each belong to a non-focusable control.
+            # Disarm gestures in this branch without moving logical focus.
+            focused = window.focused_component
+            captured = window.pointer_capture_component
+            pressed = window._pointer_press
+            path = window._component_path_for_component(focused)
+            cancel_press = any(node is self for node in path)
+            cancel_pointer = pressed is not None and pressed is not focused and any(
+                node is self for node in window._component_path_for_component(pressed)
+            )
+            if captured is focused:
+                release_capture = cancel_press
+            else:
+                release_capture = captured is not None and any(
+                    node is self for node in window._component_path_for_component(captured)
+                )
+            if cancel_press or release_capture or cancel_pointer:
+                from .state import state_transaction
+
+                with state_transaction():
+                    if cancel_pointer:
+                        window._cancel_pointer_press()
+                    if release_capture:
+                        window.release_pointer_capture(captured)
+                    if cancel_press:
+                        for node in reversed(path):
+                            node.emit("_cancel_press", window=window)
+                    self.invalidate(reason=reason)
+                return
+        self.invalidate(reason=reason)
 
     @property
     def focusable(self) -> bool:
@@ -171,6 +209,10 @@ class Component(EventEmitter):
     def _step_keyboard_focus(self, *, reverse: bool, entering: bool) -> bool:
         """Choose an internal Tab stop. Return true when focus moved within this component."""
         return False
+
+    def _keyboard_focus_indicator_key(self) -> str | None:
+        """Optional direct scene child to reveal when the control exceeds a scroll viewport."""
+        return None
 
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
         """Map pointer coordinates into the coordinate space used by descendants.

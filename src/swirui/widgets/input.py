@@ -38,6 +38,27 @@ _VK_A = 0x41
 _VK_C = 0x43
 _VK_V = 0x56
 _VK_X = 0x58
+_VK_ESCAPE = 0x1B
+_VK_SPACE = 0x20
+_COMMAND_EDIT_SHORTCUTS = {"a": _VK_A, "c": _VK_C, "x": _VK_X, "v": _VK_V}
+
+# Cocoa sends hardware codes and X11 sends keysyms. Only known editing keys
+# reach the key-down handlers. Printable characters arrive through text input.
+_NATIVE_EDITING_KEYS = {
+    "cocoa": {
+        0x24: _VK_RETURN, 0x4C: _VK_RETURN, 0x35: _VK_ESCAPE, 0x31: _VK_SPACE,
+        0x7B: _VK_LEFT, 0x7C: _VK_RIGHT, 0x7D: _VK_DOWN, 0x7E: _VK_UP,
+        0x73: _VK_HOME, 0x77: _VK_END, 0x74: _VK_PAGE_UP, 0x79: _VK_PAGE_DOWN,
+        0x33: _VK_BACK, 0x75: _VK_DELETE,
+    },
+    "x11": {
+        0xFF0D: _VK_RETURN, 0xFF8D: _VK_RETURN, 0xFF1B: _VK_ESCAPE, 0x20: _VK_SPACE,
+        0xFF51: _VK_LEFT, 0xFF53: _VK_RIGHT, 0xFF54: _VK_DOWN, 0xFF52: _VK_UP,
+        0xFF50: _VK_HOME, 0xFF57: _VK_END, 0xFF55: _VK_PAGE_UP, 0xFF56: _VK_PAGE_DOWN,
+        0xFF08: _VK_BACK, 0xFFFF: _VK_DELETE,
+        ord("a"): _VK_A, ord("c"): _VK_C, ord("v"): _VK_V, ord("x"): _VK_X,
+    },
+}
 
 _DEFAULT_BACKGROUND = Color.from_hex("#07111C")
 _DEFAULT_FOCUSED_BACKGROUND = Color.from_hex("#0B1C2B")
@@ -46,6 +67,27 @@ _DEFAULT_FOREGROUND = Color.from_hex("#F4FAFF")
 _DEFAULT_PLACEHOLDER = Color.from_hex("#8DA8B8")
 _DEFAULT_SELECTION = Color.from_hex("#125D83")
 _DEFAULT_CARET = Color.from_hex("#62E5FF")
+
+
+def _keyboard_backend(widget: Widget, routed: Event) -> str:
+    window: Window | None = routed.data.get("window") or widget.mounted_window
+    backend = window._platform_backend if window else None
+    return backend.name if backend else "win32"
+
+
+def _editing_key_code(backend: str, event: PlatformEvent) -> int | None:
+    if event.editing_code is not None:
+        return event.editing_code
+    keys = _NATIVE_EDITING_KEYS.get(backend)
+    if keys is None or event.key_code is None:
+        return event.key_code
+    return keys.get(event.key_code)
+
+
+def _command_edit_shortcut(backend: str, event: PlatformEvent) -> int | None:
+    if backend != "cocoa" or not event.meta or event.shift or event.alt or event.ctrl:
+        return None
+    return _COMMAND_EDIT_SHORTCUTS.get((event.key_equivalent or "").lower())
 
 
 def _starts_word_run(text: str, index: int) -> bool:
@@ -607,10 +649,13 @@ class _TextInputBase(Widget):
 
     def _content_bounds(self) -> Rect:
         width = max(0.0, self.bounds.width - (2.0 * self._padding))
-        height = max(0.0, self.bounds.height - (2.0 * self._padding))
         if self._multiline:
+            height = max(0.0, self.bounds.height - (2.0 * self._padding))
             return Rect(self.bounds.x + self._padding, self.bounds.y + self._padding, width, height)
-        line_height = min(height, self._line_height())
+        # A compact field can give up vertical padding before clipping glyphs.
+        # Keep the same viewport for text, cursor, selection and hit testing.
+        inset = min(2.0, self._padding)
+        line_height = min(max(0.0, self.bounds.height - 2 * inset), self._line_height())
         y = self.bounds.y + max(0.0, (self.bounds.height - line_height) * 0.5)
         return Rect(self.bounds.x + self._padding, y, width, line_height)
 
@@ -658,17 +703,26 @@ class _TextInputBase(Widget):
 
     def _on_key_down(self, event: Event) -> None:
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if not self.enabled or platform_event is None:
             return
-        key = platform_event.key_code
+        backend = _keyboard_backend(self, event)
+        if platform_event.meta:
+            shortcut = _command_edit_shortcut(backend, platform_event)
+            if event.source is self and not event.default_prevented and shortcut is not None:
+                self._apply_text_shortcut(shortcut, event)
+            return
+        key = _editing_key_code(backend, platform_event)
+        if key is not None:
+            self._handle_editing_key(event, platform_event, key)
+
+    def _handle_editing_key(self, event: Event, platform_event: PlatformEvent, key: int) -> None:
         if platform_event.alt or platform_event.meta:
             return
         ctrl = platform_event.ctrl
-        if ctrl and key in (_VK_C, _VK_X, _VK_V):
-            self._clipboard_action(key, event)
-        elif ctrl and key == _VK_A:
-            self.select_all()
-        elif key in (_VK_LEFT, _VK_RIGHT):
+        if ctrl and key in (_VK_A, _VK_C, _VK_X, _VK_V):
+            self._apply_text_shortcut(key, event)
+            return
+        if key in (_VK_LEFT, _VK_RIGHT):
             self._move_horizontal(-1 if key == _VK_LEFT else 1,
                                   extend=platform_event.shift, by_word=ctrl)
         elif key == _VK_HOME:
@@ -691,6 +745,12 @@ class _TextInputBase(Widget):
             self._move_vertical(1, extend=platform_event.shift)
         elif key == _VK_RETURN and not self._multiline:
             self.emit("submitted", value=self._value, input_event=event)
+        elif key == _VK_RETURN and (
+            platform_event.text == "\n" or _keyboard_backend(self, event) in ("cocoa", "x11")
+        ):
+            # These backends emit only key-down for Return. Win32 also sends WM_CHAR.
+            if not self._read_only:
+                self._replace_selection("\n", input_event=event)
         else:
             return
         event.prevent_default()
@@ -706,6 +766,13 @@ class _TextInputBase(Widget):
         if not text:
             return
         self._replace_selection(text, input_event=event)
+        event.prevent_default()
+
+    def _apply_text_shortcut(self, key: int, event: Event) -> None:
+        if key == _VK_A:
+            self.select_all()
+        else:
+            self._clipboard_action(key, event)
         event.prevent_default()
 
     def _clipboard_action(self, key: int, event: Event) -> None:
@@ -764,17 +831,21 @@ class _TextInputBase(Widget):
         if not inserted and start == end:
             return
         old_value = self._value
-        self._value = f"{self._value[:start]}{inserted}{self._value[end:]}"
-        self._caret = start + len(inserted)
+        new_value = f"{old_value[:start]}{inserted}{old_value[end:]}"
+        caret = start + len(inserted)
+        if new_value == old_value:
+            self._move_caret(caret, extend=False)
+            return
+        self._value = new_value
+        self._caret = caret
         self._selection_anchor = None
-        if self._value != old_value:
-            self.invalidate(reason="value")
-            self.emit(
-                "changed",
-                old_value=old_value,
-                value=self._value,
-                input_event=input_event,
-            )
+        self.invalidate(reason="value")
+        self.emit(
+            "changed",
+            old_value=old_value,
+            value=self._value,
+            input_event=input_event,
+        )
 
     def _horizontal_target(self, delta: int, *, by_word: bool) -> int:
         if by_word and self._mask_character is not None:

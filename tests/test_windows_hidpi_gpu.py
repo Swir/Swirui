@@ -89,6 +89,37 @@ def _hidpi_scene() -> Scene:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 HiDPI GPU smoke requires Windows")
+@pytest.mark.parametrize("primary, actual", [(1.0, 1.5), (2.0, 1.0)])
+def test_initial_client_and_surface_follow_window_scale(
+    monkeypatch: pytest.MonkeyPatch, primary: float, actual: float
+) -> None:
+    # Keep the real HWND and renderer, forcing only the two monitor scale reports.
+    backend = ForcedScaleWin32Backend(actual)
+    renderer = WgpuRenderer()
+    app = App(platform_backend=backend, renderer=renderer)
+    monkeypatch.setattr(app, "_initial_window_scale", lambda: primary)
+    window = app.add_window(Window(width=680, height=440, min_width=380, min_height=250))
+    window.set_scene(_hidpi_scene())
+    renderer.register_image_rgba("pixel", 1, 1, bytes((88, 199, 255, 255)))
+    try:
+        app.start()
+        handle = window.native_handle
+        assert handle is not None
+        expected = round(680 * actual), round(440 * actual)
+        assert backend.client_size(handle) == expected
+        assert backend._logical_min_client_sizes[handle] == (380, 250)
+        app.process_events()
+        assert window.pixel_size == backend.client_size(handle) == expected
+        surface = renderer.surfaces[handle.value]
+        assert (surface.width, surface.height) == expected
+        renderer.render(window, window.root)
+        width, height, data = renderer._contexts[handle.value].read_scene_rgba()
+        assert (width, height) == expected and len(data) == width * height * 4
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 HiDPI GPU smoke requires Windows")
 def test_real_wgpu_surface_tracks_logical_scene_across_dpi_scales() -> None:
     backend = ForcedScaleWin32Backend(1.5)
     renderer = WgpuRenderer()

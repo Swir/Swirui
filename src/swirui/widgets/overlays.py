@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 from swirui.core import AccessibilityRole, Component, Event
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
@@ -12,9 +11,9 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
+from .runtime import _translate_scene_subtree
 
 _VK_ESCAPE = 0x1B
-_VK_TAB = 0x09
 
 _MODAL_BACKDROP = Color(0.0, 0.0, 0.0, 0.62)
 _MODAL_BACKGROUND = Color.from_hex("#07111C")
@@ -250,7 +249,7 @@ class Modal(Widget):
         child = next((node for node in children if node.key == self._content.key), None)
         if child is None:
             return ()
-        self._translate_subtree(
+        _translate_scene_subtree(
             child,
             dx=self._dialog_bounds.x,
             dy=self._dialog_bounds.y,
@@ -269,8 +268,8 @@ class Modal(Widget):
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if platform_event is None or platform_event.button is not PointerButton.LEFT:
             return
-        x = platform_event.x
-        y = platform_event.y
+        local = self._inverse_visual_event(platform_event)
+        x, y = local.x, local.y
         if x is None or y is None:
             return
         if self._dismiss_on_backdrop and not self._contains_point(self._dialog_bounds, x, y):
@@ -278,11 +277,7 @@ class Modal(Widget):
         event.prevent_default()
 
     def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
-        return replace(
-            event,
-            x=None if event.x is None else event.x - self._dialog_bounds.x,
-            y=None if event.y is None else event.y - self._dialog_bounds.y,
-        )
+        return self._inverse_visual_event(event, origin=self._dialog_bounds)
 
     def _on_key_down(self, event: Event) -> None:
         if event.default_prevented or not self.visible or not self.enabled:
@@ -293,14 +288,10 @@ class Modal(Widget):
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
         window = self.mounted_window
-        if platform_event.key_code == _VK_TAB:
+        if platform_event.is_tab:
             if window is None:
                 return
-            candidates = [
-                item
-                for item in self.walk(include_self=False)
-                if window._component_is_focus_candidate(item)
-            ]
+            candidates = window._focus_candidates(self, include_scope=False)
             window._advance_focus(candidates, reverse=platform_event.shift, fallback=self)
             event.prevent_default()
             return
@@ -333,13 +324,6 @@ class Modal(Widget):
         if not math.isfinite(normalized) or normalized < 0.0:
             raise ValueError(f"{name} must be finite and non-negative.")
         return normalized
-
-    @classmethod
-    def _translate_subtree(cls, node: SceneNode, *, dx: float, dy: float) -> None:
-        bounds = node.bounds
-        node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
-        for child in node.children:
-            cls._translate_subtree(child, dx=dx, dy=dy)
 
     @staticmethod
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
@@ -411,9 +395,9 @@ class Toast(Widget):
                 "_font_family": ("token", "font_family", "Segoe UI"),
                 "_corner_radius": ("token", "control_radius", 14.0),
                 "_accent_info": ("surface", "accent", _TOAST_ACCENTS["info"]),
-                "_accent_success": ("surface", "success", _TOAST_ACCENTS["success"]),
-                "_accent_warning": ("surface", "warning", _TOAST_ACCENTS["warning"]),
-                "_accent_error": ("surface", "error", _TOAST_ACCENTS["error"]),
+                "_accent_success": ("decoration", "success", _TOAST_ACCENTS["success"]),
+                "_accent_warning": ("decoration", "warning", _TOAST_ACCENTS["warning"]),
+                "_accent_error": ("decoration", "error", _TOAST_ACCENTS["error"]),
             },
             {
                 "_background": background,

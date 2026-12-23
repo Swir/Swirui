@@ -1,12 +1,13 @@
 import ctypes
 import sys
 import time
+from ctypes.wintypes import POINT
 from typing import Any
 
 import pytest
 
 from swirui import App, ListItem, ListView, TreeNode, TreeView, Window, mount
-from swirui.platforms.windows import Win32PlatformBackend
+from swirui.platforms.windows_scroll import Win32PlatformBackend
 from swirui.rendering import Rect, SceneNodeKind, WgpuRenderer
 
 
@@ -85,6 +86,16 @@ def test_list_view_virtualization_survives_native_navigation_on_persistent_wgpu(
         assert view.selected_item is not None
         assert view.selected_item.key == 1
 
+        point = POINT(round(70 * window.scale), round(80 * window.scale))
+        user32.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(POINT)]
+        user32.ClientToScreen.restype = ctypes.c_bool
+        assert user32.ClientToScreen(ctypes.c_void_p(hwnd), ctypes.byref(point))
+        for delta, offset in ((-120, 48.0), (-15, 54.0)):
+            user32.SendMessageW(ctypes.c_void_p(hwnd), 0x020A, (delta & 0xFFFF) << 16,
+                                _lparam(point.x, point.y))
+            app.process_events()
+            assert view.scroll_offset == offset and view.selected_index == 1
+
         _send_key(user32, hwnd, 0x23)
         app.process_events()
         assert view.selected_index == 1_999
@@ -125,7 +136,8 @@ def test_tree_view_native_hierarchy_navigation_keeps_virtualized_wgpu_scene_boun
     root = TreeNode(
         "root",
         "Root",
-        tuple(TreeNode(f"child-{index}", f"Child {index}") for index in range(1_500)),
+        tuple(TreeNode(f"child-{index}", f"Child {index}", disabled=index == 0)
+              for index in range(1_500)),
     )
     tree = TreeView(
         (root, TreeNode("other", "Other")),
@@ -165,7 +177,7 @@ def test_tree_view_native_hierarchy_navigation_keeps_virtualized_wgpu_scene_boun
         _send_key(user32, hwnd, 0x27)
         app.process_events()
         assert tree.selected_node is not None
-        assert tree.selected_node.key == "child-0"
+        assert tree.selected_node.key == "child-1"
 
         app.invalidate(window)
         assert app.render_pending(time.monotonic() + 1.0) == 1

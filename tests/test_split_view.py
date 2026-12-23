@@ -1,9 +1,13 @@
+from pathlib import Path
+from runpy import run_path
+
 import pytest
 
 from swirui import (
     Button,
     Component,
     Input,
+    ScrollView,
     SplitView,
     Window,
     build_accessibility_tree,
@@ -20,6 +24,62 @@ def _node(scene: Scene, key: str, *, kind: SceneNodeKind | None = None) -> Scene
         for node in scene.walk()
         if node.key == key and (kind is None or node.kind is kind)
     )
+
+
+def test_demo_surfaces_cover_both_panes_at_keyboard_limits():
+    example = Path(__file__).parents[1] / "examples" / "core_split_view_demo.py"
+    window, split = run_path(str(example))["build_demo"]()
+    window.focus_component(split)
+    for key in (0x24, 0x23):
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key)
+        )
+        for surface_key, pane in (
+            ("explorer:surface", split.first_pane_bounds),
+            ("editor:surface", split.second_pane_bounds),
+        ):
+            assert _node(window.scene, surface_key).bounds.intersection(pane) == pane
+
+
+@pytest.mark.parametrize("orientation, width, height, arrow", [
+    ("horizontal", 420, 90, 0x25),
+    ("vertical", 160, 420, 0x26),
+])
+def test_keyboard_keeps_divider_in_view(orientation, width, height, arrow):
+    window = Window()
+    view = ScrollView(bounds=Rect(20, 30, 160, 90))
+    split = SplitView(bounds=Rect(0, 0, width, height), orientation=orientation,
+                      split_ratio=0.34, min_ratio=0.2, max_ratio=0.75, divider_size=8)
+    view.add(split)
+    mount(window, view)
+
+    def divider_is_visible():
+        box = _node(window.scene, split.key, kind=SceneNodeKind.RECTANGLE).bounds
+        return box.intersection(view.bounds) == box
+
+    def press(key):
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.KEY_DOWN, NativeWindowHandle(1), key_code=key)
+        )
+
+    view.scroll_to(x=view.max_scroll_x, y=view.max_scroll_y)
+    assert not divider_is_visible()
+    window.focus_component(view)
+    press(0x09)
+    assert window.focused_component is split and divider_is_visible()
+    assert split.split_ratio == 0.34
+
+    view.scroll_to(x=0, y=0)
+    press(0x23)
+    assert split.split_ratio == 0.75 and divider_is_visible()
+    offset = (view.scroll_x, view.scroll_y)
+    press(0x23)
+    assert (view.scroll_x, view.scroll_y) == offset
+    press(arrow)
+    assert split.split_ratio == pytest.approx(0.70) and divider_is_visible()
+    assert (view.scroll_x, view.scroll_y) == offset
+    press(0x24)
+    assert split.split_ratio == 0.2 and divider_is_visible()
 
 
 def test_split_view_translates_local_panes_and_clips_them() -> None:
@@ -125,7 +185,66 @@ def test_split_view_drag_continues_when_pointer_moves_over_child_pane() -> None:
     assert split.dragging is False
 
 
-def test_split_view_keyboard_and_accessibility_semantics() -> None:
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+def test_release_outside_split_applies_final_position_and_ends_drag(orientation):
+    split = SplitView(bounds=Rect(20, 20, 300, 180), orientation=orientation, divider_size=10)
+    window = Window(width=500, height=300)
+    mount(window, split)
+    divider = split.divider_bounds
+    # Grab off-center. Release over empty space without sending an intermediate move.
+    x, y = divider.x + 2, divider.y + 2
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_DOWN, handle,
+                                              x=x, y=y, button=PointerButton.LEFT))
+    if orientation == "horizontal":
+        x, y = x + 58, 250
+    else:
+        x, y = 450, y + 34
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_UP, handle,
+                                              x=x, y=y, button=PointerButton.LEFT))
+    assert split.split_ratio == pytest.approx(.7)
+    assert not split.dragging and window.pointer_capture_component is None
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle,
+                                              x=divider.x + 3, y=divider.y + 3))
+    assert split.split_ratio == pytest.approx(.7)
+
+
+@pytest.mark.parametrize("cancel", ["focus", "release", "remove", "orientation", "hide", "disable"])
+def test_interrupted_divider_drag_releases_capture_and_ignores_later_motion(cancel):
+    split = SplitView(bounds=Rect(20, 20, 300, 180))
+    root = Component().add(split)
+    window = Window()
+    mount(window, root)
+    handle = NativeWindowHandle(1)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_DOWN, handle,
+                                              x=170, y=80, button=PointerButton.LEFT))
+    assert window.pointer_capture_component is split and split.dragging
+    if cancel == "focus":
+        window.focus_component(None)
+    elif cancel == "release":
+        window.release_pointer_capture()
+    elif cancel == "remove":
+        root.remove(split)
+        root.add(split)
+    elif cancel == "orientation":
+        split.orientation = "vertical"
+    elif cancel == "hide":
+        split.visible = False
+        split.visible = True
+    else:
+        split.enabled = False
+        split.enabled = True
+    assert not split.dragging and window.pointer_capture_component is None
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=280, y=50))
+    assert split.split_ratio == .5
+
+
+@pytest.mark.parametrize(
+    "down_code,down_edit,end_code,end_edit",
+    [(0x28, None, 0x23, None), (0xFF54, 0x28, 0xFF57, 0x23), (0x7D, 0x28, 0x77, 0x23)],
+    ids=["win32", "x11", "cocoa"],
+)
+def test_split_view_keyboard_and_accessibility_semantics(down_code, down_edit, end_code, end_edit):
     window = Window(width=520, height=300)
     root = Component("root")
     split = SplitView(
@@ -146,12 +265,14 @@ def test_split_view_keyboard_and_accessibility_semantics() -> None:
     handle = NativeWindowHandle(1)
 
     window._apply_platform_event(
-        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x28)
+        PlatformEvent(
+            PlatformEventKind.KEY_DOWN, handle, key_code=down_code, editing_code=down_edit
+        )
     )
     assert split.split_ratio == pytest.approx(0.6)
 
     window._apply_platform_event(
-        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=0x23)
+        PlatformEvent(PlatformEventKind.KEY_DOWN, handle, key_code=end_code, editing_code=end_edit)
     )
     assert split.split_ratio == pytest.approx(0.8)
 

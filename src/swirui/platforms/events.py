@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
+
+# Native backends express one traditional wheel notch in logical DIPs.
+WHEEL_STEP_DIP = 48.0
 
 
 class ColorScheme(StrEnum):
@@ -61,6 +64,8 @@ class PlatformEvent:
     Keyboard modifier flags are captured at native dispatch time so framework
     default actions such as Shift+Tab traversal remain backend-neutral and do
     not need to query operating-system state later in the event pipeline.
+    Cocoa Command key events carry the layout's shortcut character in
+    ``key_equivalent``. Committed text arrives on a separate TEXT_INPUT event.
     """
 
     kind: PlatformEventKind
@@ -74,9 +79,25 @@ class PlatformEvent:
     delta_y: float = 0.0
     button: PointerButton | None = None
     key_code: int | None = None
+    key_equivalent: str | None = field(default=None, kw_only=True)
     text: str | None = None
     focused: bool | None = None
     shift: bool = False
     ctrl: bool = False
     alt: bool = False
     meta: bool = False
+    # A backend may distinguish Tab before mapping its native key to key_code.
+    native_tab: bool | None = None
+    # Optional virtual-key equivalent for editors. Zero denotes an unmapped key.
+    editing_code: int | None = None
+    minimized: bool = False
+
+    @property
+    def editing_key_code(self) -> int | None:
+        """Return the key used for editing commands, independently of text insertion."""
+        return self.key_code if self.editing_code is None else self.editing_code
+
+    @property
+    def is_tab(self) -> bool:
+        """Identify Tab even when a backend's native key codes overlap its normalized code."""
+        return self.editing_key_code == 0x09 if self.native_tab is None else self.native_tab

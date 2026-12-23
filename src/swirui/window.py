@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .clipboard import ClipboardError, TextClipboard
 from .core import Component, Event, EventEmitter, EventPhase, state_transaction
+from .core.state import schedule_reactive_update
 from .platforms import (
     ColorScheme,
     DisplayInfo,
@@ -16,6 +18,7 @@ from .platforms import (
     PlatformBackend,
     PlatformEvent,
     PlatformEventKind,
+    PointerButton,
 )
 
 if TYPE_CHECKING:
@@ -34,7 +37,6 @@ _KEYBOARD_EVENTS = {
     PlatformEventKind.KEY_UP,
     PlatformEventKind.TEXT_INPUT,
 }
-_VK_TAB = 0x09
 _ESCAPE_KEY_CODES = {"win32": 0x1B, "x11": 0xFF1B, "cocoa": 0x35}
 
 
@@ -74,10 +76,14 @@ class Window(EventEmitter):
         self.scene: Scene | None = None
         self.hovered_scene_node: SceneNode | None = None
         self._hover_input: tuple[PlatformEvent, tuple[Component, ...]] | None = None
+        # Unlike hover, a hit can begin with a press before any pointer move.
+        self._pointer_hit: tuple[PlatformEvent, tuple[Component, ...]] | None = None
         self._tooltip_escape_held = False
         self.focused_component: Component | None = None
         self.pointer_capture_component: Component | None = None
+        self._pointer_press: Component | None = None
         self.visible = False
+        self.minimized = False
         self.closed = False
         self.focused = False
         self.native_handle: NativeWindowHandle | None = None
@@ -112,6 +118,21 @@ class Window(EventEmitter):
             with state_transaction():
                 self.emit("_text_metrics_changed")
                 self.root.invalidate(reason="text_editing_geometry")
+
+    def choose_open_file(self, *, extension: str = "", title: str = "Open") -> Path | None:
+        """Choose one existing file in the owned Windows dialog, or None on cancel.
+
+        Supply a bare extension such as ``json`` for an initial file filter.
+        The caller reads and validates the file. Unsupported backends raise
+        NotImplementedError.
+        """
+        if (extension and not extension.isalnum()) or "\0" in title:
+            raise ValueError("Use a bare alphanumeric extension and a title without NULs.")
+        choose = getattr(self._platform_backend, "choose_open_file", None)
+        if self.native_handle is None or not callable(choose):
+            raise NotImplementedError("This window has no native Open dialog.")
+        source: Path | None = choose(self.native_handle, extension, title)
+        return source
 
     def choose_save_file(self, suggested_name: str, *, title: str = "Save As") -> Path | None:
         """Choose a destination in the owned Windows dialog. Cancel returns None.
@@ -191,27 +212,39 @@ class Window(EventEmitter):
         return self
 
     def set_scene(self, scene: Scene | None, *, retain_hover: bool = False) -> Window:
-        """Attach a scene. Retained rebuilds can preserve the hovered control by key."""
+        """Attach a scene, keeping hover if the pointer still hits the same control."""
 
         old_scene = self.scene
         self.scene = scene
         previous = self.hovered_scene_node
+        pointer = self._pointer_hit
+        path = self._pointer_hit_path(pointer[0]) if retain_hover and pointer else ()
+        hit = self._component_path_for_scene_target(path[-1]) if path else ()
+        self._pointer_hit = (pointer[0], hit) if path and pointer else None
         if previous is not None:
-            replacement = None
-            if retain_hover and scene is not None:
-                replacement = next((node for node in scene.walk()
-                                    if node.hit_testable and node.key == previous.key), None)
-            if (replacement is not None and self._hover_input is not None
-                    and self._component_path_for_scene_target(replacement) == self._hover_input[1]):
-                self.hovered_scene_node = replacement
+            hover = self._hover_input
+            if hover is not None and path and path[-1].key == previous.key and hit == hover[1]:
+                self.hovered_scene_node = path[-1]
             else:
                 self._clear_hover()
+        if (self.scene is scene and pointer is not None and self._pointer_press is not None
+                and (not hit or hit[-1] is not self._pointer_press)):
+            self._cancel_pointer_press()
         if self.scene is scene:  # A leave handler can cause another rebuild.
             self.emit("scene_changed", old_scene=old_scene, scene=scene)
         return self
 
+    def can_focus(self, component: Component | None) -> bool:
+        """Return whether a component can receive logical keyboard focus in this window."""
+
+        return component is not None and self._component_is_focus_candidate(component)
+
     def focus_component(
-        self, component: Component | None, *, preserve_selection: bool = False
+        self,
+        component: Component | None,
+        *,
+        preserve_selection: bool = False,
+        preserve_edit: bool = False,
     ) -> None:
         """Move logical keyboard focus to a focusable component in this window.
 
@@ -219,26 +252,28 @@ class Window(EventEmitter):
         Keyboard and text-input platform events are routed through the focused
         component's ancestry using capture → target → bubble phases.
         Set preserve_selection to retain a text field's selection across this move.
+        Set preserve_edit to keep a DataGrid cell's uncommitted draft during the move.
         """
 
         if component is self.focused_component:
             return
         if component is not None:
-            if not self._component_belongs_to(self.root, component):
+            component_path = self._component_path_for_component(component)
+            if not component_path or any(
+                not any(sibling is child for sibling in parent.children)
+                for parent, child in pairwise(component_path)
+            ):
                 raise ValueError("Focused component must belong to the window root tree.")
             if not component.focusable:
                 raise ValueError("Focused component must be focusable.")
-            component_path = self._component_path_for_component(component)
-            if not component_path or any(
-                not item.enabled or not item.visible for item in component_path
-            ):
+            if any(not item.enabled or not item.visible for item in component_path):
                 raise ValueError("Focused component and its ancestors must be enabled and visible.")
 
         old_component = self.focused_component
         self.focused_component = component
         if old_component is not None:
             old_component.emit("focus_lost", window=self, related_target=component,
-                               preserve_selection=preserve_selection)
+                               preserve_selection=preserve_selection, preserve_edit=preserve_edit)
         if component is not None:
             component.emit("focus_gained", window=self, related_target=old_component)
         self.emit(
@@ -314,12 +349,23 @@ class Window(EventEmitter):
         if self.root is None:
             self.focus_component(None)
             return None
-        candidates = [
-            component
-            for component in self.root.walk()
-            if self._component_is_focus_candidate(component)
-        ]
-        return self._advance_focus(candidates, reverse=reverse)
+        return self._advance_focus(self._focus_candidates(self.root), reverse=reverse)
+
+    def _focus_candidates(self, scope: Component, *, include_scope: bool = True) -> list[Component]:
+        """Collect eligible components in tree order, skipping whole inactive subtrees."""
+        path = self._component_path_for_component(scope)
+        if not path or any(not item.visible or not item.enabled for item in path):
+            return []
+        pending = [scope] if include_scope else list(reversed(scope.children))
+        candidates = []
+        while pending:
+            item = pending.pop()
+            if not item.visible or not item.enabled:
+                continue
+            if item.focusable:
+                candidates.append(item)
+            pending.extend(reversed(item.children))
+        return candidates
 
     def _advance_focus(self, candidates: list[Component], *, reverse: bool,
                        fallback: Component | None = None) -> Component | None:
@@ -342,12 +388,23 @@ class Window(EventEmitter):
             next_component = stops[-1] if reverse else stops[0]
         else:
             if current._step_keyboard_focus(reverse=reverse, entering=False):
+                self._request_keyboard_focus_reveal(current)
                 return current
             current_index = stops.index(entries[current_slot])
             next_component = stops[(current_index + step) % len(stops)]
         next_component._step_keyboard_focus(reverse=reverse, entering=True)
         self.focus_component(next_component)
+        self._request_keyboard_focus_reveal(next_component)
         return next_component
+
+    def _request_keyboard_focus_reveal(self, target: Component) -> None:
+        def reveal_if_current() -> None:
+            if self.focused_component is target and self._component_is_focus_candidate(target):
+                self.emit("scroll_into_view_requested", component=target)
+
+        # Focus and selection handlers can move the control or redirect focus.
+        # Use the settled layout when the move is part of a state transaction.
+        schedule_reactive_update((id(self), id(target)), reveal_if_current)
 
     def set_title(self, title: str) -> None:
         if title == self.title:
@@ -387,13 +444,29 @@ class Window(EventEmitter):
 
     def hide(self) -> None:
         if self.visible:
-            self._tooltip_escape_held = False
-            self.release_pointer_capture()
-            if self._platform_backend is not None and self.native_handle is not None:
-                self._platform_backend.hide_window(self.native_handle)
-            self.visible = False
-            self._clear_hover()
+            with state_transaction():
+                self._cancel_pending_input()
+                if self._platform_backend is not None and self.native_handle is not None:
+                    self._platform_backend.hide_window(self.native_handle)
+                self.visible = False
+                self._clear_hover()
             self.emit("hidden")
+
+    def _cancel_pointer_press(self) -> None:
+        control, self._pointer_press = self._pointer_press, None
+        if control is not None:
+            control.emit("_cancel_press", window=self, pointer_only=True)
+
+    def _cancel_pending_input(self) -> None:
+        self._tooltip_escape_held = False
+        self._pointer_hit = None
+        self.release_pointer_capture()
+        # A key or pointer may be released in another window. Keep logical
+        # focus intact so editors retain their selection and unfinished drafts.
+        if self.focused_component is not None:
+            self.focused_component.emit("_cancel_press", window=self)
+        self._cancel_pointer_press()
+        self.emit("_cancel_press")
 
     def close(self) -> None:
         if self.closed:
@@ -438,13 +511,18 @@ class Window(EventEmitter):
         if event.kind is PlatformEventKind.RESIZE:
             if event.width is None or event.height is None:
                 return
-            width = max(round(self.physical_to_logical(event.width)), self.min_width)
-            height = max(round(self.physical_to_logical(event.height)), self.min_height)
-            if (width, height) != (self.width, self.height):
-                old_size = (self.width, self.height)
-                self.width = width
-                self.height = height
-                self.emit("resized", old_size=old_size, size=(width, height))
+            was_minimized = self.minimized
+            self.minimized = event.minimized
+            if not self.minimized:
+                width = max(round(self.physical_to_logical(event.width)), self.min_width)
+                height = max(round(self.physical_to_logical(event.height)), self.min_height)
+                if (width, height) != (self.width, self.height):
+                    old_size = (self.width, self.height)
+                    self.width = width
+                    self.height = height
+                    self.emit("resized", old_size=old_size, size=(width, height))
+            if self.minimized != was_minimized:
+                self.emit("minimized_changed", minimized=self.minimized)
             return
 
         if event.kind is PlatformEventKind.DPI_CHANGED:
@@ -460,15 +538,18 @@ class Window(EventEmitter):
         if event.kind is PlatformEventKind.FOCUS:
             focused = bool(event.focused)
             if not focused:
-                self._tooltip_escape_held = False
-                self.release_pointer_capture()
+                with state_transaction():
+                    self._cancel_pending_input()
+                    self._clear_hover()
             if focused != self.focused:
                 self.focused = focused
                 self.emit("focus_changed", focused=focused)
             return
 
         if event.kind is PlatformEventKind.POINTER_EXIT:
+            self._pointer_hit = None
             self._clear_hover(event)
+            self._cancel_pointer_press()
             self.emit(event.kind.value, event=event)
             return
 
@@ -544,14 +625,18 @@ class Window(EventEmitter):
             y=self.physical_to_logical(event.y) if event.y is not None else None,
         )
 
-    def _apply_pointer_event(self, event: PlatformEvent) -> None:
-        scene_path: tuple[SceneNode, ...] = ()
+    def _pointer_hit_path(self, event: PlatformEvent) -> tuple[SceneNode, ...]:
         if (self.scene is not None and event.x is not None and event.y is not None
                 and 0 <= event.x < self.width and 0 <= event.y < self.height):
-            scene_path = self.scene.hit_path_xy(event.x, event.y)
+            return self.scene.hit_path_xy(event.x, event.y)
+        return ()
+
+    def _apply_pointer_event(self, event: PlatformEvent) -> None:
+        scene_path = self._pointer_hit_path(event)
         scene_target = scene_path[-1] if scene_path else None
         hit_component_path = self._component_path_for_scene_target(scene_target)
         hit_component_target = hit_component_path[-1] if hit_component_path else None
+        self._pointer_hit = (event, hit_component_path) if scene_target is not None else None
 
         captured = self.pointer_capture_component
         component_path = hit_component_path
@@ -602,27 +687,45 @@ class Window(EventEmitter):
         elif event.kind is PlatformEventKind.POINTER_MOVE and scene_target is not None:
             self._hover_input = (event, hit_component_path)
 
-        routed_event = self._route_component_pointer_event(
-            event.kind.value,
-            event,
-            scene_target,
-            scene_path,
-            component_path,
-        )
-        self.emit(
-            event.kind.value,
-            event=event,
-            target=scene_target,
-            path=scene_path,
-            component_target=component_target,
-            component_path=component_path,
-            hit_component_target=hit_component_target,
-            hit_component_path=hit_component_path,
-            pointer_captured=self.pointer_capture_component is not None,
-            routed_event=routed_event,
-        )
+        # A release can change a control and clear its window-level press feedback.
+        # Publish both together, while keeping capture until dispatch has finished.
+        releasing = event.kind is PlatformEventKind.POINTER_UP
+        left_release = releasing and event.button is PointerButton.LEFT
+        with state_transaction() if releasing else nullcontext():
+            # A press can start without a prior move, so there may be no
+            # pointer_leave to cancel it. Do not redirect input like capture.
+            pressed = self._pointer_press
+            outside = pressed is not hit_component_target
+            if pressed is not None and (
+                (event.kind is PlatformEventKind.POINTER_MOVE and outside)
+                or (left_release and (outside or pressed is not component_target))
+            ):
+                self._cancel_pointer_press()
+            routed_event = self._route_component_pointer_event(
+                event.kind.value,
+                event,
+                scene_target,
+                scene_path,
+                component_path,
+            )
+            # A parent may have stopped the release before the control saw it.
+            if (left_release and routed_event is not None and routed_event.propagation_stopped
+                    and pressed is self._pointer_press):
+                self._cancel_pointer_press()
+            self.emit(
+                event.kind.value,
+                event=event,
+                target=scene_target,
+                path=scene_path,
+                component_target=component_target,
+                component_path=component_path,
+                hit_component_target=hit_component_target,
+                hit_component_path=hit_component_path,
+                pointer_captured=self.pointer_capture_component is not None,
+                routed_event=routed_event,
+            )
 
-        if event.kind is PlatformEventKind.POINTER_UP:
+        if releasing:
             self.release_pointer_capture()
 
     def _clear_hover(self, event: PlatformEvent | None = None) -> None:
@@ -671,6 +774,16 @@ class Window(EventEmitter):
             event,
             component_path,
         )
+        if (
+            event.kind is PlatformEventKind.KEY_UP
+            and event.key_code is not None
+            and routed_event is not None
+            and routed_event.propagation_stopped
+            and component_target is not None
+        ):
+            # Capture may swallow the release. Disarm that key without clicking
+            # or interrupting a separate pointer gesture on the same control.
+            component_target.emit("_cancel_press", window=self, released_key=event.key_code)
         window_event = self.emit(
             event.kind.value,
             event=event,
@@ -681,7 +794,7 @@ class Window(EventEmitter):
 
         is_tab_traversal = (
             event.kind is PlatformEventKind.KEY_DOWN
-            and event.key_code == _VK_TAB
+            and event.is_tab
             and not event.ctrl
             and not event.alt
             and not event.meta
@@ -711,7 +824,7 @@ class Window(EventEmitter):
 
         if self.root is None or scene_target is None:
             return ()
-        target = self.root.find(scene_target.key)
+        target = self.root.find(scene_target.pointer_target_key or scene_target.key)
         return self._component_path_for_component(target)
 
     def _component_path_for_component(
@@ -879,9 +992,11 @@ class Window(EventEmitter):
             return
         self.release_pointer_capture()
         self.focus_component(None)
+        self._cancel_pointer_press()
         self.visible = False
         self.focused = False
         self.closed = True
+        self._pointer_hit = None
         self._clear_hover()
         self.emit("closed")
 

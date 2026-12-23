@@ -7,12 +7,15 @@ process-wide state. Existing explicit color overrides continue to take priority.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from functools import lru_cache
 from typing import Literal
 
-from .rendering.geometry import Color
+from .card_lighting import CardLighting
+from .rendering.geometry import Color, linear_contrast_ratio
+from .rendering.gradients import LinearGradient
 from .surface_style import SurfaceStyle
 
 ColorRole = Literal[
@@ -44,6 +47,124 @@ class ButtonVariant(StrEnum):
     GHOST = "ghost"
 
 
+def _style_number(name: str, value: float) -> float:
+    if type(value) not in (int, float):
+        raise TypeError(f"ButtonStyle {name} must be a number.")
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"ButtonStyle {name} is too large.") from error
+    if not math.isfinite(number):
+        raise ValueError(f"ButtonStyle {name} must be finite.")
+    return number
+
+
+@lru_cache(maxsize=128)
+def _button_gradient(colors: tuple[str, ...], angle: float,
+                     offsets: tuple[float, ...] | None) -> LinearGradient:
+    return LinearGradient.from_srgb_hex(*colors, angle=angle, offsets=offsets)
+
+
+@dataclass(frozen=True, slots=True)
+class ButtonStyle:
+    """Reusable primary button finish. Empty colors keep the theme's solid accent."""
+
+    colors: tuple[str, ...] = ()
+    offsets: tuple[float, ...] | None = None
+    angle: float = 0.0
+    gloss: float = 0.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.colors, (tuple, list)):
+            raise TypeError("ButtonStyle colors must be a sequence of hex swatches.")
+        if self.colors and not 2 <= len(self.colors) <= 32:
+            raise ValueError("ButtonStyle requires either no colors or 2 to 32 colors.")
+        if any(not isinstance(c, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", c)
+               for c in self.colors):
+            raise ValueError("ButtonStyle colors must be #RRGGBB or #RRGGBBAA.")
+        object.__setattr__(self, "colors", tuple(self.colors))
+        object.__setattr__(self, "angle", _style_number("angle", self.angle))
+        gloss = _style_number("gloss", self.gloss)
+        if not 0 <= gloss <= 1:
+            raise ValueError("ButtonStyle gloss must be between 0 and 1.")
+        object.__setattr__(self, "gloss", gloss)
+        if self.offsets is not None:
+            if not isinstance(self.offsets, (tuple, list)):
+                raise TypeError("ButtonStyle offsets must be a sequence or None.")
+            if not self.colors or len(self.offsets) != len(self.colors):
+                raise ValueError("ButtonStyle needs one offset per gradient color.")
+            offsets = tuple(_style_number("offset", value) for value in self.offsets)
+            object.__setattr__(self, "offsets", offsets)
+        if self.colors:
+            # Check stop order and bounds while loading, before a widget uses this style.
+            _button_gradient(self.colors, self.angle, self.offsets)
+
+    @property
+    def gradient(self) -> LinearGradient | None:
+        """Resolved linear-light paint shared across instances of the style."""
+        return _button_gradient(self.colors, self.angle, self.offsets) if self.colors else None
+
+    def with_text_contrast(self, minimum: float = 4.5) -> ButtonStyle:
+        """Adjust opaque stops for one black or white label across the resting gradient.
+
+        Keep passing swatches verbatim. Try both inks and prefer the smaller
+        total squared change in sRGB bytes, choosing black text on a tie.
+        A solid accent or translucent stop requires a known background.
+        """
+        minimum = _style_number("minimum", minimum)
+        if not 1 <= minimum <= 21:
+            raise ValueError("ButtonStyle minimum must be between 1 and 21.")
+        gradient = self.gradient
+        if gradient is None or any(stop.color.a != 1 for stop in gradient.stops):
+            raise ValueError("ButtonStyle text contrast requires an opaque gradient.")
+
+        black, white = Color(0, 0, 0), Color(1, 1, 1)
+        stops = gradient.stops
+        if any(all(linear_contrast_ratio(ink, s.color) >= minimum for s in stops)
+               for ink in (black, white)):
+            return self
+
+        def candidate(ink: Color, target: Color) -> tuple[int, tuple[str, ...]]:
+            result = []
+            cost = 0
+            for original, stop in zip(self.colors, stops, strict=True):
+                if linear_contrast_ratio(ink, stop.color) >= minimum:
+                    result.append(original)
+                    continue
+                best = _adjust_swatch(stop.color, target, ink, minimum)
+                result.append(best + original[7:])
+                before, after = bytes.fromhex(original[1:7]), bytes.fromhex(best[1:])
+                cost += sum((a - b) ** 2 for a, b in zip(before, after, strict=True))
+            return cost, tuple(result)
+
+        _, colors = min(candidate(black, white), candidate(white, black), key=lambda pair: pair[0])
+        return replace(self, colors=colors)
+
+
+def _adjust_swatch(color: Color, target: Color, ink: Color, minimum: float) -> str:
+    # Lift in the same RGB proportions until the strongest channel saturates.
+    # Only mix toward white when that still leaves the label too dark.
+    peak = max(color.r, color.g, color.b)
+    if target.r == 1 and 0 < peak < 1:
+        bright = Color(color.r / peak, color.g / peak, color.b / peak)
+        if linear_contrast_ratio(ink, Color.from_srgb_hex(bright.to_srgb_hex())) >= minimum:
+            target = bright
+        else:
+            color = bright
+    # An exact luminance cutoff can round to the wrong side. Check every
+    # candidate after encoding to the 8-bit swatch stored in the theme.
+    low, high = 0.0, 1.0
+    best = target.to_srgb_hex()
+    for _ in range(16):
+        amount = (low + high) / 2
+        code = _mix(color, target, amount).to_srgb_hex()
+        if linear_contrast_ratio(ink, Color.from_srgb_hex(code)) >= minimum:
+            high, best = amount, code
+        else:
+            low = amount
+    return best
+
+
 @dataclass(frozen=True, slots=True)
 class Palette:
     """Authored sRGB swatches for the Midnight visual system."""
@@ -69,20 +190,20 @@ class Palette:
     error: str = "#FF99AC"
 
     def __post_init__(self) -> None:
-        for item in fields(self):
+        for item in fields(Palette):
             Color.from_hex(getattr(self, item.name))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _FramePalette(Palette):
+    """Transient (role, guarded ink, original paint) entries outside the package schema."""
+
+    decorations: tuple[tuple[ColorRole, str, str], ...]
 
 
 @lru_cache(maxsize=256)
 def _swatch(value: str, linear: bool) -> Color:
-    color = Color.from_hex(value)
-    if not linear:
-        return color
-
-    def channel(value: float) -> float:
-        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-
-    return Color(channel(color.r), channel(color.g), channel(color.b), color.a)
+    return Color.from_srgb_hex(value) if linear else Color.from_hex(value)
 
 
 def _hex(color: Color) -> str:
@@ -124,8 +245,14 @@ class Theme:
     reduced_motion: bool = False
     monospace_family: str = "Cascadia Mono"
     surface_style: SurfaceStyle | None = None
+    button_style: ButtonStyle | None = None
+    card_lighting: CardLighting | None = None
 
     def __post_init__(self) -> None:
+        if self.card_lighting is not None and not isinstance(self.card_lighting, CardLighting):
+            raise TypeError("Theme card_lighting must be a CardLighting or None.")
+        if self.button_style is not None and not isinstance(self.button_style, ButtonStyle):
+            raise TypeError("Theme button_style must be a ButtonStyle or None.")
         if self.surface_style is not None and not isinstance(self.surface_style, SurfaceStyle):
             raise TypeError("Theme surface_style must be a SurfaceStyle or None.")
         if not self.font_family.strip():
@@ -139,6 +266,18 @@ class Theme:
 
     def surface_color(self, role: ColorRole) -> Color:
         return _swatch(getattr(self.palette, role), True)
+
+    def decorative_color(self, role: ColorRole) -> Color:
+        """Linear paint for decoration, unaffected by animated text contrast.
+
+        Use for nonessential details such as a gradient or a glow. Text and
+        meaningful foregrounds should keep the ordinary guarded palette.
+        """
+        if isinstance(self.palette, _FramePalette):
+            for name, ink, paint in self.palette.decorations:
+                if name == role and getattr(self.palette, role) == ink:
+                    return _swatch(paint, True)
+        return self.surface_color(role)
 
     def text_color(self, role: ColorRole) -> Color:
         return _swatch(getattr(self.palette, role), False)
@@ -177,6 +316,17 @@ class Theme:
             on_accent=_hex(foreground), focus=focus,
             selection=_hex(_mix(canvas, accent, .24)),
         ))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _MaterialFrame(Theme):
+    """In-flight overlay for a glass/acrylic blend, outside the package schema."""
+
+    acrylic_amount: float
+    acrylic_samples: int
+
+    def without_overlay(self) -> Theme:
+        return Theme(**{item.name: getattr(self, item.name) for item in fields(Theme)})
 
 
 DEFAULT_THEME = Theme()

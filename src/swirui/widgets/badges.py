@@ -178,6 +178,8 @@ class Badge(Widget):
 class Chip(Button):
     """Keyboard-accessible selectable chip with retained button interaction semantics."""
 
+    _uses_button_style = False
+
     def __init__(
         self,
         text: str,

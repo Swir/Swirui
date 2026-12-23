@@ -1,5 +1,10 @@
+import ctypes
 import sys
 import time
+from ctypes import wintypes
+from dataclasses import astuple
+from pathlib import Path
+from runpy import run_path
 
 import pytest
 
@@ -13,6 +18,49 @@ def _isolated_backend() -> Win32PlatformBackend:
     backend = Win32PlatformBackend()
     backend._class_name = f"SwirUI.InteractiveCharts.{id(backend):x}"
     return backend
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires a Win32 window and wgpu")
+def test_demo_zoom_matches_one_notch_sent_in_four_wheel_messages(monkeypatch) -> None:
+    def exercise(app):
+        try:
+            window = app.windows[0]
+            chart = window.root
+            plot = chart.plot_bounds
+            renderer = app.renderer
+            assert isinstance(renderer, WgpuRenderer) and renderer.persistent_context_count == 1
+            hwnd = window.native_handle.value
+            point = wintypes.POINT(round((plot.x + .75 * plot.width) * window.scale),
+                                   round((plot.y + .25 * plot.height) * window.scale))
+            user32 = app.platform_backend._user32
+            user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+            user32.ClientToScreen.restype = wintypes.BOOL
+            assert user32.ClientToScreen(hwnd, ctypes.byref(point))
+            location = ((point.y & 0xFFFF) << 16) | (point.x & 0xFFFF)
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
+                                           ctypes.c_ssize_t]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+
+            def wheel(delta):
+                user32.SendMessageW(hwnd, 0x020A, (delta & 0xFFFF) << 16, location)
+                app.process_events()
+
+            wheel(120)
+            assert chart.zoom_level == pytest.approx(1.25)
+            target = chart.viewport
+            chart.reset_zoom()
+            for _ in range(4):
+                wheel(30)
+            assert chart.zoom_level == pytest.approx(1.25)
+            assert astuple(chart.viewport) == pytest.approx(astuple(target))
+            wheel(-120)
+            assert chart.zoom_level == 1.0
+        finally:
+            app.stop()
+
+    monkeypatch.setattr(App, "run", exercise)
+    run_path(str(Path(__file__).resolve().parents[1] / "examples/interactive_charts_demo.py"),
+             run_name="__main__")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Interactive chart smoke requires Windows")

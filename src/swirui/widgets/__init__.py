@@ -8,6 +8,7 @@ from .advanced_charts import (
     ScatterPoint,
     ScatterSeries,
 )
+from .angle_dial import AngleDial
 from .autocomplete import Autocomplete, AutocompleteProvider
 from .badges import Badge, Chip
 from .bar_chart import BarChart
@@ -17,6 +18,9 @@ from .camera_view import CameraView
 from .charts import ChartPoint, ChartSelection, ChartSeries, ChartViewport
 from .code_editor import CodeEditor
 from .color_picker import ColorChannel, ColorPicker
+from .color_plane import ColorPlane
+from .color_swatch import ColorSwatch
+from .color_wheel import ColorWheel
 from .command_surfaces import CommandItem, MenuBar, Ribbon, RibbonGroup, Toolbar
 from .context_commands import CommandPalette, ContextMenu
 from .data_grid import DataGridColumn
@@ -25,6 +29,7 @@ from .date_time import Calendar, DatePicker, TimePicker
 from .docking import DockPane, DockPosition, DockWorkspace
 from .expander import Accordion, Expander
 from .file_picker import FileFilter, FilePicker, FilePickerEntry, FolderPicker
+from .gradient_editor import GradientEditor
 from .image import Image, ImageFit
 from .input import Input, PasswordInput, TextArea
 from .layout import (
@@ -56,6 +61,7 @@ from .particles import ParticleField, ParticleSample
 from .progress import ProgressBar, ProgressRing
 from .property_grid import Inspector, PropertyEditorKind, PropertyGrid, PropertyItem
 from .radial_chart import DonutChart, PieChart
+from .radial_slider import RadialSlider
 from .responsive import (
     LayoutDirection,
     ResponsiveBreakpoints,
@@ -72,6 +78,8 @@ from .runtime import (
 )
 from .scroll_runtime import WidgetRuntime, mount
 from .scroll_view_routed import ScrollView
+from .segmented import SegmentedControl
+from .silk_loop import SilkLoop
 from .silk_ribbon import SilkRibbon
 from .slider import RangeSlider, Slider
 from .specialized_charts import (
@@ -88,6 +96,7 @@ from .surfaces import Card, Frame, GlassCard, Panel
 from .tabs import TabItem, Tabs
 from .terminal import Terminal
 from .text import Label, Text
+from .theme_picker import ThemePicker
 from .theme_surface import ThemeSurface
 from .timeline import Timeline, TimelineItem, TimelineOrientation
 from .toggle import Checkbox, RadioButton, Switch
@@ -97,10 +106,12 @@ from .video_player import VideoPlayer
 from .waveform import Waveform, WaveformEnvelope, waveform_envelope_pcm16
 
 __all__ = [
+    "ThemePicker",
     "ThemeSurface",
     "Accordion",
     "AdaptiveNavigation",
     "AdaptiveNavigationSpec",
+    "AngleDial",
     "AreaChart",
     "Autocomplete",
     "AutocompleteProvider",
@@ -121,6 +132,9 @@ __all__ = [
     "CodeEditor",
     "ColorChannel",
     "ColorPicker",
+    "ColorPlane",
+    "ColorSwatch",
+    "ColorWheel",
     "Column",
     "CommandItem",
     "CommandPalette",
@@ -149,6 +163,7 @@ __all__ = [
     "Frame",
     "GaugeChart",
     "GlassCard",
+    "GradientEditor",
     "Grid",
     "HeatmapCell",
     "HeatmapChart",
@@ -187,6 +202,7 @@ __all__ = [
     "PropertyGrid",
     "PropertyItem",
     "RadarChart",
+    "RadialSlider",
     "RadioButton",
     "RangeSlider",
     "ResponsiveBreakpoints",
@@ -203,7 +219,9 @@ __all__ = [
     "SceneLayoutPreparer",
     "SceneRenderable",
     "ScrollView",
+    "SegmentedControl",
     "Sidebar",
+    "SilkLoop",
     "SilkRibbon",
     "Slider",
     "SpectrumVisualizer",

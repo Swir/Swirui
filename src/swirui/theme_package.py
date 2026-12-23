@@ -8,19 +8,26 @@ import os
 import re
 import tempfile
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, fields
+from copy import copy
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import cast
 
+from .card_lighting import CardLighting
 from .surface_style import SurfaceStyle
-from .theme import Palette, Theme
+from .theme import ButtonStyle, Palette, Theme
 
 _MAX_BYTES = 256 * 1024
 _FORMAT = "swirui.theme-package"
 _PALETTE_FIELDS = {item.name for item in fields(Palette)}
-_THEME_FIELDS = {item.name for item in fields(Theme)} - {"surface_style"}
+_THEME_FIELDS = {item.name for item in fields(Theme)} - {
+    "surface_style", "button_style", "card_lighting",
+}
+_LIGHTING_FIELDS = {item.name for item in fields(CardLighting)}
+_BUTTON_FIELDS = {item.name for item in fields(ButtonStyle)}
 _SURFACE_FIELDS = {item.name for item in fields(SurfaceStyle)}
+_V2_SURFACE_FIELDS = _SURFACE_FIELDS - {"reflection"}
 _PACKAGE_FIELDS = {
     "format", "format_version", "name", "version", "author", "description",
     "default_theme", "themes",
@@ -48,29 +55,59 @@ def _object(value: object, label: str, expected: set[str] | None = None) -> dict
     return cast(dict[str, object], value)
 
 
-def _theme_document(theme: Theme, *, styled: bool = True) -> dict[str, object]:
+def _theme_document(theme: Theme, *, format_version: int = 5) -> dict[str, object]:
     if not isinstance(theme, Theme) or not isinstance(theme.palette, Palette):
         raise ValueError("Each package variant must be a Theme with a Palette.")
     document = {
         item.name: ({p.name: getattr(theme.palette, p.name) for p in fields(Palette)}
                     if item.name == "palette" else getattr(theme, item.name))
-        for item in fields(Theme) if item.name != "surface_style"
+        for item in fields(Theme) if item.name in _THEME_FIELDS
     }
-    if styled:
-        document["surface_style"] = (
-            asdict(theme.surface_style) if theme.surface_style is not None else None
-        )
+    if format_version >= 2:
+        style = asdict(theme.surface_style) if theme.surface_style is not None else None
+        if format_version == 2 and style is not None:
+            del style["reflection"]
+        document["surface_style"] = style
+    if format_version >= 4:
+        button = theme.button_style
+        document["button_style"] = asdict(button) if button is not None else None
+    if format_version >= 5:
+        lighting = theme.card_lighting
+        document["card_lighting"] = asdict(lighting) if lighting is not None else None
     return document
 
 
-def _parse_theme(value: object, *, styled: bool = True) -> Theme:
-    data = _object(value, "Theme", _THEME_FIELDS | ({"surface_style"} if styled else set()))
+def _parse_theme(value: object, *, format_version: int = 5) -> Theme:
+    expected = _THEME_FIELDS if format_version == 1 else _THEME_FIELDS | {"surface_style"}
+    if format_version >= 4:
+        expected = expected | {"button_style"}
+    if format_version >= 5:
+        expected = expected | {"card_lighting"}
+    data = _object(value, "Theme", expected)
     surface = data.get("surface_style")
     surface_style = None
     if surface is not None:
-        surface_data = _object(surface, "SurfaceStyle", _SURFACE_FIELDS)
+        tokens = _V2_SURFACE_FIELDS if format_version == 2 else _SURFACE_FIELDS
+        surface_data = _object(surface, "SurfaceStyle", tokens)
         # Constructor checks every field's type, range and finite representation.
         surface_style = SurfaceStyle(**surface_data)  # type: ignore[arg-type]
+    button = data.get("button_style")
+    button_style = None
+    if button is not None:
+        button_data = _object(button, "ButtonStyle", _BUTTON_FIELDS)
+        # ButtonStyle validates JSON arrays before freezing them as tuples.
+        try:
+            button_style = ButtonStyle(**button_data)  # type: ignore[arg-type]
+        except (TypeError, OverflowError) as error:
+            raise ValueError("Invalid ButtonStyle tokens.") from error
+    lighting = data.get("card_lighting")
+    card_lighting = None
+    if lighting is not None:
+        lighting_data = _object(lighting, "CardLighting", _LIGHTING_FIELDS)
+        try:
+            card_lighting = CardLighting(**lighting_data)  # type: ignore[arg-type]
+        except (TypeError, OverflowError) as error:
+            raise ValueError("Invalid CardLighting tokens.") from error
     palette = _object(data["palette"], "Palette", _PALETTE_FIELDS)
     colors: dict[str, str] = {}
     for role, swatch in palette.items():
@@ -100,6 +137,8 @@ def _parse_theme(value: object, *, styled: bool = True) -> Theme:
         control_radius=numbers["control_radius"], motion_duration=numbers["motion_duration"],
         reduced_motion=reduced,
         surface_style=surface_style,
+        button_style=button_style,
+        card_lighting=card_lighting,
     )
 
 
@@ -122,8 +161,9 @@ class ThemePackage:
 
     Packages contain complete palettes and tokens, not code, imports, paths or
     font binaries. Apply a loaded variant through ``component.theme``. JSON
-    Format 1 preserves basic themes; format 2 adds optional surface styles.
-    Both versions are strict so unsupported tokens cannot be silently lost.
+    format 1 preserves basic themes, format 2 adds surface styles, format 3
+    adds reflection, format 4 adds button styles and format 5 adds card
+    lighting. Exports use the oldest format that preserves every variant.
     """
 
     name: str
@@ -155,15 +195,45 @@ class ThemePackage:
         """The default variant, ready to assign to a component."""
         return self.themes[self.default_theme]
 
+    def with_variant(self, key: str, theme: Theme) -> ThemePackage:
+        """Replace an existing variant, keeping the default key and all metadata.
+
+        Only the new theme needs package validation during live editing.
+        An unknown key raises KeyError. Use the constructor to add or remove keys.
+        """
+        if self.themes[key] is theme:
+            return self
+        variants = dict(self.themes)
+        variants[key] = theme
+        if type(self) is not ThemePackage:
+            # A derived package may impose additional invariants.
+            return replace(self, themes=variants)
+        _parse_theme(_theme_document(theme))
+        # Every other field belongs to this already validated frozen snapshot.
+        edited = copy(self)
+        object.__setattr__(edited, "themes", MappingProxyType(variants))
+        return edited
+
     def dumps(self) -> str:
         """Return deterministic UTF-8-compatible JSON, including all tokens."""
-        styled = any(theme.surface_style is not None for theme in self.themes.values())
+        format_version = 1
+        for theme in self.themes.values():
+            if theme.card_lighting is not None:
+                format_version = 5
+                break
+            if theme.button_style is not None:
+                format_version = 4
+            if theme.surface_style is not None:
+                format_version = max(format_version, 3 if theme.surface_style.reflection else 2)
         document = {
-            "format": _FORMAT, "format_version": 2 if styled else 1, "name": self.name,
+            "format": _FORMAT, "format_version": format_version, "name": self.name,
             "version": self.version, "author": self.author, "description": self.description,
             "default_theme": self.default_theme,
-            "themes": {key: _theme_document(_parse_theme(_theme_document(theme)), styled=styled)
-                       for key, theme in self.themes.items()},
+            "themes": {
+                key: _theme_document(_parse_theme(_theme_document(theme)),
+                                     format_version=format_version)
+                for key, theme in self.themes.items()
+            },
         }
         result = json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         if len(result.encode("utf-8")) > _MAX_BYTES:
@@ -185,16 +255,17 @@ class ThemePackage:
                 "Theme package contains invalid Unicode or excessive nesting."
             ) from error
         data = _object(parsed, "Theme package", _PACKAGE_FIELDS)
-        if data["format"] != _FORMAT or type(data["format_version"]) is not int:
+        format_version = data["format_version"]
+        if data["format"] != _FORMAT or type(format_version) is not int:
             raise ValueError("Unrecognized theme-package format.")
-        if data["format_version"] not in (1, 2):
-            raise ValueError("Unsupported theme-package format_version; expected 1 or 2.")
+        if format_version not in (1, 2, 3, 4, 5):
+            raise ValueError("Unsupported theme-package format_version. Expected 1–5.")
         themes = _object(data["themes"], "Theme variants")
         if not 1 <= len(themes) <= 32:
             raise ValueError("A package must contain between 1 and 32 theme variants.")
         return cls(
             name=_string(data["name"], "Package name", 120),
-            themes={key: _parse_theme(value, styled=data["format_version"] == 2)
+            themes={key: _parse_theme(value, format_version=format_version)
                     for key, value in themes.items()},
             default_theme=_string(data["default_theme"], "Default variant", 48),
             version=_string(data["version"], "Package version", 64),

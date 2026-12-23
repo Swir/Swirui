@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from swirui.core import AccessibilityRole
 from swirui.rendering.geometry import Color, Rect, Size
@@ -11,11 +11,13 @@ from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import Theme
 
 from .base import Widget
-from .measurement import measure_line_width, measure_text_block
+from .measurement import TextAlign, measure_line_width, measure_text_block, validate_text_align
 
 if TYPE_CHECKING:
     from swirui.rendering.text_layout import TextShaper
     from swirui.window import Window
+
+VerticalAlign = Literal["top", "center", "bottom"]
 
 
 class _FittedLine(NamedTuple):
@@ -37,6 +39,8 @@ class Label(Widget):
         font_size: float = 16.0,
         min_font_size: float | None = None,
         font_family: str | None = None,
+        text_align: TextAlign = "auto",
+        vertical_align: VerticalAlign = "top",
         opacity: float = 1.0,
         z_index: int = 0,
         clip_to_bounds: bool = False,
@@ -44,6 +48,8 @@ class Label(Widget):
         accessible_description: str | None = None,
     ) -> None:
         self._text = str(text)
+        self._text_align = validate_text_align(text_align)
+        self._vertical_align = self._validate_vertical_align(vertical_align)
         self._color = color or (theme.text_color("text") if theme else Color(1.0, 1.0, 1.0, 1.0))
         self._font_size = self._validate_font_size(font_size)
         self._min_font_size = None if min_font_size is None else self._validate_font_size(
@@ -91,6 +97,36 @@ class Label(Widget):
         if self._auto_accessible_name:
             self.accessible_name = normalized
         self.invalidate(reason="text")
+
+    @property
+    def text_align(self) -> TextAlign:
+        """Physical alignment for a fitting single line. Auto leaves direction to the renderer."""
+        return self._text_align
+
+    @text_align.setter
+    def text_align(self, value: TextAlign) -> None:
+        align = validate_text_align(value)
+        if align != self._text_align:
+            self._text_align = align
+            self.invalidate(reason="text_align")
+
+    @property
+    def vertical_align(self) -> VerticalAlign:
+        """Position of the line box within the label when the text fits on one line."""
+        return self._vertical_align
+
+    @vertical_align.setter
+    def vertical_align(self, value: VerticalAlign) -> None:
+        align = self._validate_vertical_align(value)
+        if align != self._vertical_align:
+            self._vertical_align = align
+            self.invalidate(reason="text_align")
+
+    @staticmethod
+    def _validate_vertical_align(value: VerticalAlign) -> VerticalAlign:
+        if value not in ("top", "center", "bottom"):
+            raise ValueError("vertical_align must be top, center or bottom.")
+        return value
 
     @property
     def color(self) -> Color:
@@ -158,20 +194,22 @@ class Label(Widget):
             max(self.preferred_size.height, measured.height),
         )
 
-    def _fit_line(self, width: float) -> _FittedLine | None:
+    def _fit_line(self, width: float, *, align: bool = False) -> _FittedLine | None:
         """Measure a single-line caption once per width, font and device scale."""
-        if self.min_font_size is None or not self.text:
+        floor = self.min_font_size
+        if (floor is None and not align) or not self.text:
             return None
         window = self.mounted_window
         shaper = window._text_shaper if window else None
         scale = window.scale if window else 1.0
-        key = (self.text, self.font_family, self.font_size, self.min_font_size,
-               width, scale, shaper)
+        # Translation and alignment never affect shaping. Only fitting depends on width.
+        key = (self.text, self.font_family, self.font_size, floor,
+               width if floor is not None else None, scale, shaper)
         if key != self._fit_key:
             self._fit_result = None
             if self.text.splitlines() == [self.text]:
                 self._fit_result = self._measure_fitted_line(
-                    width, self.min_font_size, scale, shaper
+                    width, floor if floor is not None else self.font_size, scale, shaper
                 )
             self._fit_key = key
         return self._fit_result
@@ -203,19 +241,45 @@ class Label(Widget):
         self._fit_key = self._fit_result = None
         super().on_unmount(window)
 
+    def _content_bounds(self, fit: _FittedLine | None) -> Rect:
+        box = self.bounds
+        if fit is None or not 0 < fit.width <= box.width:
+            return box
+        width = box.width if self._text_align == "auto" else fit.width
+        height = box.height if self._vertical_align == "top" else min(box.height, fit.size * 1.25)
+        x, y = box.x, box.y
+        if self._text_align == "center":
+            x += (box.width - width) / 2
+        elif self._text_align == "right":
+            x += box.width - width
+        if self._vertical_align == "center":
+            y += (box.height - height) / 2
+        elif self._vertical_align == "bottom":
+            y += box.height - height
+        return Rect(x, y, width, height)
+
     def build_scene_node(self) -> SceneNode:
-        fit = self._fit_line(self.bounds.width)
-        return SceneNode(
-            key=self.key,
+        aligned = self._text_align != "auto" or self._vertical_align != "top"
+        fit = self._fit_line(self.bounds.width, align=aligned)
+        text = SceneNode(
+            key=f"{self.key}:content" if aligned else self.key,
             kind=SceneNodeKind.TEXT,
-            bounds=self.bounds,
-            opacity=self.opacity,
-            z_index=self.z_index,
+            bounds=self._content_bounds(fit) if aligned else self.bounds,
+            opacity=1.0 if aligned else self.opacity,
+            z_index=0 if aligned else self.z_index,
             fill=self.color,
             text=self.text,
             font_size=fit.size if fit else self.font_size,
             font_family=self.font_family,
-            clip_to_bounds=self.clip_to_bounds,
+            clip_to_bounds=self.clip_to_bounds and not aligned,
+            hit_testable=False,
+        )
+        if not aligned:
+            return text
+        # Keep the clip, child viewport and transform pivot on the authored box.
+        return SceneNode(
+            key=self.key, kind=SceneNodeKind.GROUP, bounds=self.bounds, children=[text],
+            opacity=self.opacity, z_index=self.z_index, clip_to_bounds=self.clip_to_bounds,
             hit_testable=False,
         )
 

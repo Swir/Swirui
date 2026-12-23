@@ -3,34 +3,111 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
-from swirui.core import AccessibilityRole, Event
-from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering.geometry import Color, CornerRadius, Rect, Size
+from swirui.animation import AnimationController, _SettlingTween, ease_out_cubic
+from swirui.core import AccessibilityRole, Event, state_transaction
+from swirui.rendering.geometry import (
+    Color,
+    CornerRadius,
+    Rect,
+    Size,
+    linear_contrast_ratio,
+    mix_linear_colors,
+)
+from swirui.rendering.gradients import GradientStop, LinearGradient, _GradientFace
 from swirui.rendering.scene import SceneNode, SceneNodeKind
 from swirui.theme import DEFAULT_THEME, ButtonVariant, Theme
 
-from .base import ThemeStyle, Widget
-from .measurement import measure_text_block
+from .base import ThemeStyle, _gradient_track_fill
+from .measurement import TextAlign, measure_text_block, validate_text_align
+from .pressable import _PressableWidget
 
 if TYPE_CHECKING:
     from swirui.window import Window
 
-ButtonTextAlign = Literal["auto", "left", "center", "right"]
+ButtonTextAlign = TextAlign
 
-_VK_RETURN = 0x0D
-_VK_SPACE = 0x20
 _DEFAULT_BACKGROUND = Color.from_hex("#087FCE")
 _DEFAULT_HOVER_BACKGROUND = Color.from_hex("#0A98F0")
 _DEFAULT_PRESSED_BACKGROUND = Color.from_hex("#0567A8")
 _DEFAULT_FOCUSED_BACKGROUND = Color.from_hex("#149FEF")
 _DEFAULT_DISABLED_BACKGROUND = Color.from_hex("#33424C")
 _DEFAULT_FOREGROUND = Color.from_hex("#F4FAFF")
+_BLACK = Color(0, 0, 0)
+_WHITE = Color(1, 1, 1)
 
 
-class Button(Widget):
+def _label_interval(
+    gradient: LinearGradient, bounds: Rect, label: Rect, scale: float,
+) -> tuple[float, float]:
+    """Project the text box onto the gradient in normalized face coordinates."""
+    start, end = gradient.start, gradient.end
+    dx, dy = end.x - start.x, end.y - start.y
+    length_sq = dx * dx + dy * dy
+    if not math.isfinite(length_sq) or length_sq == 0:
+        return 0., 1.
+    # Include both faces so a keyboard focus ring cannot switch the label color.
+    # The text clip rounds to a physical pixel. The portable path samples the
+    # midpoint of each of 64 bands, which can extend just beyond that clip.
+    size = min(bounds.width, bounds.height)
+    insets = (0., 3 * min(1., size / 8)) if size > 4 else (0.,)
+    pad = .5 / scale
+    half_band = (abs(dx) + abs(dy)) / (128 * length_sq)
+    low, high = 1., 0.
+    for inset in insets:
+        width, height = bounds.width - 2 * inset, bounds.height - 2 * inset
+        u = (label.x - bounds.x - inset + label.width / 2) / width
+        v = (label.y - bounds.y - inset + label.height / 2) / height
+        center = ((u - start.x) * dx + (v - start.y) * dy) / length_sq
+        extent = (abs(dx) * (label.width / 2 + pad) / width
+                  + abs(dy) * (label.height / 2 + pad) / height) / length_sq + half_band
+        if not math.isfinite(center) or not math.isfinite(extent):
+            return 0., 1.
+        low, high = min(low, center - extent), max(high, center + extent)
+    return max(0., low), min(1., high)
+
+
+def _gradient_ink(
+    gradient: LinearGradient, bounds: Rect, label: Rect, scale: float,
+) -> tuple[Color, float] | None:
+    """Estimate the weakest contrast under the label before hover and gloss."""
+    if any(stop.color.a < 1 for stop in gradient.stops):
+        return None  # The backdrop is unknown.
+    low, high = _label_interval(gradient, bounds, label, scale)
+    # Luminance is linear between stops. Include even a very narrow stop that
+    # a fixed sampling grid would miss.
+    colors = [gradient.color_at(low), gradient.color_at(high)]
+    colors.extend(s.color for s in gradient.stops if low < s.offset < high)
+    black = min(linear_contrast_ratio(_BLACK, c) for c in colors)
+    white = min(linear_contrast_ratio(_WHITE, c) for c in colors)
+    return (_BLACK, black) if black >= white else (_WHITE, white)
+
+
+def _lit_gradient(
+    gradient: LinearGradient, light: float, label: tuple[Color, float] | None,
+) -> LinearGradient:
+    if light == 0:
+        return gradient
+    # Keep the same ink throughout a gesture. Limit how far a legible ramp
+    # can move towards its ink before the weakest part of the label reaches 4.5:1.
+    tint = _WHITE if light > 0 else _BLACK
+    amount = abs(light) * (0.16 if light > 0 else 0.24)
+    if label and tint == label[0]:
+        contrast = label[1]
+        if contrast >= 4.5:
+            limit = (contrast - 4.5) / (contrast - 1)
+            amount = min(amount, limit / 4.5 if light > 0 else limit)
+    return LinearGradient(gradient.start, gradient.end, tuple(
+        GradientStop(s.offset, mix_linear_colors(s.color, tint.with_alpha(s.color.a), amount))
+        for s in gradient.stops
+    ))
+
+
+class Button(_PressableWidget):
     """Focusable button built on retained rectangles and native shaped text."""
+
+    _uses_button_style = True
 
     def __init__(
         self,
@@ -41,6 +118,9 @@ class Button(Widget):
         theme: Theme | None = None,
         variant: ButtonVariant | None = None,
         background: Color | None = None,
+        fill_gradient: LinearGradient | None = None,
+        gloss: float | None = None,
+        animations: AnimationController | None = None,
         hover_background: Color | None = None,
         pressed_background: Color | None = None,
         focused_background: Color | None = None,
@@ -56,6 +136,15 @@ class Button(Widget):
         accessible_name: str | None = None,
         accessible_description: str | None = None,
     ) -> None:
+        self._fill_gradient: LinearGradient | None = None
+        self._local_gradient: LinearGradient | None = None
+        self._local_gloss: float | None = None
+        self._gloss = 0.0
+        self._ink_key: tuple[Rect, Rect, float] | None = None
+        self._ink: tuple[Color, float] | None = None
+        self._animations = animations
+        self._lighting: _SettlingTween | None = None
+        self._light = 0.0
         overrides = {
             "_background": background,
             "_hover_background": hover_background,
@@ -88,7 +177,7 @@ class Button(Widget):
             foreground = foreground or theme.text_color("on_accent" if primary else "text")
         self._theme = theme
         self._text = str(text)
-        self._text_align = self._validate_text_align(text_align)
+        self._text_align = validate_text_align(text_align)
         self._label_width_key: tuple[object, ...] | None = None
         self._label_width = 0.0
         self._background = background or _DEFAULT_BACKGROUND
@@ -137,6 +226,143 @@ class Button(Widget):
             overrides,
             fallback=DEFAULT_THEME if variant is not None else None,
         )
+        if fill_gradient is not None:
+            self.fill_gradient = fill_gradient
+        if gloss is not None:
+            self.gloss = gloss
+
+    def _apply_theme_values(self, theme: Theme | None) -> None:
+        super()._apply_theme_values(theme)
+        self._resolve_face()
+
+    def _resolve_face(self) -> bool:
+        """Resolve the two independent overrides without publishing a partial theme."""
+        style = (
+            self._theme.button_style
+            if self._theme and self._uses_button_style
+            and self._variant is ButtonVariant.PRIMARY
+            and "_background" not in self._theme_overrides
+            else None
+        )
+        gradient = self._local_gradient
+        if gradient is None and style:
+            gradient = style.gradient
+        gloss = self._local_gloss
+        if gloss is None:
+            gloss = style.gloss if style else 0.0
+        if gradient == self._fill_gradient and gloss == self._gloss:
+            return False
+        was_lit = self._fill_gradient is not None or self._gloss > 0
+        if gradient != self._fill_gradient:
+            self._fill_gradient = gradient
+            self._ink_key = None
+        self._gloss = gloss
+        if was_lit != (gradient is not None or gloss > 0):
+            self._settle_light()
+        return True
+
+    @property
+    def gloss(self) -> float:
+        """Effective bevel strength. Set 0 for flat or None to inherit the theme."""
+        return self._gloss
+
+    @gloss.setter
+    def gloss(self, value: float | None) -> None:
+        strength = float(value) if value is not None else None
+        if strength is not None and not 0.0 <= strength <= 1.0:
+            raise ValueError("gloss must be between 0 and 1.")
+        self._local_gloss = strength
+        if self._resolve_face():
+            self.invalidate(reason="effect")
+
+    @property
+    def fill_gradient(self) -> LinearGradient | None:
+        """Effective gradient. Assign None to restore the theme or solid default."""
+        return self._fill_gradient
+
+    @fill_gradient.setter
+    def fill_gradient(self, value: LinearGradient | None) -> None:
+        if value is not None and not isinstance(value, LinearGradient):
+            raise TypeError("fill_gradient must be a LinearGradient or None.")
+        self._local_gradient = value
+        if self._resolve_face():
+            self.invalidate(reason="fill_gradient")
+
+    def _label_ink(self, content: Rect) -> tuple[Color, float] | None:
+        gradient = self._fill_gradient
+        if (gradient is None or "_foreground" in self._theme_overrides or not self.text
+                or not content.width or not content.height):
+            return None
+        scale = self.mounted_window.scale if self.mounted_window else 1.
+        key = self.bounds, content, scale
+        if key != self._ink_key:
+            self._ink = _gradient_ink(gradient, self.bounds, content, scale)
+            self._ink_key = key
+        return self._ink
+
+    @property
+    def gradient_label_contrast(self) -> float | None:
+        """Estimated minimum contrast for the automatic label on a resting gradient.
+
+        Includes the normal and focused text boxes, before gloss or compositing.
+        Requires an enabled button with a nonempty label and content area,
+        an opaque gradient and no explicit foreground. Otherwise returns None.
+        """
+        if not self.enabled or self._fill_gradient is None:
+            return None
+        label = self._label_ink(self._content_bounds())
+        return label[1] if label else None
+
+    def _has_solid_override(self) -> bool:
+        if self._pressed:
+            return "_pressed_background" in self._theme_overrides
+        if self._hovered:
+            return "_hover_background" in self._theme_overrides
+        return self._focused and "_focused_background" in self._theme_overrides
+
+    def _target_light(self) -> float:
+        return -1.0 if self._pressed else float(self._hovered)
+
+    def _settle_light(self) -> None:
+        previous, self._lighting = self._lighting, None
+        if previous is not None and self._animations is not None:
+            self._animations.cancel(previous)
+        self._light = self._target_light()
+
+    def _set_light(self, light: float) -> None:
+        if self._lighting is not None and light != self._light:
+            self._light = light
+            self.invalidate(reason="fill_gradient")
+
+    def _on_invalidated(self, event: Event) -> None:
+        super()._on_invalidated(event)
+        if ((self._fill_gradient is None and not self._gloss)
+                or event.data.get("component") is not self):
+            return
+        if not self.enabled or not self.visible:
+            self._settle_light()
+            return
+        end = self._target_light()
+        if end == (self._lighting.to_value if self._lighting else self._light):
+            return
+        start = self._light
+        controller = self._animations
+        theme = self._theme or DEFAULT_THEME
+        with state_transaction():
+            self._settle_light()
+            if (controller and not controller.disposed and self.mounted_window is controller.window
+                    and not theme.reduced_motion and theme.motion_duration and start != end
+                    and (self._gloss or not self._has_solid_override())):
+                self._light = start
+                duration = theme.motion_duration * (0.5 if self._pressed else 1.0)
+                self._lighting = _SettlingTween(start, end, duration, self._set_light,
+                                                easing=ease_out_cubic)
+                controller.play(self._lighting)
+
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if current and (current.reduced_motion or not current.motion_duration):
+            self._settle_light()
 
     def _button_theme_styles(self) -> dict[str, ThemeStyle]:
         primary = self._variant is ButtonVariant.PRIMARY
@@ -203,22 +429,17 @@ class Button(Widget):
 
     @text_align.setter
     def text_align(self, value: ButtonTextAlign) -> None:
-        align = self._validate_text_align(value)
+        align = validate_text_align(value)
         if align != self._text_align:
             self._text_align = align
             if align == "auto":
                 self._label_width_key = None
             self.invalidate(reason="text_align")
 
-    @staticmethod
-    def _validate_text_align(value: ButtonTextAlign) -> ButtonTextAlign:
-        if value not in ("auto", "left", "center", "right"):
-            raise ValueError("text_align must be auto, left, center or right.")
-        return value
-
     def on_unmount(self, window: Window) -> None:
         self._label_width_key = None
         super().on_unmount(window)
+        self._settle_light()
 
     @property
     def hovered(self) -> bool:
@@ -247,54 +468,83 @@ class Button(Widget):
         )
 
     def build_scene_node(self) -> SceneNode:
+        background = self._current_background()
+        gloss = self._gloss if self.enabled else 0.0
+        content_bounds = self._content_bounds()
+        gradient = None
+        label = None
+        if self._fill_gradient is not None and self.enabled and not self._has_solid_override():
+            label = self._label_ink(content_bounds)
+            gradient = _lit_gradient(self._fill_gradient, self._light, label)
         node = SceneNode(
             key=self.key,
             kind=SceneNodeKind.RECTANGLE,
             bounds=self.bounds,
             opacity=self.opacity,
             z_index=self.z_index,
-            fill=self._current_background(),
+            fill=None if gradient or gloss else background,
             corner_radius=CornerRadius.uniform(self._corner_radius),
             clip_to_bounds=True,
             hit_testable=self.enabled,
         )
-        content_bounds = self._content_bounds()
+        theme = self._theme or (DEFAULT_THEME if self._fill_gradient or gloss else None)
+        face = self.bounds
+        radius = self._corner_radius
+        suffix = "face"
         if (
-            self._theme
+            theme
             and self.focused
             and self.enabled
             and min(self.bounds.width, self.bounds.height) > 4
         ):
-            node.fill = self._theme.surface_color("focus")
-            node.add(
-                SceneNode(
-                    key=f"{self.key}:focus-surface",
-                    kind=SceneNodeKind.RECTANGLE,
-                    bounds=Rect(
-                        self.bounds.x + 2,
-                        self.bounds.y + 2,
-                        self.bounds.width - 4,
-                        self.bounds.height - 4,
-                    ),
-                    fill=self._current_background(),
-                    corner_radius=CornerRadius.uniform(max(0, self._corner_radius - 2)),
-                    hit_testable=False,
-                    z_index=-1,
+            node.fill = theme.surface_color("focus")
+            # Several palettes share a color for focus and hover. Separate
+            # the ring from the face even when the pointer is over the button.
+            unit = min(1.0, min(self.bounds.width, self.bounds.height) / 8)
+            def inset(distance: float) -> Rect:
+                return Rect(self.bounds.x + distance, self.bounds.y + distance,
+                            self.bounds.width - 2 * distance, self.bounds.height - 2 * distance)
+
+            node.add(SceneNode(
+                f"{self.key}:focus-gap", SceneNodeKind.RECTANGLE, inset(2 * unit),
+                fill=theme.surface_color("canvas"), hit_testable=False, z_index=-2,
+                corner_radius=CornerRadius.uniform(max(0, radius - 2 * unit)),
+            ))
+            face = inset(3 * unit)
+            radius = max(0, radius - 3 * unit)
+            suffix = "focus-surface"
+            if gradient is None and not gloss:
+                node.add(SceneNode(
+                    f"{self.key}:{suffix}", SceneNodeKind.RECTANGLE, face,
+                    fill=background, hit_testable=False, z_index=-1,
+                    corner_radius=CornerRadius.uniform(radius),
+                ))
+        if (gradient or gloss) and face.width > 0 and face.height > 0:
+            face_key = f"{self.key}:{suffix}"
+            corners = CornerRadius.uniform(radius)
+            if gradient is not None:
+                paint = _gradient_track_fill(gradient, face_key, face, face, corners,
+                                             gloss=gloss, light=self._light)
+                paint.z_index = -1
+            else:
+                paint = _GradientFace(
+                    face_key, SceneNodeKind.RECTANGLE, face, fill=background,
+                    hit_testable=False, corner_radius=corners, z_index=-1,
+                    gloss=gloss, light=self._light,
                 )
-            )
+            node.add(paint)
         if self.text and content_bounds.width > 0.0 and content_bounds.height > 0.0:
+            ink = self._foreground
+            if self._theme and not self.enabled and "_foreground" not in self._theme_overrides:
+                ink = self._theme.text_color("disabled_text")
+            elif label:
+                ink = label[0]
             node.add(
                 SceneNode(
                     key=f"{self.key}:content",
                     kind=SceneNodeKind.TEXT,
                     bounds=content_bounds,
-                    fill=(
-                        self._theme.text_color("disabled_text")
-                        if self._theme
-                        and not self.enabled
-                        and "_foreground" not in self._theme_overrides
-                        else self._foreground
-                    ),
+                    fill=ink,
                     text=self.text,
                     font_size=self._font_size,
                     font_family=self._font_family,
@@ -351,74 +601,16 @@ class Button(Widget):
             return self._focused_background
         return self._background
 
-    def _set_interaction_state(
-        self,
-        *,
-        hovered: bool | None = None,
-        pressed: bool | None = None,
-        focused: bool | None = None,
-        reason: str,
-    ) -> None:
-        changed = False
-        if hovered is not None and hovered != self._hovered:
-            self._hovered = hovered
-            changed = True
-        if pressed is not None and pressed != self._pressed:
-            self._pressed = pressed
-            changed = True
-        if focused is not None and focused != self._focused:
-            self._focused = focused
-            changed = True
-        if changed:
-            self.invalidate(reason=reason)
-
     def _on_pointer_enter(self, _event: Event) -> None:
         if self.enabled:
             self._set_interaction_state(hovered=True, reason="pointer_enter")
 
-    def _on_pointer_leave(self, _event: Event) -> None:
-        self._set_interaction_state(hovered=False, pressed=False, reason="pointer_leave")
-
-    def _on_pointer_down(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
-        if (
-            not self.enabled
-            or platform_event is None
-            or platform_event.button is not PointerButton.LEFT
-        ):
-            return
-        self._set_interaction_state(pressed=True, reason="pointer_down")
-
     def _on_pointer_up(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.POINTER_UP)
-        if platform_event is None or platform_event.button is not PointerButton.LEFT:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="pointer_up")
-        if activate:
+        if self._finish_pointer_press(event):
             self.emit("click", input_event=event)
 
-    def _on_key_down(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None:
-            return
-        if platform_event.key_code not in (_VK_RETURN, _VK_SPACE):
-            return
-        if platform_event.ctrl or platform_event.alt or platform_event.meta:
-            return
-        self._set_interaction_state(pressed=True, reason="key_down")
-        event.prevent_default()
-
     def _on_key_up(self, event: Event) -> None:
-        platform_event = self._platform_event(event, PlatformEventKind.KEY_UP)
-        if platform_event is None or platform_event.key_code not in (_VK_RETURN, _VK_SPACE):
-            return
-        if platform_event.ctrl or platform_event.alt or platform_event.meta:
-            return
-        activate = self.enabled and self._pressed
-        self._set_interaction_state(pressed=False, reason="key_up")
-        event.prevent_default()
-        if activate:
+        if self._finish_key_press(event):
             self.emit("click", input_event=event)
 
     def _on_focus_gained(self, _event: Event) -> None:
@@ -426,18 +618,6 @@ class Button(Widget):
 
     def _on_focus_lost(self, _event: Event) -> None:
         self._set_interaction_state(focused=False, pressed=False, reason="focus_lost")
-
-    def _on_invalidated(self, event: Event) -> None:
-        if event.data.get("reason") == "enabled" and not self.enabled:
-            self._hovered = False
-            self._pressed = False
-
-    @staticmethod
-    def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        platform_event = event.data.get("event")
-        if isinstance(platform_event, PlatformEvent) and platform_event.kind is kind:
-            return platform_event
-        return None
 
     @staticmethod
     def _validate_positive(value: float, name: str) -> float:

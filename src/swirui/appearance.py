@@ -25,6 +25,8 @@ class ThemeController(EventEmitter):
     native appearance notifications, initial binding and root replacement;
     it does not poll or start a thread. Native Windows detection is supported.
     Unsupported/unbound backends use the explicit fallback, dark by default.
+    Set override_theme to display a named theme while still tracking the
+    underlying light/dark policy. Clearing it resumes the latest selection.
 
     ``close()`` detaches listeners and retains the last applied theme. Closing
     the window closes its controller automatically. Use from the UI thread.
@@ -35,11 +37,14 @@ class ThemeController(EventEmitter):
         light: Theme = FUTURE_LIGHT, dark: Theme = FUTURE_DARK,
         fallback: ColorScheme | str = ColorScheme.DARK,
         animations: AnimationController | None = None,
+        override_theme: Theme | None = None,
     ) -> None:
         super().__init__()
         self._mode = ThemeMode(mode)
         self._fallback = ColorScheme(fallback)
         self._validate_themes(light, dark)
+        self._validate_override(override_theme)
+        self._override_theme = override_theme
         if animations is not None and animations.window is not window:
             raise ValueError("The animation controller must belong to this window.")
         if window.closed:
@@ -113,7 +118,27 @@ class ThemeController(EventEmitter):
 
     @property
     def effective_theme(self) -> Theme:
+        if self._override_theme is not None:
+            return self._override_theme
         return self._light if self.effective_scheme is ColorScheme.LIGHT else self._dark
+
+    @staticmethod
+    def _validate_override(value: Theme | None) -> None:
+        if value is not None and not isinstance(value, Theme):
+            raise TypeError("override_theme must be a Theme or None.")
+
+    @property
+    def override_theme(self) -> Theme | None:
+        """Optional theme that takes precedence over the current light/dark pair."""
+        return self._override_theme
+
+    @override_theme.setter
+    def override_theme(self, value: Theme | None) -> None:
+        self._require_open()
+        self._validate_override(value)
+        if self._override_theme != value:
+            self._override_theme = value
+            self.refresh()
 
     @property
     def closed(self) -> bool:

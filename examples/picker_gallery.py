@@ -27,7 +27,10 @@ def main() -> int:
         accessible_name="Choose a day",
     )
     day = DatePicker(bounds=Rect(32, 556, 436, 64), value=calendar.selected_date)
-    clock = TimePicker(bounds=Rect(32, 636, 436, 64), value=time(10, 30), show_seconds=True)
+    clock = TimePicker(
+        bounds=Rect(32, 636, 436, 64), value=time(10, 30, 58),
+        minute_step=5, second_step=2, show_seconds=True,
+    )
     color = ColorPicker(bounds=Rect(500, 208, 628, 336), value=Color.from_hex("#B6A0FFCC"))
     summary = Label("", bounds=Rect(520, 586, 588, 100), font_size=20)
     appearance = Button("Light appearance", bounds=Rect(888, 26, 240, 44))

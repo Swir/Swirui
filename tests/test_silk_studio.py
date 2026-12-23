@@ -1,0 +1,181 @@
+"""Exercise the shipped material example without starting a desktop loop."""
+
+import sys
+from pathlib import Path
+from runpy import run_path
+
+import pytest
+
+from swirui import App
+from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
+
+
+def load_studio(monkeypatch, *args):
+    example = Path(__file__).parents[1] / "examples" / "silk_studio.py"
+    monkeypatch.setattr(sys, "argv", [str(example), *args])
+    monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
+    monkeypatch.setattr(App, "run", lambda self: 0)
+    return run_path(str(example))
+
+
+def test_silk_studio_reverses_from_current_position_and_respects_reduced_motion(monkeypatch):
+    demo = load_studio(monkeypatch, "--accent", "23a477")
+    clock, root = demo["clock"], demo["root"]
+    sweep = demo["sweep"]
+
+    def check(value):
+        assert demo["position"].value == value
+        assert demo["percent"].text == f"{value:g}%"
+        assert demo["ribbon"].glint_position == pytest.approx(value / 100)
+
+    with demo["app"]:
+        check(27)
+        assert root.theme.palette.accent == demo["color_code"].text == "#23A477"
+        sweep.emit("click")
+        clock.tick(.7)
+        check(63.5)
+        sweep.emit("click")
+        assert clock.active_count == 1
+        check(63.5)
+        clock.tick(.5)
+        assert 0 < demo["position"].value < 63.5
+        root.find("Iris").emit("click")
+        demo["light"].checked = True
+        assert root.theme.palette.accent == demo["color_code"].text == "#A496FF"
+        assert clock.active_count == 1
+        demo["reduced"].checked = True
+        assert root.theme.reduced_motion and not clock.active_count
+        check(0)
+        sweep.emit("click")
+        assert not clock.active_count
+        check(100)
+        root.find("Base").emit("click")
+        assert root.theme.palette.accent == "#23A477"
+    assert clock.disposed
+
+
+def test_lens_keeps_its_settings_without_interrupting_the_sweep(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    lens, blur, clock = demo["lens"], demo["blur"], demo["clock"]
+    with demo["app"]:
+        assert lens.visible and blur.visible and not demo["fold"].visible
+        assert lens.style.kind == "glass" and lens.style.blur_radius == 28
+        demo["sweep"].emit("click")
+        clock.tick(.7)
+        blur.value = 64
+        demo["acrylic"].checked = True
+        demo["light"].checked = True
+        assert clock.active_count == 1
+        assert lens.style.kind == "acrylic" and lens.style.blur_radius == 64
+        assert demo["radius"].text == "64"
+        demo["show_lens"].checked = False
+        assert not lens.visible and not blur.visible and demo["fold"].visible
+        assert not any(node.key.startswith("lens:") for node in demo["window"].scene.walk())
+        demo["show_lens"].checked = True
+        assert lens.style.kind == "acrylic" and lens.style.blur_radius == 64
+        blur.value = 0
+        assert lens.style.blur_radius == 1
+        clock.tick(.7)
+        assert demo["position"].value == 100
+
+
+def test_blur_reverses_from_a_fractional_radius_and_reduced_motion_finishes_both(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    clock, button = demo["clock"], demo["blur_sweep"]
+
+    def check(value):
+        assert demo["blur"].value == demo["lens"].style.blur_radius == value
+        assert demo["radius"].text == f"{value:g}"
+
+    with demo["app"]:
+        button.emit("click")
+        demo["sweep"].emit("click")
+        clock.tick(.4)
+        check(29.2)
+        button.emit("click")  # Reverse before reaching the midpoint of the range.
+        check(29.2)
+        assert clock.active_count == 2
+        demo["acrylic"].checked = True
+        clock.tick(.5)
+        check(27.4)
+        assert demo["lens"].style.kind == "acrylic"
+        demo["reduced"].checked = True
+        assert not clock.active_count and demo["position"].value == 100
+        check(1)
+        button.emit("click")
+        check(64)
+        assert not clock.active_count
+
+
+def test_lens_keyboard_and_visibility_leave_the_light_sweep_running(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock, blur = demo["window"], demo["clock"], demo["blur"]
+    button, light = demo["blur_sweep"], demo["sweep"]
+
+    def key(code):
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            window._apply_platform_event(PlatformEvent(kind, window.native_handle, key_code=code))
+
+    with demo["app"]:
+        window.focus_component(light)
+        key(0x20)
+        key(0x09)
+        assert window.focused_component is button and light.bounds.right < button.bounds.x
+        key(0x20)
+        clock.tick(.4)
+        assert clock.active_count == 2
+        window.focus_component(blur)
+        key(0x24)
+        assert blur.value == 1 and clock.active_count == 1
+        button.emit("click")
+        key(0x24)  # Home also takes control when the thumb is already at the minimum.
+        assert clock.active_count == 1
+        button.emit("click")
+        clock.tick(.5)
+        current = blur.value
+        assert current > 1
+        demo["show_lens"].checked = False
+        assert not button.visible and light.bounds.width == 264 and clock.active_count == 1
+        clock.tick(2)
+        assert demo["position"].value == 100 and not clock.active_count
+        demo["show_lens"].checked = True
+        assert button.visible and demo["lens"].style.blur_radius == current
+
+
+@pytest.mark.parametrize("slider, button, other", [
+    ("position", "sweep", "blur_sweep"),
+    ("blur", "blur_sweep", "sweep"),
+])
+def test_grabbing_the_current_handle_stops_only_its_sweep(monkeypatch, slider, button, other):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock = demo["window"], demo["clock"]
+    control = demo[slider]
+    with demo["app"]:
+        demo[button].emit("click")
+        demo[other].emit("click")
+        clock.tick(.7)
+        current = control.value
+        thumb = next(node for node in window.scene.walk() if node.key == f"{control.key}:thumb")
+        for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+            window._apply_platform_event(PlatformEvent(
+                kind, window.native_handle, button=PointerButton.LEFT,
+                x=thumb.bounds.x + thumb.bounds.width / 2,
+                y=thumb.bounds.y + thumb.bounds.height / 2,
+            ))
+        assert clock.active_count == 1
+        clock.tick(2)
+        assert not clock.active_count and control.value == current
+        other_control = demo["blur" if slider == "position" else "position"]
+        assert other_control.value == other_control.maximum
+        demo[button].emit("click")
+        clock.tick(.1)
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x24,
+        ))
+        assert not clock.active_count and control.value == control.minimum
+
+
+def test_silk_studio_rejects_translucent_accent_before_startup(monkeypatch):
+    with pytest.raises(SystemExit) as exc:
+        load_studio(monkeypatch, "--accent", "12345678")
+    assert exc.value.code == 2

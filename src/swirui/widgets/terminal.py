@@ -30,6 +30,8 @@ _DEFAULT_PROMPT = Color.from_hex("#62E5FF")
 _DEFAULT_CARET = Color.from_hex("#62E5FF")
 
 _ANSI_SGR = re.compile(r"\x1b\[([0-9;]*)m")
+# Keep consecutive text together; only these four C0 controls affect output.
+_OUTPUT_TOKEN = re.compile(r"[^\x00-\x1f]+|[\n\r\b\t]")
 _ANSI_COLORS = {
     30: Color.from_hex("#0D1117"),
     31: Color.from_hex("#FF7B72"),
@@ -445,17 +447,18 @@ class Terminal(Widget):
             )
 
     def _append_plain_output(self, text: str) -> None:
-        for char in text.replace("\r\n", "\n"):
-            if char == "\n":
+        for match in _OUTPUT_TOKEN.finditer(text.replace("\r\n", "\n")):
+            token = match[0]
+            if token == "\n":
                 self._lines.append([])
-            elif char == "\r":
+            elif token == "\r":
                 self._lines[-1] = []
-            elif char == "\b":
+            elif token == "\b":
                 self._erase_output_character()
-            elif char == "\t":
+            elif token == "\t":
                 self._append_span("    ")
-            elif ord(char) >= 0x20:
-                self._append_span(char)
+            else:
+                self._append_span(token)
 
     def _append_span(self, text: str) -> None:
         if not text:
@@ -518,23 +521,22 @@ class Terminal(Widget):
         if event.source is not self or event.default_prevented:
             return
         platform_event = self._platform_event(event, PlatformEventKind.KEY_DOWN)
-        if not self.enabled or platform_event is None or platform_event.key_code is None:
+        if not self.enabled or platform_event is None:
             return
         if platform_event.ctrl or platform_event.alt or platform_event.meta:
             return
 
-        key = platform_event.key_code
+        key = platform_event.editing_key_code
         if key == _VK_RETURN:
             self.submit(input_event=event)
         elif key == _VK_BACK:
             if self._caret <= 0:
                 return
-            self._replace_input(self._input[: self._caret - 1] + self._input[self._caret :])
-            self._caret -= 1
+            self._replace_input_range(self._caret - 1, self._caret, "", event)
         elif key == _VK_DELETE:
             if self._caret >= len(self._input):
                 return
-            self._replace_input(self._input[: self._caret] + self._input[self._caret + 1 :])
+            self._replace_input_range(self._caret, self._caret + 1, "", event)
         elif key == _VK_LEFT:
             self._move_caret(self._caret - 1)
         elif key == _VK_RIGHT:
@@ -562,13 +564,7 @@ class Terminal(Widget):
         text = self._normalize_input(platform_event.text)
         if not text:
             return
-        old_value = self._input
-        self._input = f"{self._input[: self._caret]}{text}{self._input[self._caret :]}"
-        self._caret += len(text)
-        self._reset_history_navigation()
-        self._sync_accessibility()
-        self.invalidate(reason="terminal_input")
-        self.emit("changed", old_value=old_value, value=self._input, input_event=event)
+        self._replace_input_range(self._caret, self._caret, text, event)
         event.prevent_default()
 
     def _on_focus_gained(self, _event: Event) -> None:
@@ -581,14 +577,15 @@ class Terminal(Widget):
             self._focused = False
             self.invalidate(reason="focus_lost")
 
-    def _replace_input(self, value: str) -> None:
+    def _replace_input_range(self, start: int, end: int, text: str, event: Event) -> None:
         old_value = self._input
+        value = old_value[:start] + text + old_value[end:]
         self._input = value
+        self._caret = start + len(text)
         self._reset_history_navigation()
         self._sync_accessibility()
         self.invalidate(reason="terminal_input")
-        if old_value != self._input:
-            self.emit("changed", old_value=old_value, value=self._input, input_event=None)
+        self.emit("changed", old_value=old_value, value=value, input_event=event)
 
     def _move_caret(self, value: int) -> None:
         target = max(0, min(int(value), len(self._input)))
@@ -693,7 +690,7 @@ class Terminal(Widget):
 
     @staticmethod
     def _platform_event(event: Event, kind: PlatformEventKind) -> PlatformEvent | None:
-        value = event.data.get("platform_event")
+        value = event.data.get("event", event.data.get("platform_event"))
         if not isinstance(value, PlatformEvent) or value.kind is not kind:
             return None
         return value

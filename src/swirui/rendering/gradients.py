@@ -1,12 +1,12 @@
 """Backend-neutral gradient primitives built on SwirUI's retained GPU path pipeline.
 
-The first Visual Engine gradient slices deliberately reuse the already-verified
-filled-path renderer instead of introducing effect-specific native pipelines.
-Linear gradients are tessellated into convex projection bands. Radial gradients
+The portable path tessellates linear gradients into convex projection bands.
+The ordered GPU renderer can shade supported control tracks per pixel from
+the same gradient while retaining those bands for other renderers. Radial gradients
 are tessellated into nested convex disks over an edge-color backing rectangle.
 Mesh gradients use a rectangular color lattice sampled into retained convex
-cells. All forms therefore flow through the same clipped, HiDPI-aware native GPU
-shape batch as ordinary :class:`SceneNodeKind.PATH` content.
+cells. These shapes share the clipped, HiDPI-aware GPU batch with ordinary
+:class:`SceneNodeKind.PATH` content.
 
 Coordinates are normalized relative to the supplied bounds. ``Point(0, 0)`` is
 the top-left corner and ``Point(1, 1)`` is the bottom-right corner. Normalized
@@ -17,9 +17,10 @@ axes or focal centers beyond the painted rectangle.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from struct import pack, unpack
 
 from .geometry import Color, CornerRadius, Path2D, Point, Rect, rounded_rectangle_outline
 from .scene import SceneNode, SceneNodeKind
@@ -70,6 +71,34 @@ class LinearGradient:
         ):
             raise ValueError("Linear gradient start and end points must differ.")
         _validate_stops(self.stops)
+
+    @classmethod
+    def from_srgb_hex(
+        cls, *colors: str, angle: float = 0.0, offsets: Sequence[float] | None = None,
+    ) -> LinearGradient:
+        """Build a linear-light ramp from RRGGBB or RRGGBBAA swatches.
+
+        The axis crosses the center of the unit square. Degrees run clockwise
+        from left-to-right. Stops are evenly spaced unless offsets are supplied.
+        """
+        if len(colors) < 2:
+            raise ValueError("Gradients require at least two color stops.")
+        if not math.isfinite(angle):
+            raise ValueError("Gradient angle must be finite.")
+        if offsets is None:
+            offsets = tuple(i / (len(colors) - 1) for i in range(len(colors)))
+        if len(offsets) != len(colors):
+            raise ValueError("Provide one offset per gradient color.")
+        stops = tuple(
+            GradientStop(offset, Color.from_srgb_hex(code))
+            for offset, code in zip(offsets, colors, strict=True)
+        )
+        radians = math.radians(angle % 360)
+        dx, dy = math.cos(radians), math.sin(radians)
+        span = 2 * max(abs(dx), abs(dy))
+        # Snap cardinal and diagonal axes to exact normalized boundaries.
+        x, y = round(dx / span, 15), round(dy / span, 15)
+        return cls(Point(.5 - x, .5 - y), Point(.5 + x, .5 + y), stops)
 
     @classmethod
     def two_color(
@@ -125,12 +154,58 @@ class LinearGradient:
         return group
 
 
+@dataclass(slots=True)
+class _GradientFace(SceneNode):
+    """A fallback band or solid rectangle with optional per-pixel lighting."""
+
+    gradient: LinearGradient | None = None
+    gloss: float = 0.0
+    light: float = 0.0
+
+
+def _has_native_stop_gap(a: float, b: float) -> bool:
+    # Subtract the same rounded values the shader receives. Opposite signed
+    # zeros compare equal and GPU arithmetic can flush subnormal gaps to zero.
+    left, right = unpack("ff", pack("ff", a, b))
+    return bool(right - left >= 2.0**-126)
+
+
+def _supports_stop_palette(stops: tuple[GradientStop, ...]) -> bool:
+    """Can the native palette represent the full sequence of stop positions?"""
+    # Above the widest f32 spacing in [0, 1], stops always stay distinct.
+    # At exactly that spacing, both ties can still round to the same value.
+    return (
+        isinstance(stops, tuple) and 2 <= len(stops) <= 32
+        and stops[0].offset >= 0 and stops[-1].offset <= 1
+        and all(b.offset - a.offset > 2.0**-24 or _has_native_stop_gap(a.offset, b.offset)
+                for a, b in zip(stops, stops[1:], strict=False))
+    )
+
+
+def _supports_track_palette(gradient: LinearGradient) -> bool:
+    start, end = gradient.start, gradient.end
+    return (
+        type(gradient) is LinearGradient
+        and all(0 <= v <= 1 for v in (start.x, start.y, end.x, end.y))
+        and max(abs(end.x - start.x), abs(end.y - start.y)) >= 1e-5
+        and _supports_stop_palette(gradient.stops)
+    )
+
+
 @lru_cache(maxsize=24)
-def _linear_bands(
-    start: Point, end: Point, stops: tuple[float, ...], width: float, height: float,
-    steps: int, corner_radius: CornerRadius | None,
-) -> tuple[tuple[float, Path2D], ...]:
-    """Reuse immutable paths as an interactive surface moves or changes color and opacity."""
+def _track_bands(gradient: LinearGradient, width: float, height: float,
+                 radius: CornerRadius) -> tuple[tuple[Color, Path2D], ...]:
+    """Reuse immutable fallback paint while the viewport moves over a fixed track."""
+    offsets = tuple(stop.offset for stop in gradient.stops)
+    bands = _linear_bands(gradient.start, gradient.end, offsets, width, height, 64, radius)
+    return tuple((gradient.color_at(offset), path) for offset, path in bands)
+
+
+@lru_cache(maxsize=16)
+def _linear_projector(
+    start: Point, end: Point, width: float, height: float, corner_radius: CornerRadius | None,
+) -> tuple[float, float, tuple[Point, ...], Callable[[float, float], Path2D | None]]:
+    """Keep the clipping plane and unchanged strips when a color stop moves."""
     dx, dy = end.x - start.x, end.y - start.y
     denominator = dx * dx + dy * dy
 
@@ -139,28 +214,45 @@ def _linear_bands(
 
     coverage = tuple(map(parameter, _UNIT_RECTANGLE))
     low, high = min(coverage), max(coverage)
-    boundaries = {low + (high - low) * index / steps for index in range(steps + 1)}
-    boundaries.update(stop for stop in stops if low < stop < high)
-    ordered = sorted(boundaries)
     outline: tuple[Point, ...] = _UNIT_RECTANGLE
     if corner_radius is not None:
         contour = rounded_rectangle_outline(Rect(0, 0, width, height), corner_radius)
         outline = tuple(Point(p.x / width, p.y / height) for p in contour)
 
-    bands = []
-    for lower, upper in zip(ordered, ordered[1:], strict=False):
-        if upper - lower <= _EPSILON:
-            continue
+    # A drag normally changes just two strips. Bound history per plane so an
+    # angle sweep or a stream of sub-pixel edits cannot grow the cache forever.
+    @lru_cache(maxsize=160)
+    def strip(lower: float, upper: float) -> Path2D | None:
         polygon = _clip_projection_half_plane(outline, parameter, lower, keep_greater=True)
         polygon = _clip_projection_half_plane(polygon, parameter, upper, keep_greater=False)
         polygon = _deduplicate_polygon(polygon)
         if len(polygon) < 3 or abs(_polygon_area(polygon)) <= _EPSILON:
-            continue
+            return None
         points = tuple(Point(p.x * width, p.y * height) for p in polygon)
         if abs(_polygon_area(points)) <= _EPSILON:
+            return None
+        return Path2D(points) if corner_radius is None else Path2D._from_convex_outline(points)
+
+    return low, high, outline, strip
+
+
+@lru_cache(maxsize=24)
+def _linear_bands(
+    start: Point, end: Point, stops: tuple[float, ...], width: float, height: float,
+    steps: int, corner_radius: CornerRadius | None,
+) -> tuple[tuple[float, Path2D], ...]:
+    """Reuse immutable paths as an interactive surface moves or changes color and opacity."""
+    low, high, outline, strip = _linear_projector(start, end, width, height, corner_radius)
+    boundaries = {low + (high - low) * index / steps for index in range(steps + 1)}
+    boundaries.update(stop for stop in stops if low < stop < high)
+    ordered = sorted(boundaries)
+    bands = []
+    for lower, upper in zip(ordered, ordered[1:], strict=False):
+        if upper - lower <= _EPSILON:
             continue
-        path = Path2D(points) if corner_radius is None else Path2D._from_convex_outline(points)
-        bands.append(((lower + upper) * .5, path))
+        path = strip(lower, upper)
+        if path is not None:
+            bands.append(((lower + upper) * .5, path))
     if not bands:
         # A shrinking track can be drawable even when its individual bands are too small.
         points = tuple(Point(p.x * width, p.y * height) for p in outline)

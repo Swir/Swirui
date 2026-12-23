@@ -16,6 +16,8 @@ from typing import Any
 
 from ._windows_legacy import (
     _CW_USEDEFAULT,
+    _SIZE_MAXIMIZED,
+    _SIZE_RESTORED,
     _SWP_NOACTIVATE,
     _SWP_NOMOVE,
     _SWP_NOZORDER,
@@ -36,7 +38,7 @@ from .base import NativeWindowSpec
 from .events import ColorScheme, NativeWindowHandle, PlatformEvent, PlatformEventKind
 from .windows_appearance import read_app_color_scheme
 from .windows_clipboard import Win32TextClipboard
-from .windows_files import choose_save_file
+from .windows_files import choose_open_file, choose_save_file
 
 _WM_GETMINMAXINFO = 0x0024
 _WM_SETTINGCHANGE = 0x001A
@@ -90,6 +92,12 @@ class Win32PlatformBackend(_LegacyWin32PlatformBackend):
     def get_clipboard_text(self, handle: NativeWindowHandle) -> str | None:
         self._require_window(handle)
         return self._clipboard.read_text(handle.value)
+
+    def choose_open_file(
+        self, handle: NativeWindowHandle, extension: str, title: str,
+    ) -> Path | None:
+        self._require_window(handle)
+        return choose_open_file(handle.value, extension, title)
 
     def choose_save_file(self, handle: NativeWindowHandle, name: str, title: str) -> Path | None:
         self._require_window(handle)
@@ -191,6 +199,11 @@ class Win32PlatformBackend(_LegacyWin32PlatformBackend):
         if not self._user32.GetClientRect(ctypes.c_void_p(handle.value), ctypes.byref(rect)):
             raise OSError(self._last_error(), "GetClientRect failed for SwirUI.")
         return (max(0, int(rect.right - rect.left)), max(0, int(rect.bottom - rect.top)))
+
+    def set_logical_min_size(self, handle: NativeWindowHandle, width: int, height: int) -> None:
+        """Restore the requested DIP minimum after mixed-DPI window placement."""
+        self._require_window(handle)
+        self._logical_min_client_sizes[handle] = (width, height)
 
     def resize_window(self, handle: NativeWindowHandle, width: int, height: int) -> None:
         """Resize the renderable client area to exact physical-pixel dimensions."""
@@ -455,6 +468,7 @@ class Win32PlatformBackend(_LegacyWin32PlatformBackend):
         elif (
             handle is not None
             and message == _WM_SIZE
+            and wparam in (_SIZE_RESTORED, _SIZE_MAXIMIZED)
             and handle in self._logical_client_sizes
             and handle not in self._dpi_resizing
         ):

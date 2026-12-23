@@ -4,16 +4,22 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 from swirui.core import AccessibilityRole, Component, Event
+from swirui.platforms import PlatformEvent
 from swirui.rendering.geometry import CornerRadius, Point, Rect, Size
-from swirui.rendering.gradients import LinearGradient
-from swirui.rendering.scene import SceneNode, SceneNodeKind
+from swirui.rendering.gradients import (
+    LinearGradient,
+    _GradientFace,
+    _supports_track_palette,
+    _track_bands,
+)
+from swirui.rendering.scene import SceneNode, SceneNodeKind, _PaintGroup
 from swirui.theme import ColorRole, Theme
 
-ThemeStyle = tuple[Literal["surface", "text", "token", "constant"], str, object]
+ThemeStyle = tuple[Literal["surface", "decoration", "text", "token", "constant"], str, object]
 
 _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
     {
@@ -32,6 +38,8 @@ _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
         "pointer_enter",
         "pointer_leave",
         "pointer_up",
+        "press_cancelled",
+        "progress_position",
         "switch_position",
         "text_editing_geometry",  # caret/selection shaping does not change intrinsic size
         "text_align",
@@ -45,13 +53,43 @@ _LAYOUT_VISUAL_ONLY_INVALIDATIONS = frozenset(
 
 def _gradient_track_fill(
     gradient: LinearGradient, key: str, track: Rect, visible: Rect, radius: CornerRadius,
+    *, gloss: float = 0.0, light: float = 0.0,
 ) -> SceneNode:
-    """Clip a fixed color scale to the selected part of a track."""
-    paint = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)
-    paint.bounds = visible
-    for node in paint.walk():
+    """Clip a fixed gradient to a control face or a selected part of a track."""
+    if _supports_track_palette(gradient):
+        paint = _PaintGroup(key, SceneNodeKind.GROUP, visible, z_index=1,
+                            clip_to_bounds=True, hit_testable=False)
+        # Keep the full track separate from the selection clip.
+        paint.children.append(_GradientFace(
+            key, SceneNodeKind.RECTANGLE, track,
+            hit_testable=False, gradient=gradient, corner_radius=radius, gloss=gloss, light=light,
+        ))
+
+        def bands() -> list[SceneNode]:
+            nodes: list[SceneNode] = []
+            for color, path in _track_bands(gradient, track.width, track.height, radius):
+                band = _GradientFace(key, SceneNodeKind.PATH, track, fill=color, path=path,
+                                     hit_testable=False)
+                if not nodes:
+                    band.gradient = gradient
+                    band.corner_radius = radius
+                    band.gloss = gloss
+                    band.light = light
+                nodes.append(band)
+            return nodes
+
+        if min(track.width, track.height) < 1.0:
+            # Degenerate strips may all be rejected by the path tessellator.
+            # Resolve sub-DIP faces before any parent magnifies them.
+            paint.children = bands()
+        else:
+            paint.defer_paint(_GradientFace, bands)
+        return paint
+    fallback = gradient.to_scene_node(key, track, steps=64, corner_radius=radius, z_index=1)
+    fallback.bounds = visible
+    for node in fallback.walk():
         node.hit_testable = False
-    return paint
+    return fallback
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +251,8 @@ class Widget(Component):
                     value = default
                 elif kind == "surface":
                     value = theme.surface_color(cast(ColorRole, role))
+                elif kind == "decoration":
+                    value = theme.decorative_color(cast(ColorRole, role))
                 elif kind == "text":
                     value = theme.text_color(cast(ColorRole, role))
                 else:
@@ -325,6 +365,56 @@ class Widget(Component):
             return
         self._visual_rotation = normalized
         self.invalidate(reason="visual_rotation")
+
+    def _map_descendant_pointer_event(self, event: PlatformEvent) -> PlatformEvent:
+        return self._inverse_visual_event(event)
+
+    def _inverse_visual_event(
+        self,
+        event: PlatformEvent,
+        *,
+        origin: Rect | None = None,
+        scroll_x: float = 0.0,
+        scroll_y: float = 0.0,
+    ) -> PlatformEvent:
+        """Undo this widget's painting, optionally mapping into local content DIPs.
+
+        Keep the original event for untransformed widgets. Fold the dialog, pane
+        or viewport translation into the same event copy when entering content.
+        """
+        scale, offset, rotation = self.visual_scale, self.visual_offset, self.visual_rotation
+        if (origin is None and scale == 1.0 and rotation == 0.0
+                and offset.x == offset.y == scroll_x == scroll_y == 0.0):
+            return event
+        x, y = event.x, event.y
+        if scale == 0.0 or (rotation != 0.0 and (x is None or y is None)):
+            # Captured releases still need delivery even without usable geometry.
+            return replace(event, x=None, y=None)
+        bounds = self.bounds
+        if rotation != 0.0 and x is not None and y is not None:
+            # The runtime rotates around the already translated center.
+            center_x = bounds.x + bounds.width / 2 + offset.x
+            center_y = bounds.y + bounds.height / 2 + offset.y
+            dx, dy = x - center_x, y - center_y
+            cosine, sine = math.cos(rotation), math.sin(rotation)
+            x = center_x + cosine * dx + sine * dy
+            y = center_y - sine * dx + cosine * dy
+        left, top = (0.0, 0.0) if origin is None else (origin.x, origin.y)
+        if x is not None:
+            x = x - offset.x - left
+            if scale != 1.0:
+                center_x = bounds.x - left + bounds.width / 2
+                x = (x - center_x) / scale + center_x
+        if y is not None:
+            y = y - offset.y - top
+            if scale != 1.0:
+                center_y = bounds.y - top + bounds.height / 2
+                y = (y - center_y) / scale + center_y
+        return replace(
+            event,
+            x=None if x is None else x + scroll_x,
+            y=None if y is None else y + scroll_y,
+        )
 
     @property
     def layout_constraints(self) -> LayoutConstraints:

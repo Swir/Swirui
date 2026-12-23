@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from swirui.core import Component, Event
 from swirui.core.state import schedule_reactive_update
 from swirui.rendering.affine import Affine2D
 from swirui.rendering.geometry import CornerRadius, Path2D, Point, Rect
-from swirui.rendering.scene import Scene, SceneNode, SceneNodeKind
+from swirui.rendering.materials import _MaterialLayer
+from swirui.rendering.scene import Scene, SceneNode, SceneNodeKind, _PaintGroup
 from swirui.window import Window
 
 from .base import Widget
@@ -85,16 +87,18 @@ def _compile_component(
         return None
 
     effective_enabled = ancestors_enabled and component.enabled
-    if isinstance(component, SceneLayoutPreparer):
-        prepare_layout = not isinstance(component, Widget) or component._layout_preparation_needed(
-            viewport
-        )
-        if prepare_layout:
-            component.prepare_layout(viewport)
-            if isinstance(component, Widget):
-                component._mark_layout_prepared(viewport)
+    # Resolve each optional hook once. Protocol checks repeatedly inspect
+    # attributes on every node, including leaves without any layout hooks.
+    prepare_layout = getattr(component, "prepare_layout", None)
+    if callable(prepare_layout) and (
+        not isinstance(component, Widget) or component._layout_preparation_needed(viewport)
+    ):
+        prepare_layout(viewport)
+        if isinstance(component, Widget):
+            component._mark_layout_prepared(viewport)
 
-    visual_node = component.build_scene_node() if isinstance(component, SceneRenderable) else None
+    build = getattr(component, "build_scene_node", None)
+    visual_node: SceneNode | None = build() if callable(build) else None
     descendant_viewport = visual_node.bounds if visual_node is not None else viewport
 
     child_nodes = tuple(
@@ -112,9 +116,11 @@ def _compile_component(
 
     if visual_node is not None:
         if not effective_enabled:
-            visual_node.hit_testable = False
-        if isinstance(component, SceneChildPreparer):
-            child_nodes = component.prepare_scene_children(child_nodes)
+            for part in visual_node.walk():
+                part.hit_testable = False
+        prepare_children = getattr(component, "prepare_scene_children", None)
+        if callable(prepare_children):
+            child_nodes = prepare_children(child_nodes)
         visual_node.add(*child_nodes)
         if isinstance(component, Widget):
             scale = component.visual_scale
@@ -162,6 +168,10 @@ def _scale_scene_subtree(node: SceneNode, scale: float, origin_x: float, origin_
         bounds.width * scale,
         bounds.height * scale,
     )
+    if not node.transform.is_identity:
+        _rebase_scene_transform(
+            node, scale=scale, dx=origin_x * (1.0 - scale), dy=origin_y * (1.0 - scale)
+        )
     radius = node.corner_radius
     node.corner_radius = CornerRadius(
         radius.top_left * scale,
@@ -170,6 +180,9 @@ def _scale_scene_subtree(node: SceneNode, scale: float, origin_x: float, origin_
         radius.bottom_left * scale,
     )
     node.font_size *= scale
+    if isinstance(node, _MaterialLayer):
+        # Keep the native outline aligned with the separately scaled tint.
+        node.inset *= scale
     if node.blur_radius > 0.0:
         node.blur_radius *= scale
     if node.path is not None:
@@ -177,8 +190,11 @@ def _scale_scene_subtree(node: SceneNode, scale: float, origin_x: float, origin_
             Point(point.x * scale, point.y * scale) for point in node.path.points
         )
         node.path = Path2D(scaled_points)
-    for child in node.children:
-        _scale_scene_subtree(child, scale, origin_x, origin_y)
+    if isinstance(node, _PaintGroup):
+        node._map_paint(lambda part: _scale_scene_subtree(part, scale, origin_x, origin_y))
+    else:
+        for child in node.children:
+            _scale_scene_subtree(child, scale, origin_x, origin_y)
 
 
 def _translate_scene_subtree(node: SceneNode, dx: float, dy: float) -> None:
@@ -186,8 +202,26 @@ def _translate_scene_subtree(node: SceneNode, dx: float, dy: float) -> None:
 
     bounds = node.bounds
     node.bounds = Rect(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height)
-    for child in node.children:
-        _translate_scene_subtree(child, dx, dy)
+    if not node.transform.is_identity:
+        _rebase_scene_transform(node, scale=1.0, dx=dx, dy=dy)
+    if isinstance(node, _PaintGroup):
+        node._map_paint(lambda part: _translate_scene_subtree(part, dx, dy))
+    else:
+        for child in node.children:
+            _translate_scene_subtree(child, dx, dy)
+
+
+def _rebase_scene_transform(node: SceneNode, *, scale: float, dx: float, dy: float) -> None:
+    """Keep an existing affine transform in the rebased geometry coordinate space."""
+
+    transform = node.transform
+    # For B(p) = scale * p + offset, the new transform is B T B^-1.
+    # The linear part is unchanged under uniform scaling and translation.
+    node.transform = replace(
+        transform,
+        tx=scale * transform.tx + dx - transform.m11 * dx - transform.m12 * dy,
+        ty=scale * transform.ty + dy - transform.m21 * dx - transform.m22 * dy,
+    )
 
 
 def _child_viewport(child: Component, fallback: Rect) -> Rect:

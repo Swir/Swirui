@@ -19,6 +19,39 @@ def _node(scene: Scene, key: str) -> SceneNode:
     return next(node for node in scene.walk() if node.key == key)
 
 
+def test_scene_hooks_follow_each_component_instance_without_reusing_bound_methods():
+    viewport = Rect(0, 0, 640, 360)
+    root = Component("root")
+    views = [Component(key=key) for key in ("left", "right")]
+    calls = []
+    for view in views:
+        root.add(view)
+        view.add(Label("Preview", key=view.key + "-text", bounds=viewport))
+
+    def attach(view):
+        def build():
+            calls.append(("build", view.key))
+            return SceneNode(view.key, SceneNodeKind.GROUP, viewport)
+
+        def prepare(children):
+            calls.append(("children", children[0].key))
+            return children
+
+        view.prepare_layout = lambda bounds: calls.append(("layout", bounds))
+        view.build_scene_node = build
+        view.prepare_scene_children = prepare
+
+    for view in views:
+        attach(view)
+        scene = compile_component_scene(root, width=640, height=360)
+        assert _node(scene, view.key).bounds == viewport
+        assert calls == [
+            ("layout", viewport), ("build", view.key), ("children", view.key + "-text")
+        ]
+        view.prepare_layout = view.build_scene_node = view.prepare_scene_children = None
+        calls.clear()
+
+
 def test_label_compiles_to_native_text_scene_and_invalidates_root() -> None:
     root = Component("root", key="root")
     label = Label(
@@ -214,6 +247,38 @@ def test_hover_identity_survives_scene_rebuilds() -> None:
     assert runtime.generation == generation
     assert window.hovered_scene_node is not None
     assert window.hovered_scene_node.key == button.key
+
+
+@pytest.mark.parametrize("change", ["resize_button", "cover", "shrink_window"])
+def test_hover_leaves_a_button_when_layout_changes_under_a_stationary_pointer(change):
+    window = Window(width=400, height=240, min_width=100)
+    root = Component("root")
+    button = Button("Preview", bounds=Rect(30, 30, 140, 48))
+    root.add(button)
+    mount(window, root)
+    handle = NativeWindowHandle(1)
+    leaves = []
+    button.on("pointer_leave", leaves.append)
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=40, y=50))
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=150, y=50))
+    assert button.hovered
+
+    if change == "resize_button":
+        button.bounds = Rect(30, 30, 70, 48)
+    elif change == "cover":
+        root.add(Button("Details", bounds=Rect(120, 30, 70, 48), z_index=1))
+    else:
+        window._apply_platform_event(
+            PlatformEvent(PlatformEventKind.RESIZE, handle, width=100, height=240)
+        )
+        assert window.width == 100
+
+    assert not button.hovered
+    assert window.hovered_scene_node is None
+    assert len(leaves) == 1
+    assert leaves[0].data["event"].x == 150
+    window._apply_platform_event(PlatformEvent(PlatformEventKind.POINTER_MOVE, handle, x=40, y=50))
+    assert button.hovered
 
 
 @pytest.mark.parametrize("change", ["hide", "remove"])

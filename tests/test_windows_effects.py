@@ -1,5 +1,6 @@
 import sys
 import time
+from math import erf, prod, sqrt
 
 import pytest
 
@@ -10,6 +11,7 @@ from swirui.rendering import (
     Bloom,
     Color,
     CornerRadius,
+    DropShadow,
     Glow,
     Noise,
     Parallax,
@@ -23,9 +25,10 @@ from swirui.rendering import (
 )
 
 
-def _isolated_backend() -> Win32PlatformBackend:
+def _isolated_backend(monkeypatch: pytest.MonkeyPatch) -> Win32PlatformBackend:
     backend = Win32PlatformBackend()
     backend._class_name = f"SwirUI.EffectSmoke.{id(backend):x}"
+    monkeypatch.setattr(backend, "show_window", lambda handle: None)
     return backend
 
 
@@ -117,11 +120,13 @@ def _dynamic_effect_scene(light_direction_degrees: float) -> Scene:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Native GPU effect smoke requires Windows")
-def test_dynamic_retained_effects_reach_real_persistent_wgpu() -> None:
+def test_dynamic_retained_effects_reach_real_persistent_wgpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     renderer = WgpuRenderer()
     app = App(
         "SwirUI Dynamic Effects Integration",
-        platform_backend=_isolated_backend(),
+        platform_backend=_isolated_backend(monkeypatch),
         renderer=renderer,
     )
     window = Window(title="SwirUI GPU Effects Smoke", width=720, height=440)
@@ -131,7 +136,9 @@ def test_dynamic_retained_effects_reach_real_persistent_wgpu() -> None:
     try:
         app.start()
         assert renderer.frames_rendered == 1
-        assert renderer.last_rectangle_count == 67
+        # Card, 32 grain samples, two lighting lobes, one glow and two bloom lobes.
+        expected = 38 if getattr(renderer._native, "supports_soft_effects", False) else 67
+        assert renderer.last_rectangle_count == expected
         assert renderer.last_text_count == 1
         assert renderer.last_image_count == 0
         assert renderer.last_path_count > 2
@@ -149,9 +156,63 @@ def test_dynamic_retained_effects_reach_real_persistent_wgpu() -> None:
         assert app.render_pending(time.monotonic() + 1.0) == 1
 
         assert renderer.frames_rendered == 2
-        assert renderer.last_rectangle_count == 67
+        assert renderer.last_rectangle_count == expected
         assert renderer.last_path_count > 2
         assert renderer.persistent_context_count == 1
         assert renderer._contexts[handle] is first_context
+    finally:
+        app.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native shadow pixels require Windows")
+def test_soft_shadow_fades_smoothly_with_inherited_clip_and_opacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bounds = Rect(0, 0, 340, 240)
+    root = SceneNode("black", SceneNodeKind.RECTANGLE, bounds, fill=Color(0, 0, 0))
+    clip = SceneNode(
+        "clip", SceneNodeKind.GROUP, Rect(80, 10, 240, 218), opacity=.75, clip_to_bounds=True
+    )
+    shadow = DropShadow(
+        color=Color(1, 1, 1), offset=Point(18, 6), blur_radius=60, steps=8,
+    ).to_scene_node(
+        "shadow", Rect(88, 76, 116, 84), opacity=.8, corner_radius=CornerRadius(0, 42, 0, 0)
+    )
+    root.add(clip.add(shadow))
+    # Retained fallback layers still define the source-over opacity of the core.
+    alphas = [node.fill.a for node in shadow.walk() if node.fill is not None]
+    assert len(alphas) == 8
+    alpha = 1.0 - prod(1 - clip.opacity * shadow.opacity * a for a in alphas)
+
+    def srgb(linear: float) -> int:
+        return int(Color(linear, linear, linear).to_srgb_hex()[1:3], 16)
+
+    renderer = WgpuRenderer()
+    app = App(platform_backend=_isolated_backend(monkeypatch), renderer=renderer)
+    window = app.add_window(Window(width=340, height=240))
+    window.set_scene(Scene(340, 240, root))
+    try:
+        app.start()
+        assert window.native_handle is not None
+        context = renderer._contexts[window.native_handle.value]
+        width, _, pixels = context.read_scene_rgba()
+
+        def intensity(x: int, y: int = 124) -> int:
+            return int(pixels[4 * (int(y * window.scale) * width + int(x * window.scale))])
+
+        # After the offset the core spans x=106..222 and y=82..166.
+        assert intensity(164) == pytest.approx(srgb(alpha), abs=2)
+        assert intensity(220) == pytest.approx(srgb(alpha), abs=2)
+        assert intensity(106, 82) > intensity(221, 82) + 15
+        assert intensity(78) == 0 < intensity(82)
+        ramp = [intensity(x) for x in range(222, 284)]
+        assert ramp == sorted(ramp, reverse=True) and ramp[-1] == 0
+        assert len(set(ramp)) >= 40
+        # Check the integrated Gaussian independently at the actual DPI-scaled pixel centers.
+        for x in (237, 252, 267):
+            center = (int(x * window.scale) + .5) / window.scale
+            weight = 1 - erf(sqrt(2.5) * (center - 222) / 60) / erf(sqrt(2.5))
+            assert intensity(x) == pytest.approx(srgb(1 - (1 - alpha) ** weight), abs=2)
+        assert renderer.last_rectangle_count == 2
     finally:
         app.stop()

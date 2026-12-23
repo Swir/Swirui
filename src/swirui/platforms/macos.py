@@ -21,6 +21,7 @@ from typing import Any
 
 from .base import DisplayInfo, NativeWindowSpec
 from .events import NativeWindowHandle, PlatformEvent, PlatformEventKind, PointerButton
+from .macos_clipboard import MacOSTextClipboard
 
 
 class _NSPoint(ctypes.Structure):
@@ -64,6 +65,16 @@ _NSEventModifierFlagOption = 1 << 19
 _NSEventModifierFlagCommand = 1 << 20
 
 _MAC_KEYCODE_TAB = 48
+# Map physical editing keys to the virtual keys understood by retained editors.
+# Printable characters come from AppKit and depend on the active keyboard layout.
+_EDITING_KEYS = {
+    0x24: 0x0D, 0x4C: 0x0D,  # Return and keypad Enter
+    0x33: 0x08, 0x75: 0x2E,  # backward and forward Delete
+    0x78: 0x71,  # F2
+    0x7B: 0x25, 0x7C: 0x27, 0x7D: 0x28, 0x7E: 0x26,  # arrows
+    0x73: 0x24, 0x77: 0x23, 0x74: 0x21, 0x79: 0x22,  # Home, End, Page Up/Down
+    0x35: 0x1B, 0x31: 0x20, _MAC_KEYCODE_TAB: 0x09,  # Escape, Space, Tab
+}
 _SCALE_EPSILON = 1e-6
 
 
@@ -98,6 +109,7 @@ class MacOSCocoaPlatformBackend:
         self._configure_runtime()
         self._selectors: dict[str, int] = {}
         self._application = 0
+        self._clipboard: MacOSTextClipboard | None = None
         self._autorelease_pool = 0
         self._run_loop_mode = 0
         self._distant_past = 0
@@ -161,6 +173,18 @@ class MacOSCocoaPlatformBackend:
     def displays(self) -> tuple[DisplayInfo, ...]:
         self._require_initialized()
         return tuple(self._display_by_id[display_id] for display_id in self._display_order)
+
+    def _window_clipboard(self, handle: NativeWindowHandle) -> MacOSTextClipboard:
+        self._require_window(handle)
+        if self._clipboard is None:
+            self._clipboard = MacOSTextClipboard(self._core_foundation, self._ns_string)
+        return self._clipboard
+
+    def get_clipboard_text(self, handle: NativeWindowHandle) -> str | None:
+        return self._window_clipboard(handle).read_text()
+
+    def set_clipboard_text(self, handle: NativeWindowHandle, text: str) -> None:
+        self._window_clipboard(handle).write_text(text)
 
     def create_window(self, spec: NativeWindowSpec) -> NativeWindowHandle:
         self._require_initialized()
@@ -336,6 +360,9 @@ class MacOSCocoaPlatformBackend:
             return
         for handle in tuple(self._windows):
             self.destroy_window(handle)
+        if self._clipboard is not None:
+            self._clipboard.close()
+            self._clipboard = None
         self._display_by_id.clear()
         self._display_order = ()
         self._run_loop_mode = 0
@@ -425,6 +452,7 @@ class MacOSCocoaPlatformBackend:
                     handle,
                     x=x,
                     y=y,
+                    shift=self._modifiers(event)[0],
                 ),
             )
 
@@ -457,24 +485,37 @@ class MacOSCocoaPlatformBackend:
                     x=x,
                     y=y,
                     button=button,
+                    shift=self._modifiers(event)[0],
                 ),
             )
 
         if event_type in {_NSEventTypeKeyDown, _NSEventTypeKeyUp}:
             shift, ctrl, alt, meta = self._modifiers(event)
             key_code = int(self._send(event, "keyCode", ctypes.c_ushort) or 0)
+            editing_code = _EDITING_KEYS.get(key_code, 0)
+            if ctrl and not (alt or meta or editing_code):
+                shortcut = self._event_text(event, "charactersIgnoringModifiers") or ""
+                if len(shortcut) == 1 and shortcut.isascii() and shortcut.isalpha():
+                    editing_code = ord(shortcut.upper())
             keyboard = PlatformEvent(
                 PlatformEventKind.KEY_DOWN
                 if event_type == _NSEventTypeKeyDown
                 else PlatformEventKind.KEY_UP,
                 handle,
                 key_code=self._normalize_key_code(key_code),
+                native_tab=key_code == _MAC_KEYCODE_TAB,
+                editing_code=editing_code,
+                # Deliver Return to the current editor before a submit can change focus.
+                text="\n" if event_type == _NSEventTypeKeyDown and editing_code == 0x0D else None,
                 shift=shift,
                 ctrl=ctrl,
                 alt=alt,
                 meta=meta,
+                key_equivalent=(
+                    self._event_text(event, "charactersIgnoringModifiers") if meta else None
+                ),
             )
-            if event_type == _NSEventTypeKeyUp:
+            if event_type == _NSEventTypeKeyUp or ctrl or meta or editing_code == 0x0D:
                 return (keyboard,)
             text = self._event_text(event)
             if not text:
@@ -611,8 +652,8 @@ class MacOSCocoaPlatformBackend:
             bool(flags & _NSEventModifierFlagCommand),
         )
 
-    def _event_text(self, event: int) -> str | None:
-        characters = int(self._send(event, "characters") or 0)
+    def _event_text(self, event: int, selector: str = "characters") -> str | None:
+        characters = int(self._send(event, selector) or 0)
         if not characters:
             return None
         raw = self._send(characters, "UTF8String", ctypes.c_char_p)

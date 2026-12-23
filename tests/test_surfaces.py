@@ -1,8 +1,32 @@
 import pytest
 
-from swirui import Card, Component, Frame, GlassCard, Label, Panel
+from swirui import (
+    App,
+    Button,
+    Card,
+    Component,
+    Frame,
+    GlassCard,
+    Label,
+    Panel,
+    Window,
+    mount,
+    state_transaction,
+)
 from swirui.core import AccessibilityRole, Event
-from swirui.rendering import Color, FrostedGlass, Point, Rect, SceneNodeKind
+from swirui.platforms import NullPlatformBackend
+from swirui.rendering import (
+    Bloom,
+    Color,
+    DropShadow,
+    DynamicShadow,
+    FrostedGlass,
+    Glow,
+    NullRenderer,
+    Point,
+    Rect,
+    SceneNodeKind,
+)
 from swirui.widgets import compile_component_scene
 
 
@@ -80,6 +104,67 @@ def test_card_adds_noninteractive_retained_shadow_below_surface() -> None:
     assert len(shadow_layers) == 8
     assert all(node.hit_testable is False for node in shadow_layers)
     assert shadow.z_index < surface.z_index
+    assert isinstance(card.shadow, DropShadow) and card.glow is None
+
+
+@pytest.mark.parametrize(("shadow", "glow"), [
+    (DropShadow(steps=3), Glow(steps=5)),
+    (DynamicShadow(elevation=9), Bloom(steps=8)),
+])
+def test_card_paints_shadow_and_glow_behind_border_without_intercepting_hits(shadow, glow):
+    bounds = Rect(40, 40, 240, 140)
+    card = Card(key="card", bounds=bounds, shadow=shadow, glow=glow)
+    card.add(Button("Open", key="open", bounds=Rect(70, 70, 100, 40)))
+    scene = compile_component_scene(card, width=320, height=220)
+    nodes = {node.key: node for node in scene.walk()}
+    shade, light = nodes["card:shadow"], nodes["card:glow"]
+    border, face = nodes["card:border"], nodes["card:surface"]
+    assert shade.z_index < light.z_index < border.z_index < face.z_index
+    for group, effect in ((shade, shadow), (light, glow)):
+        assert group == effect.to_scene_node(
+            group.key, bounds, corner_radius=card.corner_radius, z_index=group.z_index,
+        )
+        assert all(not node.hit_testable for node in group.walk())
+    assert scene.hit_test(Point(36, 90)) is None
+    assert scene.hit_test(Point(80, 90)).key == "open"
+
+
+def test_mounted_card_updates_effects_once_per_change_and_can_disable_both():
+    app = App(platform_backend=NullPlatformBackend(), renderer=NullRenderer())
+    window = app.add_window(Window(width=320, height=220))
+    card = Card(key="card", bounds=Rect(40, 40, 240, 140), shadow=DropShadow(), show_shadow=False)
+    runtime = mount(window, card)
+    with app:
+        assert card.shadow is None and card.glow is None
+        generation = runtime.generation
+        card.glow = Bloom(intensity=.6)
+        assert runtime.generation == generation + 1
+        assert "card:glow:core" in {node.key for node in window.scene.walk()}
+        card.shadow = DynamicShadow(elevation=7)
+        assert runtime.generation == generation + 2
+        assert "card:shadow" in {node.key for node in window.scene.walk()}
+        card.glow = Bloom(intensity=.6)
+        card.shadow = DynamicShadow(elevation=7)
+        assert runtime.generation == generation + 2
+        with state_transaction():
+            card.shadow = None
+            card.glow = None
+        assert runtime.generation == generation + 3
+        assert {node.key for node in window.scene.walk()} == {"card", "card:border", "card:surface"}
+
+
+@pytest.mark.parametrize(("name", "invalid"), [("glow", DropShadow()), ("shadow", Glow())])
+def test_card_rejects_wrong_effect_types_without_mutating_or_invalidating(name, invalid):
+    bounds = Rect(40, 40, 240, 140)
+    with pytest.raises(TypeError):
+        Card(bounds=bounds, **{name: invalid})
+    card = Card(bounds=bounds, glow=Glow())
+    previous = getattr(card, name)
+    changes = []
+    card.on("invalidated", changes.append)
+    with pytest.raises(TypeError):
+        setattr(card, name, invalid)
+    assert getattr(card, name) == previous and not changes
 
 
 def test_glass_card_reuses_backdrop_material_and_keeps_child_sharp() -> None:

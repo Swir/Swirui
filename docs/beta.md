@@ -1,12 +1,12 @@
-# Windows desktop beta: 0.2.0b7
+# Windows desktop beta: 0.2.0b8
 
 The beta is a usable, deliberately bounded desktop release, separate from the
 full roadmap. Canonical roadmap completion remains 68%. See the
-[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b7) for publication
+[release page](https://github.com/Swir/Swirui/releases/tag/v0.2.0b8) for publication
 status, installation files and the actual qualification run.
 
 On supported Windows/Python, install with
-`python -m pip install --only-binary=:all: swirui==0.2.0b7`, then run
+`python -m pip install --only-binary=:all: swirui==0.2.0b8`, then run
 `python -m swirui doctor`, `python -m swirui demo` and `python -m swirui studio`.
 
 ## Supported scope
@@ -17,6 +17,11 @@ On supported Windows/Python, install with
   keyboard/mouse editing, text clipboard, and Windows GPU materials/effects.
 - Runtime/inherited themes, nine presets, custom JSON theme packages, Windows
   appearance synchronization, and decorative perspective surfaces.
+- Edit color harmonies and gradient stops, apply shared button styles and
+  preview translucent surfaces and two-sided satin lighting with `SilkLoop`.
+- Try [welcome.py](../examples/welcome.py) in Polish or English. The example
+  switches palettes, light and dark themes, language and motion at runtime.
+  The examples ship in the source archive and are separate from Studio.
 - Opt-in `SurfaceInteraction` for animated hover/press/keyboard-focus material
   feedback, with reduced motion, preserved child controls and bounded rendering.
 - An integrated Studio showcase with dashboard, preview, editor, asset list,
