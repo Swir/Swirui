@@ -7,6 +7,7 @@ from runpy import run_path
 import pytest
 
 import swirui as ui
+from swirui.core import build_accessibility_tree
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering import Color, NullRenderer
 
@@ -61,7 +62,6 @@ def test_language_switch_preserves_channel_edits_and_translates_labels(mixer):
     def check_labels(labels):
         assert [n.text for n in mixer["names"]] == labels
         assert [s.accessible_name for s in mixer["sliders"]] == labels
-        assert all(s.accessible_description == mixer["hint"].text for s in mixer["sliders"])
         check_color(mixer, edited)
 
     check_labels(["Czerwony", "Zielony", "Niebieski"])
@@ -239,3 +239,62 @@ def test_invalid_silk_settings_fail_before_launch(monkeypatch, option, value):
     with pytest.raises(SystemExit) as exc:
         run_path(str(script))
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("mixer", [("--lang", "en"), ("--lang", "pl")], indirect=True)
+def test_keyboard_help_is_localized_without_losing_focus_or_color(mixer):
+    window, wheel, mode = mixer["window"], mixer["wheel"], mixer["mode"]
+    slider, twist = mixer["sliders"][0], mixer["twist"]
+    language = mixer["language"]
+    for index in (language.selected_index, 1 - language.selected_index):
+        language.selected_index = index
+        mode.selected_index = 0
+        window.focus_component(slider)
+        snapshot = build_accessibility_tree(slider, focused=slider)
+        assert snapshot is not None and snapshot.focused
+        rgb_help = snapshot.description
+        assert rgb_help and "Home" in rgb_help and "End" in rgb_help
+        assert ("strzałek" if index else "arrow keys") in rgb_help
+        assert twist.accessible_description and "Home" in twist.accessible_description
+        old = slider.value
+        press(mixer, slider, 0x26)  # Up
+        assert slider.value == old + 1
+        mode.selected_index = 1
+        window.focus_component(wheel)
+        before = wheel.value
+        language.selected_index = 1 - index
+        assert window.focused_component is wheel and wheel.value == before
+        language.selected_index = index
+        snapshot = wheel.accessibility_snapshot(focused=wheel)
+        assert snapshot.focused and snapshot.description
+        assert "Page Up" in snapshot.description and "Page Down" in snapshot.description
+        assert ("nasycenie" if index else "saturation") in snapshot.description
+        hue = wheel.channel_value("hue")
+        press(mixer, wheel, 0x27)  # Right
+        assert wheel.channel_value("hue") == pytest.approx((hue + 1 / 360) % 1)
+        brightness = wheel.channel_value("value")
+        press(mixer, wheel, 0x22)  # Page Down
+        assert wheel.channel_value("value") == pytest.approx(max(0, brightness - .01))
+
+
+@pytest.mark.parametrize("source", ["preset", "rgb", "wheel"])
+def test_color_edit_refreshes_harmony_once(mixer, monkeypatch, source):
+    wheel = mixer["wheel"]
+    original = wheel.harmony_colors
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(wheel.value)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(wheel, "harmony_colors", counted)
+    if source == "preset":
+        mixer["load_preset"]("#38D7FF")
+    elif source == "rgb":
+        press(mixer, mixer["sliders"][0], 0x24)
+    else:
+        # A same-HEX movement must still refresh the precise companion colors.
+        wheel.set_channel_value("hue", wheel.channel_value("hue") + 1e-8)
+    assert calls == [wheel.value]
+    assert tuple(s.value for s in mixer["companions"]) == original()[1:]
+    check_color(mixer, wheel.hex_value)
