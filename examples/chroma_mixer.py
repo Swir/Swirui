@@ -26,6 +26,10 @@ MESSAGES = {
         "near": "Analogous", "triangle": "Triad", "split": "Split complement",
         "wheel_hint": "Choose a hue on the wheel. Adjust brightness below it.",
         "hint": "Drag up to brighten a channel. Hold Shift for fine control.",
+        "slider_keys": "Use arrow keys to adjust, Page Up and Page Down for larger steps, "
+                       "or Home and End for the minimum and maximum.",
+        "wheel_keys": "Left and Right adjust hue, Up and Down adjust saturation, "
+                      "Page Up and Page Down adjust brightness.",
     },
     "pl": {
         "title": "Dobierz kolor", "language": "Język", "swatches": "Gotowe kolory",
@@ -36,6 +40,10 @@ MESSAGES = {
         "near": "Pokrewne", "triangle": "Triada", "split": "Dzielona",
         "wheel_hint": "Wybierz odcień na kole. Paskiem pod kołem zmienisz jasność.",
         "hint": "Przesuń suwak w górę. Przytrzymaj Shift dla większej precyzji.",
+        "slider_keys": "Użyj strzałek do regulacji, Page Up i Page Down do większych zmian, "
+                       "a Home i End do ustawienia minimum i maksimum.",
+        "wheel_keys": "Strzałki w lewo i w prawo zmieniają odcień, w górę i w dół nasycenie, "
+                      "a Page Up i Page Down jasność.",
     },
 }
 HARMONIES = ("analogous", "triadic", "split-complementary")
@@ -265,13 +273,14 @@ def translate(_event=None):
         title.text = tr("title")
         caption.text = tr("accent")
         twist_label.text = twist.accessible_name = tr("twist")
+        twist.accessible_description = tr("slider_keys")
         turn.text = turn.accessible_name = tr("turn")
         turn.accessible_description = tr("turn_hint")
         language.accessible_name = tr("language")
         presets.text = tr("swatches")
         mode.accessible_name = tr("mode")
         wheel.accessible_name = tr("wheel")
-        wheel.accessible_description = tr("wheel_hint")
+        wheel.accessible_description = f'{tr("wheel_keys")} {tr("wheel_hint")}'
         wheel.set_channel_labels(hue=tr("hue"), saturation=tr("sat"), value=tr("value"),
                                  description=tr("channel"))
         harmony.accessible_name = tr("palette")
@@ -279,7 +288,7 @@ def translate(_event=None):
         change_mode()
         for channel, slider, name in zip(CHANNELS, sliders, names, strict=True):
             slider.accessible_name = name.text = tr(channel)
-            slider.accessible_description = tr("hint")
+            slider.accessible_description = f'{tr("slider_keys")} {tr("hint")}'
 
 
 def shape_loop(_event):
