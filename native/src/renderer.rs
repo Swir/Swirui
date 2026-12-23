@@ -41,6 +41,8 @@ const RING_TAG: f32 = -2.0; // Outside the legal range of reflection tilt.
 // uses the same offset/RGBA stop layout as a gradient track.
 const SWEEP_RING_TAG: f32 = -2.0;
 const REFLECTIVE_RECTANGLE_INSTANCE_FLOATS: usize = RECTANGLE_INSTANCE_FLOATS + 4;
+// Two straight RGBA colors and clip, then [opacity, phase, twist, tag].
+const SILK_LOOP_TAG: f32 = 1.625;
 // A soft shadow/glow uses the same full record, with [blur, 0, 0, tag].
 const SOFT_EFFECT_TAG: f32 = 1.75; // Between silk and the first track tag.
 // Fields carry opacity, kind, grid columns, grid rows and a required tag.
@@ -1811,14 +1813,17 @@ fn validate_gradient_stops(rectangle: &[f32]) -> PyResult<()> {
     Ok(())
 }
 
-fn validate_color_field(field: &[f32]) -> PyResult<()> {
+fn valid_uv_extent(rect: &[f32]) -> bool {
     // The shader divides local coordinates by both extents. Subnormal divisors
     // can flush to zero on the GPU.
-    if !field[2].is_normal()
-        || !field[3].is_normal()
-        || !(field[0] + field[2]).is_finite()
-        || !(field[1] + field[3]).is_finite()
-    {
+    rect[2].is_normal()
+        && rect[3].is_normal()
+        && (rect[0] + rect[2]).is_finite()
+        && (rect[1] + rect[3]).is_finite()
+}
+
+fn validate_color_field(field: &[f32]) -> PyResult<()> {
+    if !valid_uv_extent(field) {
         return Err(PyValueError::new_err("Invalid color field extent."));
     }
     let valid = match field[17] {
@@ -1866,7 +1871,7 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
                  {RECTANGLE_INSTANCE_FLOATS} with clipping, \
                  {OUTLINED_RECTANGLE_INSTANCE_FLOATS} with an outline, \
                  {SILK_INSTANCE_FLOATS} for a silk ribbon, \
-                 {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection or soft falloff, \
+                 {REFLECTIVE_RECTANGLE_INSTANCE_FLOATS} with reflection, silk loop or soft falloff, \
                  {COLOR_FIELD_INSTANCE_FLOATS} for a color field, \
                  {TRACK_HEADER_FLOATS} plus 2 to 32 track or ring gradient stops, or \
                  {RING_INSTANCE_FLOATS} for a ring plus optional RGBA colors."
@@ -1888,7 +1893,9 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
             || rectangle.len() == RING_INSTANCE_FLOATS;
         let ribbon = rectangle.len() == SILK_INSTANCE_FLOATS;
         let field = rectangle.len() == COLOR_FIELD_INSTANCE_FLOATS;
-        let two_colors = ring || ribbon || field;
+        let silk_loop = rectangle.len() == REFLECTIVE_RECTANGLE_INSTANCE_FLOATS
+            && rectangle[19] == SILK_LOOP_TAG;
+        let two_colors = ring || ribbon || field || silk_loop;
         let color_end = if two_colors { 12 } else { 8 };
         if rectangle[4..color_end]
             .iter()
@@ -1912,6 +1919,16 @@ fn validate_rectangles(rectangles: &[RectangleInstance]) -> PyResult<usize> {
         }
         if field {
             validate_color_field(rectangle)?;
+            continue;
+        }
+        if silk_loop {
+            if !valid_uv_extent(rectangle)
+                || rectangle[16..19].iter().any(|v| !(0.0..=1.0).contains(v))
+            {
+                return Err(PyValueError::new_err(
+                    "Invalid silk loop extent, opacity, phase or twist.",
+                ));
+            }
             continue;
         }
         if ribbon {
@@ -2505,6 +2522,61 @@ mod tests {
         }
         ribbon[14] = ribbon[12];
         assert!(validate_rectangles(&[ribbon]).is_err());
+    }
+
+    fn silk_loop() -> RectangleInstance {
+        let mut face = clipped_rectangle();
+        face[7..12].copy_from_slice(&[0.75, 0.2, 0.3, 0.8, 0.4]);
+        face.extend([0.8, 0.125, 0.625, SILK_LOOP_TAG]);
+        face
+    }
+
+    #[test]
+    fn silk_loop_keeps_both_colors_and_uses_no_palette_space() {
+        let batch = [gradient_track(2), silk_loop(), gradient_track(3)];
+        assert_eq!(validate_rectangles(&batch).unwrap(), 5);
+        let bytes = rectangle_bytes(&batch);
+        assert_eq!(bytes.len(), 5 * RECTANGLE_GPU_STRIDE);
+        let read = |i: usize| f32::from_ne_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(read(19), TRACK_TAG + 15.0);
+        for (i, value) in batch[1].iter().enumerate() {
+            assert_eq!(read(20 + i), *value);
+        }
+        assert_eq!(read(59), TRACK_TAG + 19.0);
+    }
+
+    #[test]
+    fn silk_loop_validates_tag_extent_clip_colors_and_normalized_settings() {
+        let mut face = silk_loop();
+        face[3] = 1.0; // Opacity is independent of outline width.
+        for edge in [0.0, 1.0] {
+            face[16..19].fill(edge);
+            assert_eq!(validate_rectangles(std::slice::from_ref(&face)).unwrap(), 1);
+        }
+        for index in (4..12).chain(16..19) {
+            for value in [-0.01, 1.01, f32::NAN, f32::INFINITY] {
+                let mut invalid = silk_loop();
+                invalid[index] = value;
+                assert!(validate_rectangles(&[invalid]).is_err());
+            }
+        }
+        for (index, value) in [
+            (2, f32::from_bits(1)),
+            (3, f32::from_bits(1)),
+            (14, face[12]),
+            (15, face[13]),
+            (19, SILK_LOOP_TAG.next_up()),
+            (19, SILK_TAG),
+            (19, SOFT_EFFECT_TAG),
+            (19, TRACK_TAG),
+        ] {
+            let mut invalid = silk_loop();
+            invalid[index] = value;
+            assert!(validate_rectangles(&[invalid]).is_err());
+        }
+        face[0] = f32::MAX;
+        face[2] = f32::MAX;
+        assert!(validate_rectangles(&[face]).is_err());
     }
 
     fn color_field(kind: f32) -> RectangleInstance {

@@ -497,6 +497,13 @@ class _SilkBand(SceneNode):
 
 
 @dataclass(slots=True)
+class _SilkLoopBand(SceneNode):
+    """The compact face and the first portable patch share colors, phase and twist."""
+
+    silk_loop: tuple[Color, Color, float, float] | None = None
+
+
+@dataclass(slots=True)
 class _ColorTile(SceneNode):
     """Portable path. The top-left tile carries the colors, field kind and grid size."""
 

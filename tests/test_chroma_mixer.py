@@ -8,7 +8,7 @@ import pytest
 
 import swirui as ui
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
-from swirui.rendering import NullRenderer
+from swirui.rendering import Color, NullRenderer
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def mixer(monkeypatch, request):
     monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
     monkeypatch.setattr("swirui.app.create_renderer", lambda config: NullRenderer())
     monkeypatch.setattr(ui.App, "run", lambda self: 0)
-    monkeypatch.setattr(sys, "argv", [str(script), "--lang", getattr(request, "param", "en")])
+    monkeypatch.setattr(sys, "argv", [str(script), *getattr(request, "param", ())])
     demo = run_path(str(script))
     with demo["app"]:
         yield demo
@@ -36,7 +36,10 @@ def check_color(mixer, expected):
     assert [s.value for s in mixer["sliders"]] == list(rgb)
     assert [n.text for n in mixer["numbers"]] == list(map(str, rgb))
     assert mixer["code"].text == theme.palette.accent == expected
-    assert mixer["preview"].background == theme.surface_color("accent")
+    preview = mixer["preview"]
+    marker, = preview.build_scene_node()._retained_children()
+    expected_reverse = Color.from_srgb_hex(mixer["companions"][0].hex_value)
+    assert marker.silk_loop[:2] == (theme.surface_color("accent"), expected_reverse)
     for swatch in mixer["swatches"]:
         assert swatch.selected == (swatch.hex_value == expected)
 
@@ -50,7 +53,7 @@ def test_keyboard_endpoints_and_preset_recolor_the_preview(mixer):
     check_color(mixer, mixer["PRESETS"][0])
 
 
-@pytest.mark.parametrize("mixer", ["pl"], indirect=True)
+@pytest.mark.parametrize("mixer", [("--lang", "pl")], indirect=True)
 def test_language_switch_preserves_channel_edits_and_translates_labels(mixer):
     edited = "#00" + mixer["code"].text[3:]
     press(mixer, mixer["sliders"][0], 0x24)
@@ -184,3 +187,55 @@ def test_switch_mode_keeps_focus_on_unaffected_language_selector(mixer):
     window.focus_component(language)
     mixer["mode"].selected_index = 1
     assert window.focused_component is language
+
+
+
+def test_chroma_relights_both_faces_without_restarting_motion(mixer):
+    preview, clock = mixer["preview"], mixer["clock"]
+    assert not clock.active_count and preview.phase == .125 and preview.twist == .78
+    press(mixer, mixer["turn"], 0x20)
+    assert clock.tick(.8) == 1
+    assert preview.phase == pytest.approx(.25)
+    reverse = preview.secondary
+    mixer["harmony"].selected_index = 2
+    assert preview.secondary != reverse
+    check_color(mixer, "#A37BFF")
+    press(mixer, mixer["mode"], 0x23)
+    press(mixer, mixer["language"], 0x23)
+    assert mixer["turn"].text == "Obróć" and mixer["twist"].accessible_name == "Skręt"
+    mixer["load_preset"]("#38D7FF")
+    assert clock.tick(.8) == 0 and preview.phase == pytest.approx(.375)
+    press(mixer, mixer["twist"], 0x24)
+    assert preview.twist == 0
+    press(mixer, mixer["twist"], 0x23)
+    assert preview.twist == 1
+    check_color(mixer, "#38D7FF")
+
+
+@pytest.mark.parametrize("mixer", [(
+    "--accent", "0abcf9", "--lang", "pl", "--wheel", "--twist", ".4",
+    "--phase", "-.125", "--harmony", "analogous", "--reduced-motion",
+)], indirect=True)
+def test_chroma_reduced_motion_and_portable_settings(mixer):
+    loop = mixer["preview"]
+    check_color(mixer, "#0ABCF9")
+    assert mixer["wheel"].visible and mixer["wheel"].harmony == "analogous"
+    assert loop.phase == .875 and loop.twist == .4 and mixer["twist"].value == 40
+    press(mixer, mixer["turn"], 0x20)
+    assert loop.phase == .125 and not mixer["clock"].active_count
+    mixer["window"].resize(880, 580)
+    assert loop.bounds.bottom <= mixer["code"].bounds.y + 1
+    assert mixer["twist"].bounds.right < mixer["turn"].bounds.x
+    assert mixer["turn"].bounds.right < mixer["card"].bounds.x
+
+
+@pytest.mark.parametrize("option, value", [
+    ("--phase", "inf"), ("--twist", "nan"), ("--twist", "1.01"), ("--accent", "#AABBCCDD"),
+])
+def test_invalid_silk_settings_fail_before_launch(monkeypatch, option, value):
+    script = Path(__file__).parents[1] / "examples" / "chroma_mixer.py"
+    monkeypatch.setattr("sys.argv", [str(script), option, value])
+    monkeypatch.setattr(ui, "App", lambda *_: pytest.fail("Must validate before creating the app"))
+    with pytest.raises(SystemExit) as exc:
+        run_path(str(script))
+    assert exc.value.code == 2

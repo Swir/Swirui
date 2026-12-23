@@ -451,6 +451,54 @@ writing back to the picker so that rounding to bytes never moves the handle
 during a drag. The ordered wgpu renderer evaluates the color at each pixel.
 Affine scenes and older native builds use sampled tiles.
 
+## Light a folded loop
+
+`SilkLoop` is a decorative widget. It stays still until you change its
+properties. It fits a square inside its bounds and lets clicks reach the
+controls underneath. By default, the face follows the current theme's
+decorative accent and the reverse uses a neighboring hue. Set either
+`color` or `secondary` to a linear `Color` to override it. Assign `None`
+to use the automatic color again.
+
+```python
+import swirui as ui
+from swirui.rendering import Color, Rect
+
+app = ui.App("Silk")
+window = app.add_window(ui.Window(title="Silk", width=480, height=540))
+clock = ui.AnimationController(app, window)
+theme = ui.FUTURE_DARK.with_accent("#A37BFF")
+panel = ui.Panel(bounds=Rect(0, 0, 480, 540), theme=theme,
+                 background=theme.surface_color("canvas"))
+loop = ui.SilkLoop(
+    bounds=Rect(30, 12, 420, 420), animations=clock, twist=.78, phase=.125,
+    secondary=Color.from_srgb_hex("#7BFFA3"),
+)
+turn = ui.Button("Turn", bounds=Rect(158, 456, 164, 48), text_align="center")
+turn.on("click", lambda _: loop.turn_by(.25, duration=1.6))
+panel.add(loop, turn)
+ui.mount(window, panel)
+try:
+    app.run()
+finally:
+    clock.dispose()
+```
+
+Set `twist` from 0 to 1 to control how deeply the fabric folds. The
+`phase` is measured in turns and wraps at 1. Assign it directly to scrub
+the pose and stop an active turn. `turn_by(-.25)` moves backwards from
+the current pose. Request a full turn with `turn_by(1)`. The loop settles
+immediately when the theme requests reduced motion, its motion duration
+is zero, or no animation controller is attached to the mounted window.
+
+In [Chroma](../examples/chroma_mixer.py), try
+`python examples/chroma_mixer.py --wheel --lang pl --accent A37BFF --phase .125 --twist .78`.
+Choose `--harmony analogous`, `triadic` or `split-complementary` to set
+the companion colors. To disable the animated transition, pass
+`--reduced-motion`. A matching Windows wgpu backend shades both sides
+and their shared crease directly at each pixel. Older backends and
+rotated scenes use a sampled mesh with less detail.
+
 ## Choose colors on a wheel
 
 Run `python examples/chroma_mixer.py --wheel` from this branch. Add

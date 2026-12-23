@@ -384,6 +384,72 @@ fn silk_ribbon(input: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb / max(alpha, 0.000001), alpha * coverage * input.material.x);
 }
 
+// Polar cross section of a folded loop. The three radial curves share
+// their endpoints with the portable mesh in widgets/silk_loop.py. Angular
+// slopes convert radial distances to physical pixels even in steep folds.
+fn silk_loop(input: VertexOutput) -> vec4<f32> {
+    let p = 2.0 * (input.local / input.size) - vec2<f32>(1.0);
+    let r = length(p);
+    if r == 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let a = atan2(p.y, p.x);
+    let phase = 6.28318530718 * input.material.y;
+    let twist = input.material.z;
+    let waves = vec4<f32>(3.0 * a + phase + 2.7, 3.0 * a - phase + 0.85,
+                          2.0 * a + phase - 0.42, 2.0 * a - phase);
+    let amplitude = vec4<f32>(0.031 + 0.066 * twist, 0.043 + 0.078 * twist, 0.043, 0.02);
+    let c = cos(waves) * amplitude;
+    let s = sin(waves) * amplitude;
+    let ends = vec2<f32>(0.338, 0.855) + c.xy + s.zw;
+    let slopes = -3.0 * s.xy + 2.0 * c.zw;
+    let roll = 3.0 * a + phase - 0.68;
+    let depth = 0.135 + 0.245 * twist;
+    let t = 0.445 + depth * sin(roll);
+    let fold = mix(ends.x, ends.y, t);
+    let df = mix(slopes.x, slopes.y, t) + 3.0 * depth * cos(roll) * (ends.y - ends.x);
+    let edges = vec3<f32>(ends.x, fold, ends.y);
+    let tangent = vec3<f32>(slopes.x, df, slopes.y) / edges;
+    let delta = vec3<f32>(r) - edges;
+    let px = delta * (0.5 * min(input.size.x, input.size.y))
+             * inverseSqrt(vec3<f32>(1.0) + tangent * tangent);
+    let masks = smoothstep(vec3<f32>(-0.75), vec3<f32>(0.75), px);
+    let coverage = masks.x * (1.0 - masks.z);
+    if coverage == 0.0 {
+        return vec4<f32>(0.0);
+    }
+
+    // The reverse sits in the shadow of the front lip. Broad satin
+    // highlights travel across the two faces in opposite directions.
+    let u = saturate(vec2<f32>(-delta.y, delta.y) / vec2<f32>(fold - ends.x, ends.y - fold));
+    let shine = 0.5 + 0.5 * cos(a + 1.96 - phase);
+    let bend = sin(roll - 0.87);
+    let ridge = vec2<f32>(0.40 - 0.27 * bend, 0.54 + 0.26 * bend);
+    let spread = vec2<f32>(0.29, 0.30) + 0.12 * sin(roll);
+    let d = (u - ridge) / spread;
+    let soft = exp(-d * d);
+    let strip = exp(-17.0 * d * d);
+    let edge = exp(-14.0 * (1.0 - u));
+    let pigment = vec2<f32>(0.006, 0.011) + vec2<f32>(0.14, 0.24) * u
+                 + soft * vec2<f32>(0.72, 1.14) + edge * vec2<f32>(0.28, 0.38);
+    let reflection = (0.15 * soft * soft + 0.71 * strip + 0.31 * edge)
+                     * vec2<f32>(0.77 - 0.70 * shine, 0.04 + 0.96 * shine);
+    let facing = masks.y;
+    let tint = mix(0.62 + 0.36 * bend, 0.08 - 0.08 * bend, facing);
+    let first = input.color;
+    let second = input.radii;
+    let alpha = mix(first.a, second.a, tint);
+    let mixed = mix(first.rgb * first.a, second.rgb * second.a, tint) / max(alpha, 0.000001);
+    let shade = mix(pigment.x, pigment.y, facing);
+    let glint = mix(reflection.x, reflection.y, facing);
+    // Preserve a narrow grazing reflection on the exposed silhouette.
+    let rim = 1.0 - smoothstep(0.0, 2.25, min(px.x, -px.z));
+    let crease = 1.0 - smoothstep(0.0, 1.35, abs(px.y));
+    let highlights = glint + (0.03 + 0.28 * shine) * (rim + crease);
+    let rgb = mix(mixed * shade, vec3<f32>(0.88, 0.97, 1.0), saturate(highlights));
+    return vec4<f32>(saturate(rgb), alpha * coverage * input.material.x);
+}
+
 // Color pickers edit encoded sRGB. Convert only the final sample to linear
 // RGB for the render target. Checker colors arrive in linear RGBA already.
 fn color_field(input: VertexOutput) -> vec4<f32> {
@@ -460,9 +526,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let ring = input.material.w <= -2.0;
     let field = input.material.w == 1.25;
     let silk = input.material.w == 1.5;
+    let loop_material = input.material.w == 1.625;
     let soft = input.material.w == 1.75;
     let track = input.material.w >= 2.0;
-    let width = select(input.material.x, 0.0, ring || field || silk || soft || track);
+    let width = select(input.material.x, 0.0, ring || field || silk || loop_material || soft || track);
     var inner_distance = 0.0;
     if width > 0.0 {
         let inset = vec2<f32>(width);
@@ -486,6 +553,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     if silk {
         return silk_ribbon(input);
+    }
+    if loop_material {
+        return silk_loop(input);
     }
     if soft {
         return soft_effect(input, distance, aa.x);

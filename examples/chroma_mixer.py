@@ -1,18 +1,20 @@
-"""Chroma — edit a theme accent with RGB sliders or an HSV wheel. Try --wheel --lang pl."""
+"""Chroma — light a folded silk loop with an RGB or HSV palette. Try --wheel --lang pl."""
 
 import argparse
 import math
+import re
 from dataclasses import replace
 
 import swirui as ui
 from swirui.rendering import (
     Color,
+    CornerRadius,
+    Glow,
     LinearGradient,
     Rect,
     SceneNode,
     SceneNodeKind,
 )
-from swirui.widgets import Image
 
 MESSAGES = {
     "en": {
@@ -20,6 +22,7 @@ MESSAGES = {
         "red": "Red", "green": "Green", "blue": "Blue", "accent": "Theme accent",
         "mode": "Color model", "wheel": "Hue and saturation", "value": "Brightness",
         "hue": "Hue", "sat": "Saturation", "channel": "Color channel", "palette": "Harmony",
+        "twist": "Twist", "turn": "Turn", "turn_hint": "Advance the fold by a quarter turn",
         "near": "Analogous", "triangle": "Triad", "split": "Split complement",
         "wheel_hint": "Choose a hue on the wheel. Adjust brightness below it.",
         "hint": "Drag up to brighten a channel. Hold Shift for fine control.",
@@ -29,6 +32,7 @@ MESSAGES = {
         "red": "Czerwony", "green": "Zielony", "blue": "Niebieski", "accent": "Kolor akcentu",
         "mode": "Model koloru", "wheel": "Odcień i nasycenie", "value": "Jasność",
         "hue": "Odcień", "sat": "Nasycenie", "channel": "Kanał koloru", "palette": "Harmonia",
+        "twist": "Skręt", "turn": "Obróć", "turn_hint": "Przesuń fałdę o ćwierć obrotu",
         "near": "Pokrewne", "triangle": "Triada", "split": "Dzielona",
         "wheel_hint": "Wybierz odcień na kole. Paskiem pod kołem zmienisz jasność.",
         "hint": "Przesuń suwak w górę. Przytrzymaj Shift dla większej precyzji.",
@@ -44,50 +48,24 @@ CHANNELS = {
 }
 
 
-def lighting_mask(size):
-    """One reusable RGBA texture. The live accent shines through the translucent folds."""
-    canvas = bytes.fromhex("0A0E1C")
-    pixels = bytearray((canvas + b"\xff") * size * size)
-    # A soft pool of the same accent fades to the canvas before the texture edges.
-    for depth in range(40):
-        radius = size * (.49 - depth * .006)
-        color = canvas + bytes([255 - round(36 * (depth / 40) ** 2)])
-        for row in range(round(size / 2 - radius), round(size / 2 + radius)):
-            span = round(math.sqrt(max(0., radius ** 2 - (row + .5 - size / 2) ** 2)))
-            center = row * size + size // 2
-            pixels[4 * (center - span):4 * (center + span)] = color * (2 * span)
-    angles = [math.tau * i / 180 for i in range(180)]
-    directions = [(math.cos(a), math.sin(a), a) for a in angles]
-    # Darken the accent towards the outer rim, catch a narrow white reflection,
-    # then taper the reflected light into the shadow at the center.
-    stops = (
-        (0, canvas, 240), (.16, canvas, 0), (.23, b"\xf2\xff\xff", 251),
-        (.39, canvas, 0), (.64, b"\x34\x18\x9d", 237), (.86, canvas, 0), (1, canvas, 255),
-    )
-    for layer in range(480):
-        t = layer / 479
-        edges = [[] for _ in range(size)]
-        points = []
-        for dx, dy, angle in directions:
-            wave = math.sin(3 * angle + 4.8 * t) + .35 * math.cos(2 * angle - 5 * t)
-            r = (.413 - .222 * t) * (1 + .145 * wave)
-            points.append((size * (.5 + r * dx), size * (.5 + r * dy)))
-        # Scan-convert from the outside in. The last contour wins at a fold.
-        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1], strict=True):
-            for y in range(max(0, round(min(y1, y2))), min(size, round(max(y1, y2)))):
-                edges[y].append(round(x1 + (x2 - x1) * (y + .5 - y1) / (y2 - y1)))
-        for (lo, dark, a), (hi, light, b) in zip(stops, stops[1:], strict=False):
-            if t <= hi:
-                u = (t - lo) / (hi - lo)
-                alpha = round(a + (b - a) * u * u * (3 - 2 * u))
-                color = (dark if a > b else light) + bytes([alpha])
-                break
-        for y, row in enumerate(edges):
-            row.sort()
-            for left, right in zip(row[::2], row[1::2], strict=True):
-                start, end = max(0, left) + y * size, min(size, right) + y * size
-                pixels[4 * start:4 * end] = color * (end - start)
-    return pixels
+class Backlight(ui.Widget):
+    """Two soft reflections behind the loop, independent of its moving folds."""
+
+    reverse = Color(0, 0, 0, 0)
+
+    def build_scene_node(self):
+        b = self.bounds
+        group = SceneNode(self.key, SceneNodeKind.GROUP, b, hit_testable=False)
+        if b.width:
+            accent = self.effective_theme.decorative_color("accent")
+            spots = ((.34, .33, accent), (.65, .65, self.reverse))
+            for i, (x, y, ink) in enumerate(spots):
+                spot = Rect(b.x + x * b.width - 2, b.y + y * b.width - 2, 4, 4)
+                glow = Glow(ink.with_alpha(.115), blur_radius=.47 * b.width)
+                group.add(glow.to_scene_node(
+                    f"{self.key}:spot:{i}", spot, corner_radius=CornerRadius.uniform(2),
+                ))
+        return group
 
 
 class Scale(ui.Widget):
@@ -116,13 +94,24 @@ def label(text="", size=17, *, align="center", alpha=1.):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--lang", choices=MESSAGES, default="en")
 parser.add_argument("--wheel", action="store_true", help="Start with the HSV wheel")
+parser.add_argument("--reduced-motion", action="store_true", help="Change folds instantly")
+parser.add_argument("--accent", default=PRESETS[5], help="Six-digit sRGB color, e.g. A37BFF")
+parser.add_argument("--harmony", choices=HARMONIES, default="triadic")
+parser.add_argument("--phase", type=float, default=.125, help="Fold position in turns")
+parser.add_argument("--twist", type=float, default=.78, help="Fold depth, from 0 to 1")
 args = parser.parse_args()
+if not re.fullmatch(r"#?[0-9a-fA-F]{6}", args.accent):
+    parser.error("--accent must be a six-digit sRGB color")
+if not 0 <= args.twist <= 1 or not math.isfinite(args.phase):
+    parser.error("--twist must be between 0 and 1 and --phase must be finite")
 strings = ui.Translations(MESSAGES, language=args.lang, fallback="en")
 app = ui.App("Chroma")
 window = app.add_window(ui.Window(title="SwirUI · Chroma", width=1040, height=670,
                                   min_width=880, min_height=580))
+clock = ui.AnimationController(app, window)
+window.on("closed", lambda _: clock.dispose())
 theme = replace(
-    ui.FUTURE_DARK, control_radius=18,
+    ui.FUTURE_DARK, control_radius=18, reduced_motion=args.reduced_motion,
     palette=replace(ui.FUTURE_DARK.palette, surface="#171C31", raised="#222A44",
                     border="#4E5A78", text="#F2F6FF", canvas="#0A0E1C"),
     surface_style=ui.SurfaceStyle(kind="glass", reflection=.17, tint_opacity=.94, elevation=8),
@@ -130,22 +119,20 @@ theme = replace(
 root = ui.Panel(bounds=EMPTY, theme=theme, background=theme.surface_color("canvas"))
 brand = label("SwirUI    /    Chroma", 22, align="left")
 language = ui.SegmentedControl(("EN", "PL"), bounds=EMPTY, selected_index=int(args.lang == "pl"))
-preview = ui.Panel(bounds=EMPTY, corner_radius=170)
-if hasattr(app.renderer, "register_image_rgba"):
-    app.renderer.register_image_rgba("folds", 800, 800, lighting_mask(800))
-    mask = Image("folds", pixel_width=800, pixel_height=800, bounds=EMPTY)
-else:
-    mask = ui.SilkRibbon(bounds=EMPTY)
-preview.add(mask)
-code = label(size=39)
+backlight = Backlight(bounds=EMPTY)
+preview = ui.SilkLoop(bounds=EMPTY, animations=clock, phase=args.phase, twist=args.twist)
+code = label(size=36)
 caption = label(alpha=.72)
+twist_label = label(size=17, align="left")
+twist = ui.Slider(bounds=EMPTY, value=100 * args.twist, step=.1, glass_thumb=True)
+turn = ui.Button("Turn", bounds=EMPTY, text_align="center", gloss=.37, animations=clock)
 card = ui.ThemeSurface(bounds=EMPTY)
 title = label(size=26, align="left")
 mode = ui.SegmentedControl(("RGB", "HSV"), bounds=EMPTY, selected_index=int(args.wheel))
 presets = label(size=16, align="left", alpha=.8)
 hint = label(size=15, alpha=.75)
 card.add(title, mode, presets)
-root.add(brand, language, preview, code, caption, card, hint)
+root.add(backlight, brand, language, preview, code, caption, twist_label, twist, turn, card, hint)
 sliders, names, numbers, scales = [], [], [], []
 for colors in CHANNELS.values():
     slider = ui.Slider(
@@ -160,7 +147,7 @@ for colors in CHANNELS.values():
 swatches = [ui.ColorSwatch(hex_code, bounds=EMPTY) for hex_code in PRESETS]
 wheel = ui.ColorWheel(bounds=EMPTY, show_alpha=False, drag_preview=True)
 harmony = ui.SegmentedControl(("Analogous", "Triad", "Split complement"), bounds=EMPTY,
-                              selected_index=1)
+                              selected_index=HARMONIES.index(args.harmony))
 companions = [ui.ColorSwatch("#000000", bounds=EMPTY) for _ in range(2)]
 card.add(*swatches, wheel, harmony, *companions)
 
@@ -170,7 +157,7 @@ def layout(_event=None):
     width, height = 432, min(520, h - 132)
     x, y = w - width - max(24, round((w - 880) / 5)), (h - height) // 2 + 16
     middle = x // 2
-    size = min(x - 44, height - 66)
+    size = min(x - 44, height - 104)
     with ui.state_transaction():
         root.bounds = Rect(0, 0, w, h)
         brand.bounds = Rect(38, 20, 290, 40)
@@ -190,11 +177,15 @@ def layout(_event=None):
         presets.bounds = Rect(x + 36, y + height - 108, 300, 26)
         for i, control in enumerate(swatches):
             control.bounds = Rect(x + 36 + 52 * i, y + height - 70, 48, 44)
-        top = y + (height - size - 94) // 2
-        mask.bounds = Rect(middle - size / 2, top, size, size)
-        preview.bounds = Rect(mask.bounds.x + 1, top + 1, size - 2, size - 2)
-        code.bounds = Rect(middle - 160, y + height - 101, 320, 56)
-        caption.bounds = Rect(middle - 160, y + height - 43, 320, 26)
+        bottom = y + height
+        preview.bounds = Rect(middle - size / 2, bottom - size - 135, size, size)
+        backlight.bounds = preview.bounds
+        code.bounds = Rect(middle - 160, bottom - 136, 320, 46)
+        caption.bounds = Rect(middle - 160, bottom - 88, 320, 26)
+        gutter = max(32, middle - 210)
+        twist_label.bounds = Rect(gutter, bottom - 42, 60, 42)
+        twist.bounds = Rect(gutter + 64, bottom - 42, x - 2 * gutter - 196, 42)
+        turn.bounds = Rect(x - gutter - 108, bottom - 42, 108, 42)
         hint.bounds = Rect(x - 16, y + height + 4, width + 32, 34)
 
 
@@ -205,6 +196,13 @@ def refresh_palette(_event=None):
         for swatch, color in zip(companions, colors[1:], strict=True):
             swatch.value = color
             swatch.accessible_name = swatch.hex_value
+        reverse = Color.from_srgb_hex(companions[0].hex_value)
+        if preview.secondary != reverse:
+            preview.secondary = backlight.reverse = reverse
+            backlight.invalidate(reason="color")
+        twist.fill_gradient = LinearGradient.from_srgb_hex(
+            companions[0].hex_value, wheel.hex_value, companions[1].hex_value,
+        )
 
 
 def edit_channel(event):
@@ -234,7 +232,6 @@ def load_preset(color):
         for slider, value in zip(sliders, bytes.fromhex(color[1:]), strict=True):
             slider.value = value
         root.theme = theme.with_accent(color)
-        preview.background = root.theme.surface_color("accent")
         refresh_palette()
         for control, number in zip(sliders, numbers, strict=True):
             number.text = f"{control.value:g}"
@@ -267,6 +264,9 @@ def translate(_event=None):
     with ui.state_transaction():
         title.text = tr("title")
         caption.text = tr("accent")
+        twist_label.text = twist.accessible_name = tr("twist")
+        turn.text = turn.accessible_name = tr("turn")
+        turn.accessible_description = tr("turn_hint")
         language.accessible_name = tr("language")
         presets.text = tr("swatches")
         mode.accessible_name = tr("mode")
@@ -282,12 +282,18 @@ def translate(_event=None):
             slider.accessible_description = tr("hint")
 
 
+def shape_loop(_event):
+    preview.twist = twist.value / 100
+
+
 layout()
 translate()
-load_preset(PRESETS[5])
+load_preset("#" + args.accent.removeprefix("#").upper())
 window.on("resized", layout)
 language.on("changed", translate)
 mode.on("changed", change_mode)
+twist.on("changed", shape_loop)
+turn.on("click", lambda _: preview.turn_by())
 wheel.on("color_changed", edit_wheel)
 harmony.on("changed", refresh_palette)
 for swatch in companions:

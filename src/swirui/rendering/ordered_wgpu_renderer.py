@@ -23,12 +23,14 @@ from .scene import (
     _EffectBand,
     _RingWedge,
     _SilkBand,
+    _SilkLoopBand,
 )
 from .wgpu_renderer import (
     ClipRect,
     ColorFieldInstance,
     FilledRectangle,
     ImageInstance,
+    MaterialInstance,
     RectangleInstance,
     RingHeader,
     RingInstance,
@@ -187,13 +189,14 @@ class WgpuRenderer(_AffineTextRenderer):
         native_tracks = getattr(self._native, "supports_gradient_tracks", False)
         native_gloss = native_tracks and getattr(self._native, "supports_button_gloss", False)
         native_silk = getattr(self._native, "supports_silk_ribbons", False)
+        native_loops = getattr(self._native, "supports_silk_loop", False)
         native_fields = getattr(self._native, "supports_color_fields", False)
         native_wheel = native_fields and getattr(self._native, "supports_color_wheel", False)
         native_effects = getattr(self._native, "supports_soft_effects", False)
         compact: tuple[type[SceneNode], ...] = tuple(
             material for material, supported in (
                 (_GradientFace, native_tracks), (_ColorTile, native_fields),
-                (_ColorWheelTile, native_wheel),
+                (_ColorWheelTile, native_wheel), (_SilkLoopBand, native_loops),
                 (_EffectBand, native_effects), (_RingWedge, continuous_sweeps),
             ) if supported
         )
@@ -234,6 +237,11 @@ class WgpuRenderer(_AffineTextRenderer):
                 silk = node.silk
                 if silk is None:
                     continue
+            loop = None
+            if native_loops and isinstance(node, _SilkLoopBand):
+                loop = node.silk_loop
+                if loop is None:
+                    continue
             gloss = light = 0.0
             if native_tracks and isinstance(node, _GradientFace):
                 if node.gradient is not None or node.kind is SceneNodeKind.PATH:
@@ -254,7 +262,7 @@ class WgpuRenderer(_AffineTextRenderer):
                 sweep = node.sweep
                 sweep_stops = node.sweep_stops
             if (node.kind in (SceneNodeKind.RECTANGLE, SceneNodeKind.GROUP)
-                    and node.fill is None and gradient is None):
+                    and node.fill is None and gradient is None and loop is None):
                 continue
             # Siblings normally share the same immutable clip. Resolve it once.
             if inherited_clip is not previous_clip:
@@ -275,7 +283,7 @@ class WgpuRenderer(_AffineTextRenderer):
                     or min(bounds.bottom, clip.bottom) <= max(bounds.y, clip.y)):
                 continue
             analytic = (ring is not None or gradient is not None or silk is not None
-                        or field is not None)
+                        or loop is not None or field is not None)
             rank = 0 if analytic else _RANK[node.kind]
             if rank < previous_rank:
                 needs_ordering = True
@@ -332,6 +340,23 @@ class WgpuRenderer(_AffineTextRenderer):
                     *edges, opacity, float(kind), float(columns), float(rows), 1.25,
                 )
                 rectangles[-1].append(record)
+                continue
+            if loop is not None:
+                needs_ordering = True
+                scale = window.scale
+                edges = self._clip_tuple(clip, scale)
+                # Keep the whole loop for UVs even when only one edge is visible.
+                if (min(bounds.width, bounds.height) * scale < 2.0 ** -126
+                        or not _has_f32_area(edges)):
+                    continue
+                primary, secondary, phase, twist = loop
+                face: MaterialInstance = (
+                    bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale,
+                    primary.r, primary.g, primary.b, primary.a,
+                    secondary.r, secondary.g, secondary.b, secondary.a,
+                    *edges, opacity, phase, twist, 1.625,
+                )
+                rectangles[-1].append(face)
                 continue
             if silk is not None:
                 needs_ordering = True

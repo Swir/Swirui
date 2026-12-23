@@ -79,6 +79,7 @@ from .runtime import (
 from .scroll_runtime import WidgetRuntime, mount
 from .scroll_view_routed import ScrollView
 from .segmented import SegmentedControl
+from .silk_loop import SilkLoop
 from .silk_ribbon import SilkRibbon
 from .slider import RangeSlider, Slider
 from .specialized_charts import (
@@ -220,6 +221,7 @@ __all__ = [
     "ScrollView",
     "SegmentedControl",
     "Sidebar",
+    "SilkLoop",
     "SilkRibbon",
     "Slider",
     "SpectrumVisualizer",

@@ -285,6 +285,7 @@ fn _swirui_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("supports_gradient_tracks", true)?;
     module.add("supports_button_gloss", true)?;
     module.add("supports_silk_ribbons", true)?;
+    module.add("supports_silk_loop", true)?;
     module.add("supports_color_fields", true)?;
     module.add("supports_color_wheel", true)?;
     module.add("supports_soft_effects", true)?;

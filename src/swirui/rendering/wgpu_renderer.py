@@ -36,6 +36,9 @@ FilledRectangle = tuple[
 ]
 # Silk stores a second RGBA in the radii lane, followed by clip, opacity and glint.
 SilkInstance = tuple[*FilledRectangle, float, float]
+# Full material records include reflected faces, soft effects and silk loops.
+# For a loop, the final four values are opacity, phase, twist and the tag.
+MaterialInstance = tuple[*FilledRectangle, float, float, float, float]
 # Color fields end with opacity, kind, checker dimensions and a material tag.
 ColorFieldInstance = tuple[*FilledRectangle, float, float, float, float, float]
 # Ring headers optionally end with the RGBA values of every segment.
@@ -52,7 +55,7 @@ RectangleInstance = (
     | ColorFieldInstance
     | RingInstance
     | TrackInstance
-    | tuple[*FilledRectangle, float, float, float, float]
+    | MaterialInstance
 )
 PlainTextInstance = tuple[
     str,

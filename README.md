@@ -176,7 +176,13 @@ brightness below. The smaller circles show matching colors. Click a
 swatch to make it the active accent. Switch between HSV and RGB at any
 time without losing the selection.
 
-![Chroma picking a violet accent with mint and apricot companions on the HSV wheel](docs/screenshots/chroma-wheel.png)
+The folded satin preview uses the accent on its face and the first
+companion color on its reverse. Drag **Twist** to change the fold, then
+press **Turn** to see the light move. Add `--reduced-motion` to compare
+poses instantly. Try your own colors and shape with
+`python examples/chroma_mixer.py --wheel --accent 38D7FF --harmony split-complementary --twist .9`.
+
+![Chroma showing violet and mint on a folded silk loop beside the HSV wheel](docs/screenshots/chroma-wheel.png)
 
 ```python
 from swirui import ColorWheel, FUTURE_DARK
@@ -191,6 +197,10 @@ theme = FUTURE_DARK.with_accent(wheel.hex_value)
 ```
 
 See [keyboard controls and five color harmonies](docs/theme-packages.md#choose-colors-on-a-wheel).
+Use [SilkLoop in your own window](docs/theme-packages.md#light-a-folded-loop)
+to follow an inherited theme or supply two colors. On Windows with the
+matching wgpu extension, a loop uses one draw instance at the window's
+pixel density and needs no image file.
 You can translate a `SegmentedControl` in place by setting `labels` to
 a sequence of the same length. Focus and selection stay put.
 
@@ -199,7 +209,7 @@ a sequence of the same length. Focus and selection stay put.
 preset, then drag the red, green and blue handles. The preview uses the
 same hex value you can pass to `FUTURE_DARK.with_accent("#A37BFF")`.
 
-![Chroma showing a violet material, three RGB faders and seven accent presets](docs/screenshots/chroma-mixer.png)
+![Chroma showing a two-tone loop, three RGB faders and seven accent presets](docs/screenshots/chroma-mixer.png)
 
 ```python
 from swirui import Slider
