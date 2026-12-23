@@ -219,7 +219,12 @@ def edit_channel(event):
     load_preset("#" + rgb.hex().upper())
 
 
+syncing_wheel = False
+
+
 def edit_wheel(event):
+    if syncing_wheel:
+        return
     color = event.data["hex_value"]
     if color == code.text:
         # Sub-byte movement can still change the rounded companion colors.
@@ -229,6 +234,7 @@ def edit_wheel(event):
 
 
 def load_preset(color):
+    global syncing_wheel
     if code.text == color:
         return
     with ui.state_transaction():
@@ -236,7 +242,13 @@ def load_preset(color):
         # or round away the wheel's high-precision drag position.
         code.text = color
         if wheel.hex_value != color:
-            wheel.set_hex(color)
+            # The mirror emits color_changed synchronously. Refresh the palette
+            # once below, after all controls have received the new color.
+            syncing_wheel = True
+            try:
+                wheel.set_hex(color)
+            finally:
+                syncing_wheel = False
         for slider, value in zip(sliders, bytes.fromhex(color[1:]), strict=True):
             slider.value = value
         root.theme = theme.with_accent(color)

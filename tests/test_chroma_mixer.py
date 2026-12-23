@@ -275,3 +275,26 @@ def test_keyboard_help_is_localized_without_losing_focus_or_color(mixer):
         brightness = wheel.channel_value("value")
         press(mixer, wheel, 0x22)  # Page Down
         assert wheel.channel_value("value") == pytest.approx(max(0, brightness - .01))
+
+
+@pytest.mark.parametrize("source", ["preset", "rgb", "wheel"])
+def test_color_edit_refreshes_harmony_once(mixer, monkeypatch, source):
+    wheel = mixer["wheel"]
+    original = wheel.harmony_colors
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(wheel.value)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(wheel, "harmony_colors", counted)
+    if source == "preset":
+        mixer["load_preset"]("#38D7FF")
+    elif source == "rgb":
+        press(mixer, mixer["sliders"][0], 0x24)
+    else:
+        # A same-HEX movement must still refresh the precise companion colors.
+        wheel.set_channel_value("hue", wheel.channel_value("hue") + 1e-8)
+    assert calls == [wheel.value]
+    assert tuple(s.value for s in mixer["companions"]) == original()[1:]
+    check_color(mixer, wheel.hex_value)
