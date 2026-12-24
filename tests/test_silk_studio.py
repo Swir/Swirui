@@ -179,3 +179,60 @@ def test_silk_studio_rejects_translucent_accent_before_startup(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         load_studio(monkeypatch, "--accent", "12345678")
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("control", ["blur", "acrylic", "blur_sweep"])
+def test_hiding_lens_restores_keyboard_focus(monkeypatch, control):
+    demo = load_studio(monkeypatch, "--lens")
+    window, toggle = demo["window"], demo["show_lens"]
+    with demo["app"]:
+        window.focus_component(demo[control])
+        toggle.checked = False
+        assert window.focused_component is toggle
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            window._apply_platform_event(PlatformEvent(kind, window.native_handle, key_code=0x20))
+        assert toggle.checked and demo[control].visible
+
+
+def test_hiding_lens_releases_blur_drag(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    window, blur, toggle = demo["window"], demo["blur"], demo["show_lens"]
+    with demo["app"]:
+        b = blur.bounds
+
+        def pointer(kind, x):
+            window._apply_platform_event(PlatformEvent(
+                kind, window.native_handle, x=x * window.scale,
+                y=(b.y + b.height / 2) * window.scale,
+                button=None if kind == PlatformEventKind.POINTER_MOVE else PointerButton.LEFT,
+            ))
+
+        pointer(PlatformEventKind.POINTER_DOWN, b.x + b.width / 2)
+        assert window.pointer_capture_component is blur
+        before = blur.value
+        toggle.checked = False
+        assert window.pointer_capture_component is None
+        toggle.checked = True
+        pointer(PlatformEventKind.POINTER_MOVE, b.right - 20)
+        pointer(PlatformEventKind.POINTER_UP, b.right - 20)
+        assert blur.value == before
+        pointer(PlatformEventKind.POINTER_DOWN, b.right - 20)
+        pointer(PlatformEventKind.POINTER_UP, b.right - 20)
+        assert blur.value != before
+
+
+def test_lens_toggle_keeps_unrelated_focus_and_light_sweep(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock = demo["window"], demo["clock"]
+    with demo["app"]:
+        window.focus_component(demo["position"])
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.4)
+        demo["show_lens"].checked = False
+        assert window.focused_component is demo["position"]
+        assert clock.active_count == 1
+        demo["show_lens"].checked = True
+        assert window.focused_component is demo["position"]
+        clock.tick(2)
+        assert demo["position"].value == 100

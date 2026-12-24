@@ -88,9 +88,11 @@ def sweep_slider(slider: ui.Slider, duration: float) -> None:
 
 def toggle_lens(_event: Event | None = None) -> None:
     shown = show_lens.checked
-    if not shown:
-        stop_sweep(blur)
     with ui.state_transaction():
+        if not shown:
+            stop_sweep(blur)
+            if window.focused_component in (blur, acrylic, blur_sweep):
+                window.focus_component(show_lens)
         for widget in (lens, blur_label, blur, radius, acrylic, blur_sweep):
             widget.visible = shown
         upper_edge.visible = fold.visible = not shown
