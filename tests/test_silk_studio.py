@@ -6,6 +6,7 @@ from runpy import run_path
 
 import pytest
 
+import swirui as ui
 from swirui import App
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
 
@@ -14,7 +15,6 @@ def load_studio(monkeypatch, *args):
     example = Path(__file__).parents[1] / "examples" / "silk_studio.py"
     monkeypatch.setattr(sys, "argv", [str(example), *args])
     monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
-    monkeypatch.setattr(App, "run", lambda self: 0)
     return run_path(str(example))
 
 
@@ -236,3 +236,68 @@ def test_lens_toggle_keeps_unrelated_focus_and_light_sweep(monkeypatch):
         assert window.focused_component is demo["position"]
         clock.tick(2)
         assert demo["position"].value == 100
+
+
+def test_closing_studio_releases_both_sweeps(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    clock = demo["clock"]
+    with demo["app"]:
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.4)
+        assert clock.active_count == len(demo["motions"]) == 2
+        demo["window"].close()
+        assert clock.disposed and not clock.active_count
+        assert not demo["motions"]
+
+
+@pytest.mark.parametrize("failure", [None, "startup", "loop"])
+def test_studio_cli_disposes_controller_when_run_exits(monkeypatch, failure):
+    controllers = []
+    original = ui.AnimationController
+
+    def capture(app, window):
+        clock = original(app, window)
+        controllers.append(clock)
+        return clock
+
+    def run(app):
+        if failure == "startup":
+            raise RuntimeError("startup failed")
+        app.start()
+        if failure == "loop":
+            raise RuntimeError("loop failed")
+        return 0
+
+    example = Path(__file__).parents[1] / "examples" / "silk_studio.py"
+    monkeypatch.setattr(sys, "argv", [str(example)])
+    monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
+    monkeypatch.setattr(ui, "AnimationController", capture)
+    monkeypatch.setattr(App, "run", run)
+    if failure:
+        with pytest.raises(RuntimeError, match=f"{failure} failed"):
+            run_path(str(example), run_name="__main__")
+    else:
+        run_path(str(example), run_name="__main__")
+    assert len(controllers) == 1
+    clock = controllers[0]
+    assert clock.disposed and not clock.active_count and not clock.app.running
+
+
+def test_studio_does_not_subscribe_before_mount_succeeds(monkeypatch):
+    controllers = []
+    original = ui.AnimationController
+
+    def capture(app, window):
+        clock = original(app, window)
+        controllers.append(clock)
+        return clock
+
+    def fail_mount(*args, **kwargs):
+        raise RuntimeError("mount failed")
+
+    monkeypatch.setattr(ui, "AnimationController", capture)
+    monkeypatch.setattr(ui, "mount", fail_mount)
+    with pytest.raises(RuntimeError, match="mount failed"):
+        load_studio(monkeypatch)
+    assert not controllers

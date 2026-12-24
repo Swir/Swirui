@@ -20,8 +20,6 @@ app = ui.App("Silk studio")
 window = app.add_window(ui.Window(
     title="SwirUI — Silk studio", width=920, height=600, min_width=920, min_height=600,
 ))
-clock = ui.AnimationController(app, window)
-window.on("closed", lambda _: clock.dispose())
 root = ui.Panel(bounds=Rect(0, 0, 920, 600), theme=initial)
 ribbon = ui.SilkRibbon(key="silk", bounds=Rect(40, 72, 840, 370))
 show_lens = ui.Switch("Show lens", bounds=Rect(352, 27, 154, 42), checked=args.lens)
@@ -51,6 +49,13 @@ blur_sweep = ui.Button("Sweep blur", bounds=Rect(732, 490, 126, 48), text_align=
 color_code = ui.Label("", bounds=Rect(710, 399, 148, 28), text_align="right", font_size=16)
 accent = initial.palette.accent
 motions: dict[ui.Slider, ui.Tween] = {}
+
+
+def dispose_motions(_event: Event | None = None) -> None:
+    try:
+        clock.dispose()
+    finally:
+        motions.clear()
 
 
 def stop_sweep(slider: ui.Slider, *, finish: bool = False) -> None:
@@ -176,4 +181,15 @@ apply_theme()
 toggle_lens()
 update_lens()
 ui.mount(window, root)
-app.run()
+# Subscribe only after the scene has been assembled successfully.
+clock = ui.AnimationController(app, window)
+window.on("closed", dispose_motions)
+
+if __name__ == "__main__":
+    try:
+        app.run()
+    finally:
+        try:
+            app.stop(app.exit_code)
+        finally:
+            dispose_motions()
