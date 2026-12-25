@@ -91,7 +91,9 @@ def sweep_slider(slider: ui.Slider, duration: float) -> None:
         slider.value = value
 
     def done() -> None:
-        motions.pop(slider, None)
+        # The final value can synchronously start another sweep via a listener.
+        if motions.get(slider) is motion:
+            motions.pop(slider, None)
 
     motion = ui.Tween(slider.value, target, duration, sample,
                       easing=ui.ease_in_out_cubic, on_complete=done)

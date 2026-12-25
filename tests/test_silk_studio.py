@@ -341,3 +341,33 @@ def test_silk_accessibility_explains_units_and_keyboard_sweeps(monkeypatch, show
         assert node("blur").value_text == "1 logical pixel"
         demo["reduced"].checked = True
         assert node("position").value_text == "100%"
+
+
+@pytest.mark.parametrize("slider, button, duration", [
+    ("position", "sweep", 1.4),
+    ("blur", "blur_sweep", 2.0),
+])
+def test_completion_does_not_forget_a_sweep_started_by_a_value_observer(
+    monkeypatch, slider, button, duration,
+):
+    demo = load_studio(monkeypatch, "--lens")
+    control, trigger = demo[slider], demo[button]
+    clock, motions = demo["clock"], demo["motions"]
+
+    def reverse_at_endpoint(_event):
+        if control.value == control.maximum:
+            trigger.emit("click")
+
+    with demo["app"]:
+        control.on("changed", reverse_at_endpoint)
+        trigger.emit("click")
+        first = motions[control]
+        clock.tick(duration)
+        assert clock.active_count == 1
+        assert motions[control] is not first
+        assert motions[control].to_value == control.minimum
+        clock.tick(duration / 4)
+        assert control.minimum < control.value < control.maximum
+        demo["reduced"].checked = True
+        assert clock.active_count == 0 and not motions
+        assert control.value == control.minimum
