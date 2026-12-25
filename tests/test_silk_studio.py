@@ -301,3 +301,43 @@ def test_studio_does_not_subscribe_before_mount_succeeds(monkeypatch):
     with pytest.raises(RuntimeError, match="mount failed"):
         load_studio(monkeypatch)
     assert not controllers
+
+
+@pytest.mark.parametrize("show_lens", [False, True])
+def test_silk_accessibility_explains_units_and_keyboard_sweeps(monkeypatch, show_lens):
+    demo = load_studio(monkeypatch, *(("--lens",) if show_lens else ()))
+    window, clock = demo["window"], demo["clock"]
+
+    def node(control):
+        tree = ui.build_accessibility_tree(demo["root"], focused=window.focused_component)
+        assert tree is not None
+        return tree.find(demo[control].key)
+
+    with demo["app"]:
+        assert node("position").value_text == "27%"
+        assert "Home" in node("position").description
+        assert "reverse" in node("sweep").description
+        if not show_lens:
+            assert node("blur") is None
+            demo["show_lens"].checked = True
+        assert node("blur").value_text == "28 logical pixels"
+        assert "Home" in node("blur").description
+        assert "reverse" in node("blur_sweep").description
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.7)
+        assert node("position").value_text == "63.5%"
+        assert node("blur").value_text == f'{demo["blur"].value:g} logical pixels'
+        window.focus_component(demo["blur"])
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x24,
+        ))
+        assert node("blur").value_text == "1 logical pixel"
+        assert node("blur").focused and clock.active_count == 1
+        demo["light"].checked = True
+        demo["show_lens"].checked = False
+        assert node("blur") is None
+        demo["show_lens"].checked = True
+        assert node("blur").value_text == "1 logical pixel"
+        demo["reduced"].checked = True
+        assert node("position").value_text == "100%"
