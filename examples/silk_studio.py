@@ -76,7 +76,8 @@ def stop_sweep(slider: ui.Slider, *, finish: bool = False) -> None:
 
 def sweep_slider(slider: ui.Slider, duration: float) -> None:
     # A second click reverses the destination, even before crossing the midpoint.
-    if not slider.visible:
+    # Keep manual pointer ownership until release, even for programmatic clicks.
+    if not slider.visible or window.pointer_capture_component is slider:
         return
     motion = motions.get(slider)
     start = motion.to_value if motion else slider.value

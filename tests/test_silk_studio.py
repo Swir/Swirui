@@ -371,3 +371,43 @@ def test_completion_does_not_forget_a_sweep_started_by_a_value_observer(
         demo["reduced"].checked = True
         assert clock.active_count == 0 and not motions
         assert control.value == control.minimum
+
+
+@pytest.mark.parametrize("slider, button, other", [
+    ("position", "sweep", "blur_sweep"),
+    ("blur", "blur_sweep", "sweep"),
+])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_sweep_does_not_compete_with_a_captured_slider(
+    monkeypatch, slider, button, other, reduced,
+):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock, control = demo["window"], demo["clock"], demo[slider]
+    with demo["app"]:
+        demo["reduced"].checked = reduced
+        thumb = next(node for node in window.scene.walk() if node.key == f"{control.key}:thumb")
+        x = (thumb.bounds.x + thumb.bounds.width / 2) * window.scale
+        y = (thumb.bounds.y + thumb.bounds.height / 2) * window.scale
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_DOWN, window.native_handle,
+            button=PointerButton.LEFT, x=x, y=y,
+        ))
+        assert window.pointer_capture_component is control
+        current = control.value
+        # Simulate a programmatic activation while the pointer owns the thumb.
+        demo[other].emit("click")
+        demo[button].emit("click")
+        assert clock.active_count == (0 if reduced else 1)
+        assert control not in demo["motions"]
+        clock.tick(.7)
+        assert control.value == current
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_UP, window.native_handle,
+            button=PointerButton.LEFT, x=x, y=y,
+        ))
+        assert window.pointer_capture_component is None
+        demo[button].emit("click")
+        assert (control in demo["motions"]) is not reduced
+        clock.tick(2)
+        assert control.value == control.maximum
+        assert not clock.active_count
