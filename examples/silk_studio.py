@@ -20,8 +20,6 @@ app = ui.App("Silk studio")
 window = app.add_window(ui.Window(
     title="SwirUI — Silk studio", width=920, height=600, min_width=920, min_height=600,
 ))
-clock = ui.AnimationController(app, window)
-window.on("closed", lambda _: clock.dispose())
 root = ui.Panel(bounds=Rect(0, 0, 920, 600), theme=initial)
 ribbon = ui.SilkRibbon(key="silk", bounds=Rect(40, 72, 840, 370))
 show_lens = ui.Switch("Show lens", bounds=Rect(352, 27, 154, 42), checked=args.lens)
@@ -35,6 +33,7 @@ controls = ui.ThemeSurface(
 position = ui.Slider(
     key="highlight", bounds=Rect(62, 436, 474, 48), accessible_name="Highlight position",
     value=100 * ribbon.glint_position, step=.1,
+    accessible_description="Arrow keys adjust the highlight; Home and End select the endpoints.",
 )
 percent = ui.Label("27%", bounds=Rect(386, 395, 150, 34), font_size=22, text_align="right")
 upper_edge = ui.Label("Upper edge", bounds=Rect(62, 493, 155, 30), font_size=16)
@@ -42,15 +41,29 @@ fold = ui.Label("Fold", bounds=Rect(416, 493, 120, 30), font_size=16, text_align
 blur = ui.Slider(
     key="blur", bounds=Rect(122, 486, 192, 48), minimum=1, maximum=64, value=28,
     step=.1, accessible_name="Lens blur radius",
+    accessible_description="Arrow keys adjust blur; Home and End select the minimum and maximum.",
 )
 radius = ui.Label("", bounds=Rect(316, 494, 58, 32), text_align="right")
 acrylic = ui.Switch("Acrylic", bounds=Rect(404, 489, 132, 42))
 blur_label = ui.Label("Blur", bounds=Rect(62, 494, 60, 32))
-sweep = ui.Button("Sweep light", bounds=Rect(594, 490, 264, 48), text_align="center")
-blur_sweep = ui.Button("Sweep blur", bounds=Rect(732, 490, 126, 48), text_align="center")
+sweep = ui.Button(
+    "Sweep light", bounds=Rect(594, 490, 264, 48), text_align="center",
+    accessible_description="Press Space or Enter to move the highlight; press again to reverse.",
+)
+blur_sweep = ui.Button(
+    "Sweep blur", bounds=Rect(732, 490, 126, 48), text_align="center",
+    accessible_description="Press Space or Enter to change blur; press again to reverse.",
+)
 color_code = ui.Label("", bounds=Rect(710, 399, 148, 28), text_align="right", font_size=16)
 accent = initial.palette.accent
 motions: dict[ui.Slider, ui.Tween] = {}
+
+
+def dispose_motions(_event: Event | None = None) -> None:
+    try:
+        clock.dispose()
+    finally:
+        motions.clear()
 
 
 def stop_sweep(slider: ui.Slider, *, finish: bool = False) -> None:
@@ -63,7 +76,9 @@ def stop_sweep(slider: ui.Slider, *, finish: bool = False) -> None:
 
 def sweep_slider(slider: ui.Slider, duration: float) -> None:
     # A second click reverses the destination, even before crossing the midpoint.
-    if not slider.visible:
+    # Ignore delayed activations after teardown and preserve manual pointer ownership.
+    if (window.closed or clock.disposed or not slider.visible
+            or window.pointer_capture_component is slider):
         return
     motion = motions.get(slider)
     start = motion.to_value if motion else slider.value
@@ -78,7 +93,9 @@ def sweep_slider(slider: ui.Slider, duration: float) -> None:
         slider.value = value
 
     def done() -> None:
-        motions.pop(slider, None)
+        # The final value can synchronously start another sweep via a listener.
+        if motions.get(slider) is motion:
+            motions.pop(slider, None)
 
     motion = ui.Tween(slider.value, target, duration, sample,
                       easing=ui.ease_in_out_cubic, on_complete=done)
@@ -88,9 +105,11 @@ def sweep_slider(slider: ui.Slider, duration: float) -> None:
 
 def toggle_lens(_event: Event | None = None) -> None:
     shown = show_lens.checked
-    if not shown:
-        stop_sweep(blur)
     with ui.state_transaction():
+        if not shown:
+            stop_sweep(blur)
+            if window.focused_component in (blur, acrylic, blur_sweep):
+                window.focus_component(show_lens)
         for widget in (lens, blur_label, blur, radius, acrylic, blur_sweep):
             widget.visible = shown
         upper_edge.visible = fold.visible = not shown
@@ -100,6 +119,8 @@ def toggle_lens(_event: Event | None = None) -> None:
 def update_lens(_event: Event | None = None) -> None:
     with ui.state_transaction():
         radius.text = f"{blur.value:g}"
+        unit = "logical pixel" if blur.value == 1 else "logical pixels"
+        blur.accessible_value_text = f"{blur.value:g} {unit}"
         lens.style = ui.SurfaceStyle(
             kind="acrylic" if acrylic.checked else "glass",
             blur_radius=blur.value, tint_opacity=.16, reflection=.72,
@@ -127,9 +148,10 @@ def change_color(color: str) -> None:
     apply_theme()
 
 
-def move_highlight(_event: Event) -> None:
+def move_highlight(_event: Event | None = None) -> None:
     ribbon.glint_position = position.value / 100
     percent.text = f"{position.value:g}%"
+    position.accessible_value_text = percent.text
 
 
 def take_control(event: Event) -> None:
@@ -173,5 +195,17 @@ root.add(
 apply_theme()
 toggle_lens()
 update_lens()
+move_highlight()
 ui.mount(window, root)
-app.run()
+# Subscribe only after the scene has been assembled successfully.
+clock = ui.AnimationController(app, window)
+window.on("closed", dispose_motions)
+
+if __name__ == "__main__":
+    try:
+        app.run()
+    finally:
+        try:
+            app.stop(app.exit_code)
+        finally:
+            dispose_motions()

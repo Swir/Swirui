@@ -6,6 +6,7 @@ from runpy import run_path
 
 import pytest
 
+import swirui as ui
 from swirui import App
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
 
@@ -14,7 +15,6 @@ def load_studio(monkeypatch, *args):
     example = Path(__file__).parents[1] / "examples" / "silk_studio.py"
     monkeypatch.setattr(sys, "argv", [str(example), *args])
     monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
-    monkeypatch.setattr(App, "run", lambda self: 0)
     return run_path(str(example))
 
 
@@ -179,3 +179,254 @@ def test_silk_studio_rejects_translucent_accent_before_startup(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         load_studio(monkeypatch, "--accent", "12345678")
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("control", ["blur", "acrylic", "blur_sweep"])
+def test_hiding_lens_restores_keyboard_focus(monkeypatch, control):
+    demo = load_studio(monkeypatch, "--lens")
+    window, toggle = demo["window"], demo["show_lens"]
+    with demo["app"]:
+        window.focus_component(demo[control])
+        toggle.checked = False
+        assert window.focused_component is toggle
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            window._apply_platform_event(PlatformEvent(kind, window.native_handle, key_code=0x20))
+        assert toggle.checked and demo[control].visible
+
+
+def test_hiding_lens_releases_blur_drag(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    window, blur, toggle = demo["window"], demo["blur"], demo["show_lens"]
+    with demo["app"]:
+        b = blur.bounds
+
+        def pointer(kind, x):
+            window._apply_platform_event(PlatformEvent(
+                kind, window.native_handle, x=x * window.scale,
+                y=(b.y + b.height / 2) * window.scale,
+                button=None if kind == PlatformEventKind.POINTER_MOVE else PointerButton.LEFT,
+            ))
+
+        pointer(PlatformEventKind.POINTER_DOWN, b.x + b.width / 2)
+        assert window.pointer_capture_component is blur
+        before = blur.value
+        toggle.checked = False
+        assert window.pointer_capture_component is None
+        toggle.checked = True
+        pointer(PlatformEventKind.POINTER_MOVE, b.right - 20)
+        pointer(PlatformEventKind.POINTER_UP, b.right - 20)
+        assert blur.value == before
+        pointer(PlatformEventKind.POINTER_DOWN, b.right - 20)
+        pointer(PlatformEventKind.POINTER_UP, b.right - 20)
+        assert blur.value != before
+
+
+def test_lens_toggle_keeps_unrelated_focus_and_light_sweep(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock = demo["window"], demo["clock"]
+    with demo["app"]:
+        window.focus_component(demo["position"])
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.4)
+        demo["show_lens"].checked = False
+        assert window.focused_component is demo["position"]
+        assert clock.active_count == 1
+        demo["show_lens"].checked = True
+        assert window.focused_component is demo["position"]
+        clock.tick(2)
+        assert demo["position"].value == 100
+
+
+def test_closing_studio_releases_both_sweeps(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    clock = demo["clock"]
+    with demo["app"]:
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.4)
+        assert clock.active_count == len(demo["motions"]) == 2
+        demo["window"].close()
+        assert clock.disposed and not clock.active_count
+        assert not demo["motions"]
+
+
+@pytest.mark.parametrize("failure", [None, "startup", "loop"])
+def test_studio_cli_disposes_controller_when_run_exits(monkeypatch, failure):
+    controllers = []
+    original = ui.AnimationController
+
+    def capture(app, window):
+        clock = original(app, window)
+        controllers.append(clock)
+        return clock
+
+    def run(app):
+        if failure == "startup":
+            raise RuntimeError("startup failed")
+        app.start()
+        if failure == "loop":
+            raise RuntimeError("loop failed")
+        return 0
+
+    example = Path(__file__).parents[1] / "examples" / "silk_studio.py"
+    monkeypatch.setattr(sys, "argv", [str(example)])
+    monkeypatch.setattr("swirui.app.create_platform_backend", NullPlatformBackend)
+    monkeypatch.setattr(ui, "AnimationController", capture)
+    monkeypatch.setattr(App, "run", run)
+    if failure:
+        with pytest.raises(RuntimeError, match=f"{failure} failed"):
+            run_path(str(example), run_name="__main__")
+    else:
+        run_path(str(example), run_name="__main__")
+    assert len(controllers) == 1
+    clock = controllers[0]
+    assert clock.disposed and not clock.active_count and not clock.app.running
+
+
+def test_studio_does_not_subscribe_before_mount_succeeds(monkeypatch):
+    controllers = []
+    original = ui.AnimationController
+
+    def capture(app, window):
+        clock = original(app, window)
+        controllers.append(clock)
+        return clock
+
+    def fail_mount(*args, **kwargs):
+        raise RuntimeError("mount failed")
+
+    monkeypatch.setattr(ui, "AnimationController", capture)
+    monkeypatch.setattr(ui, "mount", fail_mount)
+    with pytest.raises(RuntimeError, match="mount failed"):
+        load_studio(monkeypatch)
+    assert not controllers
+
+
+@pytest.mark.parametrize("show_lens", [False, True])
+def test_silk_accessibility_explains_units_and_keyboard_sweeps(monkeypatch, show_lens):
+    demo = load_studio(monkeypatch, *(("--lens",) if show_lens else ()))
+    window, clock = demo["window"], demo["clock"]
+
+    def node(control):
+        tree = ui.build_accessibility_tree(demo["root"], focused=window.focused_component)
+        assert tree is not None
+        return tree.find(demo[control].key)
+
+    with demo["app"]:
+        assert node("position").value_text == "27%"
+        assert "Home" in node("position").description
+        assert "reverse" in node("sweep").description
+        if not show_lens:
+            assert node("blur") is None
+            demo["show_lens"].checked = True
+        assert node("blur").value_text == "28 logical pixels"
+        assert "Home" in node("blur").description
+        assert "reverse" in node("blur_sweep").description
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.7)
+        assert node("position").value_text == "63.5%"
+        assert node("blur").value_text == f'{demo["blur"].value:g} logical pixels'
+        window.focus_component(demo["blur"])
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=0x24,
+        ))
+        assert node("blur").value_text == "1 logical pixel"
+        assert node("blur").focused and clock.active_count == 1
+        demo["light"].checked = True
+        demo["show_lens"].checked = False
+        assert node("blur") is None
+        demo["show_lens"].checked = True
+        assert node("blur").value_text == "1 logical pixel"
+        demo["reduced"].checked = True
+        assert node("position").value_text == "100%"
+
+
+@pytest.mark.parametrize("slider, button, duration", [
+    ("position", "sweep", 1.4),
+    ("blur", "blur_sweep", 2.0),
+])
+def test_completion_does_not_forget_a_sweep_started_by_a_value_observer(
+    monkeypatch, slider, button, duration,
+):
+    demo = load_studio(monkeypatch, "--lens")
+    control, trigger = demo[slider], demo[button]
+    clock, motions = demo["clock"], demo["motions"]
+
+    def reverse_at_endpoint(_event):
+        if control.value == control.maximum:
+            trigger.emit("click")
+
+    with demo["app"]:
+        control.on("changed", reverse_at_endpoint)
+        trigger.emit("click")
+        first = motions[control]
+        clock.tick(duration)
+        assert clock.active_count == 1
+        assert motions[control] is not first
+        assert motions[control].to_value == control.minimum
+        clock.tick(duration / 4)
+        assert control.minimum < control.value < control.maximum
+        demo["reduced"].checked = True
+        assert clock.active_count == 0 and not motions
+        assert control.value == control.minimum
+
+
+@pytest.mark.parametrize("slider, button, other", [
+    ("position", "sweep", "blur_sweep"),
+    ("blur", "blur_sweep", "sweep"),
+])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_sweep_does_not_compete_with_a_captured_slider(
+    monkeypatch, slider, button, other, reduced,
+):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock, control = demo["window"], demo["clock"], demo[slider]
+    with demo["app"]:
+        demo["reduced"].checked = reduced
+        thumb = next(node for node in window.scene.walk() if node.key == f"{control.key}:thumb")
+        x = (thumb.bounds.x + thumb.bounds.width / 2) * window.scale
+        y = (thumb.bounds.y + thumb.bounds.height / 2) * window.scale
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_DOWN, window.native_handle,
+            button=PointerButton.LEFT, x=x, y=y,
+        ))
+        assert window.pointer_capture_component is control
+        current = control.value
+        # Simulate a programmatic activation while the pointer owns the thumb.
+        demo[other].emit("click")
+        demo[button].emit("click")
+        assert clock.active_count == (0 if reduced else 1)
+        assert control not in demo["motions"]
+        clock.tick(.7)
+        assert control.value == current
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_UP, window.native_handle,
+            button=PointerButton.LEFT, x=x, y=y,
+        ))
+        assert window.pointer_capture_component is None
+        demo[button].emit("click")
+        assert (control in demo["motions"]) is not reduced
+        clock.tick(2)
+        assert control.value == control.maximum
+        assert not clock.active_count
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_sweep_ignores_stale_activation_after_close(monkeypatch, reduced):
+    demo = load_studio(monkeypatch, "--lens")
+    clock, motions = demo["clock"], demo["motions"]
+    with demo["app"]:
+        demo["reduced"].checked = reduced
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.4)
+        demo["window"].close()
+        before = demo["position"].value, demo["blur"].value
+        assert clock.disposed and not motions
+        # A queued application callback may still retain the old controls.
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        assert (demo["position"].value, demo["blur"].value) == before
+        assert not clock.active_count and not motions
