@@ -77,7 +77,10 @@ def stop_sweep(slider: ui.Slider, *, finish: bool = False) -> None:
 def sweep_slider(slider: ui.Slider, duration: float) -> None:
     # A second click reverses the destination, even before crossing the midpoint.
     # Ignore delayed activations after teardown and preserve manual pointer ownership.
+    # During focus restoration the lens controls are still visible, but the
+    # switch already reflects the requested hidden state.
     if (window.closed or clock.disposed or not slider.visible
+            or (slider is blur and not show_lens.checked)
             or window.pointer_capture_component is slider):
         return
     motion = motions.get(slider)

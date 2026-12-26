@@ -430,3 +430,25 @@ def test_sweep_ignores_stale_activation_after_close(monkeypatch, reduced):
         demo["blur_sweep"].emit("click")
         assert (demo["position"].value, demo["blur"].value) == before
         assert not clock.active_count and not motions
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_hiding_lens_rejects_sweep_from_focus_loss(monkeypatch, reduced):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock, blur = demo["window"], demo["clock"], demo["blur"]
+    with demo["app"]:
+        demo["reduced"].checked = reduced
+        window.focus_component(blur)
+        blur.on("focus_lost", lambda _: demo["blur_sweep"].emit("click"))
+        before = blur.value
+        demo["show_lens"].checked = False
+        assert window.focused_component is demo["show_lens"]
+        assert not blur.visible and blur not in demo["motions"]
+        assert not clock.active_count
+        clock.tick(2)
+        assert blur.value == before
+        demo["show_lens"].checked = True
+        demo["blur_sweep"].emit("click")
+        clock.tick(2)
+        assert blur.value == blur.maximum
+        assert not clock.active_count
