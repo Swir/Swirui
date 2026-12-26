@@ -411,3 +411,22 @@ def test_sweep_does_not_compete_with_a_captured_slider(
         clock.tick(2)
         assert control.value == control.maximum
         assert not clock.active_count
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_sweep_ignores_stale_activation_after_close(monkeypatch, reduced):
+    demo = load_studio(monkeypatch, "--lens")
+    clock, motions = demo["clock"], demo["motions"]
+    with demo["app"]:
+        demo["reduced"].checked = reduced
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.4)
+        demo["window"].close()
+        before = demo["position"].value, demo["blur"].value
+        assert clock.disposed and not motions
+        # A queued application callback may still retain the old controls.
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        assert (demo["position"].value, demo["blur"].value) == before
+        assert not clock.active_count and not motions
