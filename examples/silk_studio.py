@@ -113,6 +113,10 @@ def toggle_lens(_event: Event | None = None) -> None:
             stop_sweep(blur)
             if window.focused_component in (blur, acrylic, blur_sweep):
                 window.focus_component(show_lens)
+            # Focus listeners can synchronously reopen the lens. The nested
+            # toggle has already applied the new state; do not overwrite it.
+            if show_lens.checked:
+                return
         for widget in (lens, blur_label, blur, radius, acrylic, blur_sweep):
             widget.visible = shown
         upper_edge.visible = fold.visible = not shown

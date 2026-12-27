@@ -452,3 +452,22 @@ def test_hiding_lens_rejects_sweep_from_focus_loss(monkeypatch, reduced):
         clock.tick(2)
         assert blur.value == blur.maximum
         assert not clock.active_count
+
+
+@pytest.mark.parametrize("control", ["blur", "acrylic", "blur_sweep"])
+def test_focus_loss_can_reopen_lens_without_stale_visibility(monkeypatch, control):
+    demo = load_studio(monkeypatch, "--lens")
+    window, toggle = demo["window"], demo["show_lens"]
+    with demo["app"]:
+        window.focus_component(demo[control])
+        demo[control].on("focus_lost", lambda _: setattr(toggle, "checked", True))
+        toggle.checked = False
+        assert toggle.checked
+        assert window.focused_component is toggle
+        for name in ("lens", "blur_label", "blur", "radius", "acrylic", "blur_sweep"):
+            assert demo[name].visible
+        assert not demo["upper_edge"].visible and not demo["fold"].visible
+        assert demo["sweep"].bounds.right < demo["blur_sweep"].bounds.x
+        demo["blur_sweep"].emit("click")
+        demo["clock"].tick(2)
+        assert demo["blur"].value == demo["blur"].maximum
