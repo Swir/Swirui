@@ -117,9 +117,16 @@ def toggle_lens(_event: Event | None = None) -> None:
             # toggle has already applied the new state; do not overwrite it.
             if show_lens.checked:
                 return
-        for widget in (lens, blur_label, blur, radius, acrylic, blur_sweep):
-            widget.visible = shown
-        upper_edge.visible = fold.visible = not shown
+        for widgets, visible in (
+            ((lens, blur_label, blur, radius, acrylic, blur_sweep), shown),
+            ((upper_edge, fold), not shown),
+        ):
+            for widget in widgets:
+                widget.visible = visible
+                # Capture loss or invalidation can synchronously toggle the lens.
+                # The nested update owns the remaining visibility and geometry.
+                if show_lens.checked != shown:
+                    return
         sweep.bounds = Rect(594, 490, 126 if shown else 264, 48)
 
 

@@ -471,3 +471,52 @@ def test_focus_loss_can_reopen_lens_without_stale_visibility(monkeypatch, contro
         demo["blur_sweep"].emit("click")
         demo["clock"].tick(2)
         assert demo["blur"].value == demo["blur"].maximum
+
+
+@pytest.mark.parametrize("focus_elsewhere", [False, True])
+def test_capture_loss_can_reopen_lens_without_stale_visibility(monkeypatch, focus_elsewhere):
+    demo = load_studio(monkeypatch, "--lens")
+    window, toggle, blur = demo["window"], demo["show_lens"], demo["blur"]
+    with demo["app"]:
+        thumb = next(node for node in window.scene.walk() if node.key == f"{blur.key}:thumb")
+        x = (thumb.bounds.x + thumb.bounds.width / 2) * window.scale
+        y = (thumb.bounds.y + thumb.bounds.height / 2) * window.scale
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.POINTER_DOWN, window.native_handle,
+            button=PointerButton.LEFT, x=x, y=y,
+        ))
+        assert window.pointer_capture_component is blur
+        if focus_elsewhere:
+            window.focus_component(demo["position"])
+            # Capture can also be requested independently of keyboard focus.
+            window.capture_pointer(blur)
+        blur.on("pointer_capture_lost", lambda _: setattr(toggle, "checked", True))
+        toggle.checked = False
+        assert toggle.checked and window.pointer_capture_component is None
+        assert window.focused_component is demo["position" if focus_elsewhere else "show_lens"]
+        for name in ("lens", "blur_label", "blur", "radius", "acrylic", "blur_sweep"):
+            assert demo[name].visible, name
+        assert not demo["upper_edge"].visible and not demo["fold"].visible
+        assert demo["sweep"].bounds.right < demo["blur_sweep"].bounds.x
+        demo["blur_sweep"].emit("click")
+        demo["clock"].tick(2)
+        assert blur.value == blur.maximum
+
+
+@pytest.mark.parametrize("show", [False, True])
+def test_visibility_observer_can_reverse_lens_toggle(monkeypatch, show):
+    demo = load_studio(monkeypatch, *(("--lens",) if not show else ()))
+    toggle, label = demo["show_lens"], demo["upper_edge"]
+
+    def reverse(_event):
+        if toggle.checked == show and label.visible == (not show):
+            toggle.checked = not show
+
+    with demo["app"]:
+        label.on("invalidated", reverse)
+        toggle.checked = show
+        assert toggle.checked is not show
+        for name in ("lens", "blur_label", "blur", "radius", "acrylic", "blur_sweep"):
+            assert demo[name].visible is not show, name
+        assert label.visible is show and demo["fold"].visible is show
+        assert demo["sweep"].bounds.width == (264 if show else 126)
