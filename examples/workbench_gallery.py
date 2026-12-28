@@ -62,6 +62,14 @@ def main(theme_package: ThemePackage | None = None) -> int:
         DockPane("code", "Code", editor), DockPane("notes", "Notes", notes),
     ], bounds=Rect(32, 164, 1136, 536), active_key="code", header_height=36)
     appearance = Button("Light appearance", bounds=Rect(928, 24, 240, 44))
+    panels = Button("Hide panels", bounds=Rect(746, 24, 168, 44), text_align="center")
+
+    def toggle_panels(_event: Event) -> None:
+        with state_transaction():
+            workspace.center_only = not workspace.center_only
+            panels.text = "Show panels" if workspace.center_only else "Hide panels"
+
+    panels.on("click", toggle_panels)
     if theme_package is not None:
         appearance.text = "Next appearance"
         appearance.enabled = len(variants) > 1
@@ -101,7 +109,7 @@ def main(theme_package: ThemePackage | None = None) -> int:
     terminal.on("submitted", submitted)
     root.add(
         Label("swir / workbench", bounds=Rect(32, 28, 600, 36), font_size=20),
-        heading, workspace, appearance,
+        heading, workspace, panels, appearance,
         Label("Tab to explore. Enter to edit a property. Switch Code and Notes above the editor.",
               bounds=Rect(32, 720, 1136, 30), font_size=15),
     )
