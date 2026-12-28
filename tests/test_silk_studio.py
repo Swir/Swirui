@@ -546,3 +546,52 @@ def test_reduced_motion_reversal_does_not_finish_the_other_sweep(monkeypatch, fi
         clock.tick(2)
         assert demo[second].value == demo[second].minimum
         assert not clock.active_count
+
+
+@pytest.mark.parametrize("observer", ["root", "lens"])
+def test_theme_observer_can_change_accent_without_stale_material(monkeypatch, observer):
+    demo = load_studio(monkeypatch, "--lens")
+    root, lens = demo["root"], demo["lens"]
+    with demo["app"]:
+        demo["sweep"].emit("click")
+        demo["clock"].tick(.3)
+        position = demo["position"].value
+        demo["window"].focus_component(demo["position"])
+        changed = False
+
+        def select_accent(_event):
+            nonlocal changed
+            if not changed:
+                changed = True
+                root.find("Rose").emit("click")
+
+        demo[observer].on("theme_changed", select_accent)
+        demo["light"].checked = True
+        assert changed
+        assert root.theme.palette.accent == lens.theme.palette.accent == "#FF789A"
+        assert demo["color_code"].text == "#FF789A"
+        assert lens.theme.control_radius == 38
+        assert demo["position"].value == position
+        assert demo["window"].focused_component is demo["position"]
+        assert demo["clock"].active_count == 1
+
+
+def test_theme_observer_can_reverse_reduced_motion_before_material_update(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    root, lens, reduced = demo["root"], demo["lens"], demo["reduced"]
+    with demo["app"]:
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        demo["clock"].tick(.3)
+        values = demo["position"].value, demo["blur"].value
+
+        def resume(_event):
+            if reduced.checked:
+                reduced.checked = False
+
+        root.on("theme_changed", resume)
+        reduced.checked = True
+        assert not reduced.checked
+        assert not root.theme.reduced_motion and not lens.theme.reduced_motion
+        assert (demo["position"].value, demo["blur"].value) == values
+        assert demo["clock"].active_count == 2

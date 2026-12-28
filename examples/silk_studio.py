@@ -147,6 +147,10 @@ def apply_theme(_event: Event | None = None) -> None:
     with ui.state_transaction():
         theme = replace(base.with_accent(accent), reduced_motion=reduced.checked)
         root.theme = theme
+        # A synchronous theme observer may apply a newer accent or motion setting.
+        # The nested update owns the lens; never restore the obsolete snapshot.
+        if root.theme != theme:
+            return
         lens.theme = replace(
             theme, control_radius=38, palette=replace(theme.palette, border="#B5D9FF"),
         )
