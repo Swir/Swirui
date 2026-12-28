@@ -16,28 +16,19 @@ from . import (
     Panel,
     ProgressRing,
     ScrollView,
-    SilkRibbon,
+    SilkLoop,
     Slider,
-    StreamingAreaChart,
     StreamingChartSeries,
     SurfaceStyle,
     Switch,
     ThemeSurface,
 )
 from .core import Event
-from .rendering import CornerRadius, Rect, SceneNode, SceneNodeKind
+from .rendering import Color, CornerRadius, GradientStop, Rect, SceneNode, SceneNodeKind
+from .studio_actions import StudioAction
+from .studio_appearance import BOLD, SWATCHES, AccentPanel, StudioHero
+from .studio_chart import StudioActivityChart, activity_colors
 from .theme import FUTURE_DARK, ColorRole, Theme
-
-
-class StudioHero(Panel):
-    """Backdrop for the material library and its controls."""
-
-    def build_scene_node(self) -> SceneNode:
-        theme = self.effective_theme or FUTURE_DARK
-        return SceneNode(self.key, SceneNodeKind.RECTANGLE, self.bounds,
-                         fill=theme.surface_color("surface"),
-                         corner_radius=CornerRadius.uniform(18), clip_to_bounds=True,
-                         hit_testable=False, opacity=self.opacity, z_index=self.z_index)
 
 
 class StudioSampleBars(Panel):
@@ -54,6 +45,7 @@ class StudioSampleBars(Panel):
             return node
         theme = self.effective_theme or FUTURE_DARK
         points = self.stream.snapshot().points[-12:]
+        ink = activity_colors(theme)[0 if self.role == "accent" else 1]
         step = self.bounds.width / len(points)
         for index, point in enumerate(points):
             height = max(2, self.bounds.height * point.value / 100)
@@ -61,7 +53,7 @@ class StudioSampleBars(Panel):
                 f"{self.key}:bar:{index}", SceneNodeKind.RECTANGLE,
                 Rect(self.bounds.x + index * step, self.bounds.bottom - height,
                      max(1, step - 3), height),
-                fill=theme.surface_color(self.role).with_alpha(
+                fill=ink.with_alpha(
                     .25 + .65 * (index + 1) / len(points)),
                 corner_radius=CornerRadius.uniform(2), hit_testable=False,
             ))
@@ -71,16 +63,17 @@ class StudioSampleBars(Panel):
 class StudioDashboard(Panel):
     """Responsive visual workspace with explicitly labelled demonstration data."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, animations: AnimationController | None = None) -> None:
         super().__init__(bounds=Rect(0, 0, 760, 540))
+        self._theme_styles["_background"] = ("surface", "canvas", self.background)
         empty = Rect(0, 0, 0, 0)
         cpu_points = tuple(
             ChartPoint(index, f"T{index + 1}", value)
-            for index, value in enumerate((34, 37, 41, 39, 46, 52, 48, 44, 57, 61, 54, 49))
+            for index, value in enumerate((32, 44, 40, 61, 57, 38, 52, 77, 65, 68, 42, 49))
         )
         gpu_points = tuple(
             ChartPoint(index, f"T{index + 1}", value)
-            for index, value in enumerate((28, 31, 35, 42, 38, 45, 51, 47, 55, 58, 52, 46))
+            for index, value in enumerate((21, 26, 48, 36, 32, 45, 30, 42, 40, 56, 62, 46))
         )
         self.cpu_stream = StreamingChartSeries(
             "cpu", "CPU", cpu_points, capacity=60
@@ -88,41 +81,46 @@ class StudioDashboard(Panel):
         self.gpu_stream = StreamingChartSeries(
             "gpu", "GPU", gpu_points, capacity=60
         )
-        self.chart = StreamingAreaChart(
+        self.chart = StudioActivityChart(
             (self.cpu_stream, self.gpu_stream),
             bounds=empty,
             key="studio-live-performance",
-            title="Sample activity · CPU / GPU",
             y_min=0,
             y_max=100,
         )
         self.status = Badge("DEMO DATA", bounds=empty)
-        self.heading = Label("Material library", bounds=empty, font_size=36)
-        self.subtitle = Label("Open a material in the preview canvas.", bounds=empty, font_size=14)
-        self.ribbon = SilkRibbon(bounds=empty)
+        self.heading = Label("Material playground", bounds=empty, font_size=42, font_family=BOLD)
+        self.subtitle = Label("Choose a surface to customize in the preview.", bounds=empty,
+                              font_size=17, opacity=.85)
+        self.loop = SilkLoop(bounds=empty, phase=.37, twist=.94, animations=animations,
+                             secondary=Color.from_srgb_hex("#9972FF"))
+        self.turn = StudioAction("Turn", "\ue7ad")
+        self.turn.accessible_name = "Rotate the silk loop"
+        self.turn.on("click", lambda _: self.loop.turn_by(duration=1.1))
         self.material_buttons = tuple(
-            Button(kind.title(), bounds=empty, variant=ButtonVariant.SECONDARY,
-                   accessible_name=f"Open {kind} material preview")
-            for kind in ("glass", "acrylic", "solid")
+            StudioAction(kind, icon) for kind, icon in (
+                ("Glass", "\ue81e"), ("Acrylic", "\ue91b"), ("Solid", "\ue739"),
+            )
         )
-        self.cpu_label = Label("CPU 49%", bounds=empty, font_size=18)
-        self.gpu_label = Label("GPU 46%", bounds=empty, font_size=18)
-        self.cpu_label._theme_styles["_color"] = ("text", "accent", self.cpu_label.color)
-        self.gpu_label._theme_styles["_color"] = ("text", "success", self.gpu_label.color)
-        self.frame_label = Label("144 FPS · 6.9 ms", bounds=empty, font_size=16)
+        self.material_buttons[0].variant = ButtonVariant.PRIMARY
+        for button in self.material_buttons:
+            button.accessible_name = f"Open {button.text.lower()} material preview"
+        self.cpu_label = Label("CPU 49%", bounds=empty, font_size=18, font_family=BOLD)
+        self.gpu_label = Label("GPU 46%", bounds=empty, font_size=18, font_family=BOLD)
+        self.frame_label = Label("144 FPS · 6.9 ms", bounds=empty, font_size=16, font_family=BOLD)
         self.frame_ring = ProgressRing(
             bounds=empty,
-            value=100,
+            value=100, animations=animations, smooth_sweep=True,
             accessible_name="Demonstration frame budget",
         )
-        self.pulse_button = Button("Next sample", bounds=empty)
+        self.pulse_button = Button("Next sample", bounds=empty, font_family=BOLD,
+                                   font_size=14, text_align="center")
         self.pulse_button.on("click", lambda _: self.pulse())
         self._sample_index = len(cpu_points)
         self.hero = StudioHero(bounds=empty)
-        self.hero.add(self.ribbon, self.heading, self.subtitle, *self.material_buttons)
+        self.hero.add(self.loop, self.heading, self.subtitle, *self.material_buttons, self.turn)
         self.metric_cards = tuple(ThemeSurface(
-            bounds=empty, style=SurfaceStyle(elevation=4, border_opacity=.45,
-                                             glow_radius=8, glow_opacity=.015),
+            bounds=empty, style=SurfaceStyle(elevation=1, border_opacity=.42),
         ) for _ in range(3))
         self.metric_captions = tuple(Label(text, bounds=empty, font_size=12, opacity=.78)
                                      for text in ("PROCESSOR", "GRAPHICS", "FRAME BUDGET"))
@@ -131,7 +129,9 @@ class StudioDashboard(Panel):
             (self.cpu_label, self.gpu_label, self.frame_label), strict=True,
         ):
             card.add(caption, value)
-        self.metric_cards[2].add(self.frame_ring)
+        self.frame_percent = Label("100%", bounds=empty, font_size=13,
+                                   font_family=BOLD, text_align="center", vertical_align="center")
+        self.metric_cards[2].add(self.frame_ring, self.frame_percent)
         self.sample_bars = (StudioSampleBars(self.cpu_stream, "accent"),
                             StudioSampleBars(self.gpu_stream, "success"))
         for card, bars in zip(self.metric_cards[:2], self.sample_bars, strict=True):
@@ -139,11 +139,49 @@ class StudioDashboard(Panel):
         self.chart_surface = ThemeSurface(
             bounds=empty, style=SurfaceStyle(elevation=2, border_opacity=.35),
         )
-        self.chart_surface.add(self.chart)
+        self.chart_title = Label("Sample activity", bounds=empty, font_family=BOLD, font_size=19,
+                                 vertical_align="center")
+        self.time_label = Label("", bounds=empty, font_size=14, text_align="right",
+                                vertical_align="center")
+        self.readings = tuple(Label("", bounds=empty, font_size=14, font_family=BOLD,
+                                    text_align="right", vertical_align="center") for _ in range(2))
+        self.chart_surface.add(self.chart_title, self.time_label, *self.readings, self.chart)
+        self.chart.on("selection_changed", self._show_readings)
+        self._show_readings()
+        self._update_colors(self.effective_theme or FUTURE_DARK)
+        self.appearance = AccentPanel()
+        self.appearance.on("choose_accent", self._choose_accent)
+        self.appearance.edit.on("click", self._edit_accent)
         self.disclaimer = Label("Generated samples · not device telemetry", bounds=empty,
                                 font_size=12, opacity=.8)
         self.add(self.hero, self.status, *self.metric_cards, self.chart_surface,
-                 self.disclaimer, self.pulse_button)
+                 self.appearance, self.disclaimer, self.pulse_button)
+
+    def _show_readings(self, _event: Event | None = None) -> None:
+        selected = self.chart.selection
+        index = selected.point_index if selected else -1
+        self.time_label.text = self.chart.series[0].points[index].label
+        for label, series in zip(self.readings, self.chart.series, strict=True):
+            label.text = f"{str(series.key).upper()}  {series.points[index].value:.0f}%"
+
+    def _update_colors(self, theme: Theme) -> None:
+        cpu, gpu = activity_colors(theme)
+        self.cpu_label.color = self.readings[0].color = Color.from_hex(cpu.to_srgb_hex())
+        self.gpu_label.color = self.readings[1].color = Color.from_hex(gpu.to_srgb_hex())
+        self.frame_ring.sweep_stops = (
+            GradientStop(0, cpu), GradientStop(.55, gpu), GradientStop(1, cpu),
+        )
+
+    def on_theme_changed(self, previous: Theme | None, current: Theme | None) -> None:
+        super().on_theme_changed(previous, current)
+        if hasattr(self, "readings"):
+            self._update_colors(current or FUTURE_DARK)
+
+    def _choose_accent(self, event: Event) -> None:
+        self.emit("choose_accent", color=event.data["color"])
+
+    def _edit_accent(self, _event: Event) -> None:
+        self.emit("edit_accent")
 
     @property
     def sample_index(self) -> int:
@@ -168,6 +206,7 @@ class StudioDashboard(Panel):
             refresh=False,
         )
         self.chart.refresh()
+        self._show_readings()
         for bars in self.sample_bars:
             bars.invalidate()
         self._sample_index += 1
@@ -176,6 +215,7 @@ class StudioDashboard(Panel):
         self.gpu_label.text = f"GPU {gpu_value:.0f}%"
         self.frame_label.text = f"{fps:.0f} FPS · {frame_value:.1f} ms"
         self.frame_ring.value = min(100.0, fps / 1.44)
+        self.frame_percent.text = f"{self.frame_ring.value:.0f}%"
         self.emit(
             "sampled",
             cpu=cpu_value,
@@ -193,31 +233,51 @@ class StudioDashboard(Panel):
 
     def prepare_layout(self, viewport: Rect) -> None:
         self._set_layout_bounds(viewport)
-        compact = viewport.height < 440
-        pad = min(14.0 if compact else 20.0, viewport.width / 12)
-        gap = 8.0 if compact else 12.0
-        x, y = viewport.x + pad, viewport.y + pad
-        width = max(0.0, viewport.width - 2 * pad)
-        hero_height = min(74.0 if compact else 176.0, viewport.height * .25)
-        card_height = min(56.0 if compact else 104.0, viewport.height * .19)
+        compact = viewport.height < 450
+        wide = viewport.width >= 900 and viewport.height >= 600
+        pad = (32 if viewport.width >= 1200 else 22) if wide else (12 if compact else 18)
+        gap = (18 if viewport.height > 730 else 14) if wide else (8 if compact else 12)
+        width = min(1540, max(0.0, viewport.width - 2 * pad))
+        x = viewport.x + (viewport.width - width) / 2
+        y = viewport.y + (20 if wide else pad)
+        hero_height = min(332, viewport.height * .34) if wide else min(
+            76 if compact else 175, viewport.height * .25,
+        )
+        card_height = min(126, viewport.height * .15) if wide else min(
+            56 if compact else 104, viewport.height * .19,
+        )
         self.hero._set_layout_bounds(Rect(x, y, width, hero_height))
-        inset = 12 if compact else 20
-        button_width = min(78.0, max(0.0, (width - 2 * inset - 12) / 3))
-        controls_width = 3 * button_width + 12
+        inset = (46 if width >= 1100 else 32) if wide else (12 if compact else 20)
         detail = hero_height >= 120
-        self.heading.font_size = 36 if detail else 19
-        self.heading._set_layout_bounds(Rect(x + inset, y + (12 if detail else 2),
-                                             controls_width + 16, 46 if detail else 26))
+        button_height = (46 if wide else 36) if detail else 28
+        button_width = min(118 if wide else 90, max(0.0, (width - 2 * inset - 36) / 3))
+        spacing = 12 if wide else 6
+        controls_width = 3 * button_width + 2 * spacing
+        heading_height = 68 if wide else (44 if detail else 26)
+        block = heading_height + (62 if wide else (35 if detail else 6)) + button_height
+        start = y + max(0, (hero_height - block) / 2)
+        self.heading.font_size = (48 if width >= 1100 else 39) if wide else (26 if detail else 19)
+        heading_width = max(0, min(width - inset, 510 if wide else controls_width + 8))
+        self.heading._set_layout_bounds(Rect(x + inset, start, heading_width, heading_height))
         self.subtitle.visible = detail
-        self.subtitle._set_layout_bounds(Rect(x + inset, y + 65, controls_width + 20, 22))
-        button_height = 34 if detail else 28
-        button_y = y + hero_height - button_height - (14 if detail else 5)
+        self.subtitle.font_size = 17 if wide else 13
+        self.subtitle._set_layout_bounds(Rect(x + inset, start + heading_height,
+                                              412 if wide else controls_width, 25))
         for index, button in enumerate(self.material_buttons):
-            button._set_layout_bounds(Rect(x + inset + index * (button_width + 6),
-                                           button_y, button_width, button_height))
-        art_left = x + inset + controls_width + 22
-        self.ribbon._set_layout_bounds(Rect(art_left, y, max(0, x + width - art_left - 8),
-                                             hero_height))
+            button._set_layout_bounds(Rect(x + inset + index * (button_width + spacing),
+                                           start + block - button_height,
+                                           button_width, button_height))
+        center = x + width * .747
+        size = min(width * .50, hero_height * 1.87)
+        if not wide:
+            left = x + inset + controls_width + 12
+            center = (left + x + width) / 2
+            size = max(0, min(x + width - left, hero_height * 1.65))
+        self.loop._set_layout_bounds(Rect(center - size / 2, y + (hero_height - size) / 2,
+                                          size, size))
+        self.turn.visible = wide
+        self.turn._set_layout_bounds(Rect(x + width - 108, y + hero_height - 56, 90, 38))
+
         cards_y = y + hero_height + gap
         card_width = max(0, (width - 2 * gap) / 3)
         for index, (card, caption, value) in enumerate(zip(
@@ -226,32 +286,59 @@ class StudioDashboard(Panel):
         )):
             left = x + index * (card_width + gap)
             card._set_layout_bounds(Rect(left, cards_y, card_width, card_height))
+            inset = 22 if wide else 12
             caption.font_size = 12 if card_width >= 160 else 10
-            caption._set_layout_bounds(Rect(left + 12, cards_y + 6, max(0, card_width - 24), 18))
-            value.font_size = (28 if index < 2 else 19) if card_width >= 200 else 14
-            if compact:
-                value.font_size = min(18, value.font_size)
-            value._set_layout_bounds(Rect(left + 12, cards_y + (26 if compact else 34),
-                                          max(0, card_width - 24),
-                                          36 if value.font_size > 20 else 24))
+            caption._set_layout_bounds(Rect(left + inset, cards_y + (card_height / 2 - 30
+                                             if wide else 6), max(0, card_width - 24), 18))
+            if wide:
+                value.font_size = 30 if index < 2 else (23 if card_width > 350 else 19)
+            else:
+                value.font_size = (25 if index < 2 else 18) if card_width >= 200 else 14
+                if compact:
+                    value.font_size = min(18, value.font_size)
+            value._set_layout_bounds(Rect(left + inset, cards_y + (card_height / 2 - 6 if wide
+                                          else 25 if compact else 32),
+                                          max(0, card_width - 2 * inset), 40 if wide
+                                          else 36 if value.font_size > 20 else 24))
         for card, bars in zip(self.metric_cards[:2], self.sample_bars, strict=True):
-            bars.visible = card_height >= 90
-            bars._set_layout_bounds(Rect(card.bounds.x + 12, cards_y + card_height - 27,
-                                         max(0, card_width - 24), 20))
-        self.frame_ring.visible = card_width >= 270
-        self.frame_ring._set_layout_bounds(Rect(self.metric_cards[2].bounds.right - 54,
-                                               cards_y + 12, 36, 36))
+            bars.visible = wide or card_height >= 90
+            if wide:
+                bw = min(170, card_width * .40)
+                bars._set_layout_bounds(Rect(card.bounds.right - bw - 20, cards_y + 12,
+                                             bw, max(0, card_height - 40)))
+            else:
+                bars._set_layout_bounds(Rect(card.bounds.x + 12, cards_y + card_height - 27,
+                                             max(0, card_width - 24), 20))
+        self.frame_ring.visible = card_width >= 270 and card_height >= 60
+        ring = min(64, card_height - 24) if wide else 36
+        self.frame_ring._set_layout_bounds(Rect(self.metric_cards[2].bounds.right - ring - 20,
+                                                cards_y + (card_height - ring) / 2, ring, ring))
+
+        self.frame_percent.visible = self.frame_ring.visible and ring >= 54
+        self.frame_percent._set_layout_bounds(self.frame_ring.bounds)
         chart_y = cards_y + card_height + gap
-        footer_y = viewport.bottom - pad - 36
+        footer_y = viewport.bottom - (20 if wide else pad) - 36
         chart_height = max(0, footer_y - chart_y - gap)
-        self.chart_surface._set_layout_bounds(Rect(x, chart_y, width, chart_height))
+        split = wide and chart_height >= 184
+        self.appearance.visible = split
+        chart_width = 2 * card_width + gap if split else width
+        self.appearance._set_layout_bounds(Rect(x + 2 * (card_width + gap), chart_y,
+                                                 card_width, chart_height))
+        self.chart_surface._set_layout_bounds(Rect(x, chart_y, chart_width, chart_height))
+        self.chart_title.visible = chart_height >= 204
+        self.chart_title._set_layout_bounds(Rect(x + 22, chart_y + 18, 260, 28))
+        for i, label in enumerate((self.time_label, *self.readings)):
+            label.visible = self.chart_title.visible and chart_width >= 504
+            left = x + chart_width - 22 - (3 - i) * 98
+            label._set_layout_bounds(Rect(left, chart_y + 19, 98, 26))
         inset = 6 if compact else 12
-        self.chart._set_layout_bounds(Rect(x + inset, chart_y + inset,
-                                           max(0, width - 2 * inset),
-                                           max(0, chart_height - 2 * inset)))
-        self.status._set_layout_bounds(Rect(x, footer_y, 110, 30))
-        self.disclaimer.visible = width >= 620
-        self.disclaimer._set_layout_bounds(Rect(x + 122, footer_y + 6,
+        heading = 42 if self.chart_title.visible else 0
+        self.chart._set_layout_bounds(Rect(x + inset, chart_y + inset + heading,
+                                           max(0, chart_width - 2 * inset),
+                                           max(0, chart_height - 2 * inset - heading)))
+        self.status._set_layout_bounds(Rect(x, footer_y + 2, 98, 30))
+        self.disclaimer.visible = width >= 540
+        self.disclaimer._set_layout_bounds(Rect(x + 112, footer_y + 7,
                                                 max(0, width - 274), 20))
         self.pulse_button._set_layout_bounds(Rect(x + max(0, width - 132), footer_y, 132, 34))
 
@@ -327,9 +414,7 @@ class StudioSettings(Panel):
         self.swatches = tuple(
             Button(name, bounds=empty, theme=FUTURE_DARK.with_accent(color), font_size=14,
                    accessible_name=f"Use {name} accent {color}")
-            for name, color in (("Ice", "#62DEFF"), ("Mint", "#7FE0BF"),
-                                ("Violet", "#B6A0FF"), ("Rose", "#FF7ADE"),
-                                ("Amber", "#F3D083"), ("Coral", "#FF9DAF"))
+            for name, color in SWATCHES
         )
         for button in self.swatches:
             assert button.theme is not None

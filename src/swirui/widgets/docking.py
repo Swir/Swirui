@@ -13,6 +13,7 @@ from swirui.core import (
     Component,
     Event,
     build_accessibility_tree,
+    state_transaction,
 )
 from swirui.platforms import PlatformEvent, PlatformEventKind, PointerButton
 from swirui.rendering.geometry import Color, CornerRadius, Rect
@@ -72,6 +73,7 @@ class DockWorkspace(Widget):
         bounds: Rect,
         key: str | None = None,
         active_key: Hashable | None = None,
+        center_only: bool = False,
         header_height: float = 34.0,
         min_center_extent: float = 120.0,
         corner_radius: float | None = None,
@@ -111,6 +113,8 @@ class DockWorkspace(Widget):
         self._accent = accent or _DEFAULT_ACCENT
         self._active_key = self._initial_active_key(active_key)
         self._active_center_key = self._initial_center_key(active_key)
+        self._center_only = bool(center_only) and self._active_center_key is not None
+        self._header_focusable = True
 
         super().__init__(
             bounds=bounds,
@@ -118,7 +122,7 @@ class DockWorkspace(Widget):
             opacity=opacity,
             z_index=z_index,
             clip_to_bounds=True,
-            focusable=True,
+            focusable=not self._center_only,
             accessibility_role=AccessibilityRole.GROUP,
             accessible_name=accessible_name,
             accessible_description=accessible_description,
@@ -171,8 +175,34 @@ class DockWorkspace(Widget):
         return self._active_center_key
 
     @property
+    def center_only(self) -> bool:
+        """Let the active center fill the workspace without headers or edge panes.
+
+        Hidden content remains mounted. Activating an edge pane or removing the
+        last center pane restores the regular layout.
+        """
+        return self._center_only
+
+    @center_only.setter
+    def center_only(self, value: bool) -> None:
+        enabled = bool(value) and self._active_center_key is not None
+        if self._center_only == enabled:
+            return
+        with state_transaction():
+            self._set_center_only(enabled)
+            self._sync_content_visibility()
+            self._sync_accessibility_value()
+            self.invalidate(reason="center_only")
+
+    def _set_center_only(self, enabled: bool) -> None:
+        if enabled:
+            self._header_focusable = self.focusable
+        self._center_only = enabled
+        self.focusable = not enabled and self._header_focusable
+
+    @property
     def header_height(self) -> float:
-        return min(self._header_height, self.bounds.height)
+        return 0.0 if self.center_only else min(self._header_height, self.bounds.height)
 
     def set_panes(self, panes: Sequence[DockPane]) -> DockWorkspace:
         """Replace docking descriptors while preserving stable active identities."""
@@ -182,6 +212,7 @@ class DockWorkspace(Widget):
             return self
         active_key = self._active_key
         active_center_key = self._active_center_key
+        previous = self._panes
         for child in tuple(self.children):
             super().remove(child)
         self._panes = normalized
@@ -193,7 +224,7 @@ class DockWorkspace(Widget):
         )
         if self._active_key is None:
             self._active_key = self._active_center_key
-        self._attach_contents()
+        self._attach_contents(previous)
         self._sync_accessibility_value()
         self.invalidate(reason="panes")
         return self
@@ -210,6 +241,8 @@ class DockWorkspace(Widget):
         self._active_key = pane.key
         if pane.dock == "center":
             self._active_center_key = pane.key
+        elif self.center_only:
+            self._set_center_only(False)
         self._sync_content_visibility()
         self._sync_accessibility_value()
         self.invalidate(reason="active_pane")
@@ -272,7 +305,7 @@ class DockWorkspace(Widget):
         """Return the content rectangle below the pane header."""
 
         pane_bounds = self.pane_bounds(key)
-        header = min(self._header_height, pane_bounds.height)
+        header = min(self.header_height, pane_bounds.height)
         return Rect(
             pane_bounds.x,
             pane_bounds.y + header,
@@ -299,8 +332,10 @@ class DockWorkspace(Widget):
             fill=self._background,
             corner_radius=CornerRadius.uniform(self._corner_radius),
             clip_to_bounds=True,
-            hit_testable=self.enabled,
+            hit_testable=self.enabled and not self.center_only,
         )
+        if self.center_only:
+            return root
         bounds_by_key = self._pane_bounds()
         for pane in self._visible_shell_panes():
             pane_bounds = bounds_by_key[pane.key]
@@ -374,20 +409,21 @@ class DockWorkspace(Widget):
     ) -> AccessibilityNode:
         children: list[AccessibilityNode] = []
         for pane in self._panes:
-            active = pane.key == self._active_key
-            children.append(
-                AccessibilityNode(
-                    key=f"{self.key}:a11y:pane:{pane.key}",
-                    role=AccessibilityRole.BUTTON,
-                    name=pane.title,
-                    description=f"Docked {pane.dock}",
-                    enabled=self.enabled,
-                    focusable=False,
-                    focused=False,
-                    selected=active,
-                    active=active,
+            if not self.center_only:
+                active = pane.key == self._active_key
+                children.append(
+                    AccessibilityNode(
+                        key=f"{self.key}:a11y:pane:{pane.key}",
+                        role=AccessibilityRole.BUTTON,
+                        name=pane.title,
+                        description=f"Docked {pane.dock}",
+                        enabled=self.enabled,
+                        focusable=False,
+                        focused=False,
+                        selected=active,
+                        active=active,
+                    )
                 )
-            )
             if pane.content.visible:
                 content = build_accessibility_tree(pane.content, focused=focused)
                 if content is not None:
@@ -404,19 +440,42 @@ class DockWorkspace(Widget):
             children=tuple(children),
         )
 
-    def _attach_contents(self) -> None:
+    def _attach_contents(self, previous: tuple[DockPane, ...] = ()) -> None:
         if self._panes:
             super().add(*(pane.content for pane in self._panes))
-        self._sync_content_visibility()
+        self._sync_content_visibility(previous)
 
-    def _sync_content_visibility(self) -> None:
+    def _sync_content_visibility(self, previous: tuple[DockPane, ...] = ()) -> None:
+        was_center_only = self.center_only
+        if was_center_only:
+            if self._active_center_key is None:
+                self._set_center_only(False)
+            else:
+                self._active_key = self._active_center_key
         for pane in self._panes:
-            pane.content.visible = pane.dock != "center" or pane.key == self._active_center_key
+            pane.content.visible = (
+                pane.key == self._active_center_key
+                or (not self.center_only and pane.dock != "center")
+            )
+        window = self.mounted_window
+        if window is None or not was_center_only:
+            return
+        focused = window.focused_component
+        if focused is not None and not window.can_focus(focused) and (
+            self._contains_component(focused)
+            or any(pane.content._contains_component(focused) for pane in previous)
+        ):
+            candidates = window._focus_candidates(self)
+            window.focus_component(
+                candidates[0] if candidates else None, preserve_selection=True, preserve_edit=True
+            )
 
     def _sync_accessibility_value(self) -> None:
         active = self.active_pane
         if active is None:
             self.accessible_value_text = f"No active pane of {len(self._panes)}"
+        elif self.center_only:
+            self.accessible_value_text = active.title
         else:
             self.accessible_value_text = (
                 f"{active.title} active, docked {active.dock}, {len(self._panes)} panes"
@@ -424,6 +483,12 @@ class DockWorkspace(Widget):
 
     def _pane_bounds(self) -> dict[Hashable, Rect]:
         remaining = self.bounds
+        if self.center_only:
+            hidden = Rect(remaining.x, remaining.y, 0, 0)
+            return {
+                pane.key: remaining if pane.dock == "center" else hidden
+                for pane in self._panes
+            }
         result: dict[Hashable, Rect] = {}
         has_center = any(pane.dock == "center" for pane in self._panes)
         for pane in self._panes:
@@ -542,7 +607,7 @@ class DockWorkspace(Widget):
     def _on_key_down(self, event: Event) -> None:
         if (
             event.source is not self or event.default_prevented
-            or not self.enabled or not self._panes
+            or not self.enabled or not self._panes or self.center_only
         ):
             return
         native = self._platform_event(event, PlatformEventKind.KEY_DOWN)
@@ -561,7 +626,7 @@ class DockWorkspace(Widget):
         event.prevent_default()
 
     def _on_pointer_down(self, event: Event) -> None:
-        if event.source is not self or event.default_prevented:
+        if event.source is not self or event.default_prevented or self.center_only:
             return
         platform_event = self._platform_event(event, PlatformEventKind.POINTER_DOWN)
         if (

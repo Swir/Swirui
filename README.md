@@ -32,6 +32,42 @@ python -m pip install --upgrade --only-binary=:all: swirui==0.2.0b8
 python -m swirui studio
 ```
 
+### In development · Studio overview
+
+The development build opens with a full-width workspace. Try **Glass**, **Acrylic**
+or **Solid** to edit a material, or choose one of six accents without leaving
+the overview. **Edit theme** opens the custom HEX field. **Turn** rotates the
+folded surface and honors the reduced-motion preference.
+
+![SwirUI Studio overview with the material playground, activity chart and theme accents](docs/screenshots/studio-overview.png)
+
+Press **F9** or select **Panels** to show the hierarchy, inspector and console.
+Studio remembers this choice separately for each tool until you close the window.
+Use **Ctrl+1** through **Ctrl+5** to switch tools. **Ctrl+K** opens commands and
+**Escape** returns to the control you were editing. Select a point on the chart
+to compare both readings at that time. The samples are generated demo data.
+
+Try [the compact light appearance](docs/screenshots/studio-overview-light.png)
+or run [the workbench example](examples/workbench_gallery.py) from a matching
+development build. In your own app, keep both the editor and its tools mounted
+when you hide the side panels.
+
+```python
+from swirui import DockPane, DockWorkspace, Input, TextArea
+from swirui.rendering import Rect
+
+area = Rect(0, 0, 900, 540)
+notes = TextArea("Project notes", bounds=area)
+title = Input("My project", bounds=area)
+workspace = DockWorkspace([
+    DockPane("title", "Project", title, dock="left", extent=220),
+    DockPane("notes", "Notes", notes),
+], bounds=area, center_only=True)
+
+# In a button handler, restore the panel with the original field and value.
+workspace.center_only = False
+```
+
 ### Build your first themed window
 
 Save [welcome.py](https://raw.githubusercontent.com/Swir/Swirui/v0.2.0b8/examples/welcome.py)

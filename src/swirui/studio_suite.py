@@ -14,7 +14,9 @@ from . import (
     CommandPalette,
     DockPane,
     DockWorkspace,
+    Label,
     Modal,
+    SilkLoop,
     SurfaceInteraction,
     Toast,
     TreeNode,
@@ -24,9 +26,11 @@ from . import (
 )
 from .core import Event
 from .platforms import PlatformEvent, PlatformEventKind
-from .rendering import Rect, WgpuRenderer
+from .rendering import Color, Rect, WgpuRenderer
 from .studio import Studio
+from .studio_actions import StudioAction
 from .studio_comparison import bind_comparison
+from .studio_focus import StudioFocus
 from .studio_operations import StudioDashboard, StudioSettings
 from .theme import FUTURE_LIGHT
 from .theme_presets import NEON_BLUE
@@ -35,19 +39,36 @@ from .theme_presets import NEON_BLUE
 class StudioSuite(Studio):
     """The complete Studio shell with dashboard, settings and notifications."""
 
+    theme_button: StudioAction
+
     def __init__(self, *, animations: AnimationController | None = None) -> None:
         super().__init__()
         empty = Rect(0, 0, 0, 0)
-        self.dashboard = StudioDashboard()
+        self.dashboard = StudioDashboard(animations=animations)
         self.settings = StudioSettings(animations=animations)
-        self.dashboard_button = Button("Overview", bounds=empty)
-        self.settings_button = Button(
-            "Settings",
-            bounds=empty,
-            variant=ButtonVariant.SECONDARY,
-        )
+        self.logo = SilkLoop(bounds=empty, phase=.37, twist=.94,
+                             secondary=Color.from_srgb_hex("#9370FF"))
+        self.brand = Label("SwirUI Studio", bounds=empty, font_size=21,
+                           font_family="Segoe UI Semibold", vertical_align="center")
+        self.tagline.visible = False
+        self.dashboard_button = StudioAction("Overview", "\ue80f", quiet=True)
+        self.preview_button = StudioAction("Preview", "\ue7f4", quiet=True)
+        self.code_button = StudioAction("Code", "\ue943", quiet=True)
+        self.assets_button = StudioAction("Assets", "\ue8b7", quiet=True)
+        self.settings_button = StudioAction("Settings", "\ue713", quiet=True)
+        self.theme_button = StudioAction("Light theme", "\ue706")
+        self.command_button = StudioAction("Ctrl+K", "\ue721", hint="Search commands")
+        self.command_button.accessible_name = "Search commands (Ctrl+K)"
+        self.panels_button = StudioAction("Panels", "\ue8a1", hint="Toggle side panels with F9")
+        self.panels_button.on("click", lambda _: self.toggle_panels())
+        self.theme_button.on("click", lambda _: self.toggle_theme())
+        self.command_button.on("click", lambda _: self.open_commands())
         self.dashboard_button.on("click", lambda _: self.activate("dashboard"))
+        self.preview_button.on("click", lambda _: self.activate("preview"))
+        self.code_button.on("click", lambda _: self.activate("code"))
+        self.assets_button.on("click", lambda _: self.activate("assets"))
         self.settings_button.on("click", lambda _: self.activate("settings"))
+        self._center_only = {"dashboard"}
         self.hierarchy = TreeView(
             [
                 TreeNode(
@@ -62,7 +83,7 @@ class StudioSuite(Studio):
                                     "root",
                                     "Neon workspace",
                                     (
-                                        TreeNode("dashboard", "Operations dashboard"),
+                                        TreeNode("dashboard", "Overview"),
                                         TreeNode("preview", "Preview canvas"),
                                         TreeNode("code", "Code editor"),
                                         TreeNode("assets", "Asset library"),
@@ -85,7 +106,7 @@ class StudioSuite(Studio):
                 DockPane("hierarchy", "Hierarchy", self.hierarchy, dock="left", extent=250),
                 DockPane("inspector", "Inspector", self.inspector, dock="right", extent=330),
                 DockPane("console", "Console", self.terminal, dock="bottom", extent=130),
-                DockPane("dashboard", "Dashboard", self.dashboard),
+                DockPane("dashboard", "Overview", self.dashboard),
                 DockPane("preview", "Preview canvas", self.preview),
                 DockPane("code", "Code", self.editor),
                 DockPane("assets", "Assets", self.assets),
@@ -93,17 +114,19 @@ class StudioSuite(Studio):
             ],
             bounds=empty,
             active_key="dashboard",
+            center_only=True,
             header_height=34,
             min_center_extent=460,
             accessible_name="SwirUI Studio workspace",
         )
         self.palette = CommandPalette(
             [
-                CommandItem("dashboard", "Open operations dashboard"),
+                CommandItem("dashboard", "Open overview dashboard"),
                 CommandItem("preview", "Show preview canvas"),
                 CommandItem("code", "Open code editor"),
                 CommandItem("assets", "Open asset library"),
                 CommandItem("settings", "Open Studio settings"),
+                CommandItem("panels", "Show or hide workspace panels (F9)"),
                 CommandItem("pulse", "Generate a demo sample"),
                 CommandItem("notify", "Show a Studio notification"),
                 CommandItem("theme", "Switch light / dark appearance"),
@@ -134,24 +157,32 @@ class StudioSuite(Studio):
         self.settings.on("settings_changed", self._settings_changed)
         self.settings.on("accent_changed", self._accent_changed)
         self.dashboard.on("sampled", self._sampled)
+        self.preview.on("design_changed", self._sync_material)
         for material_button in self.dashboard.material_buttons:
             material_button.on("click", self._open_material)
         self.clear()
         self.add(
+            self.logo,
             self.brand,
-            self.tagline,
             self.active,
             self.dashboard_button,
             self.preview_button,
             self.code_button,
             self.assets_button,
             self.settings_button,
+            self.panels_button,
             self.theme_button,
             self.command_button,
             self.workspace,
             self.toast,
             self.command_dialog,
         )
+        self._focus = StudioFocus(self)
+        self._focus.connect_hierarchy()
+        self.workspace.on("active_pane_changed", self._pane_changed)
+        self.dashboard.on("choose_accent", self._choose_accent)
+        self.dashboard.on("edit_accent", self._edit_accent)
+        self._sync_panels()
         self.resize_to(1440, 900)
         self._sync_navigation()
 
@@ -167,31 +198,73 @@ class StudioSuite(Studio):
             return
         super().prepare_layout(viewport)
         width = viewport.width
-        compact = width < 1280
-        button_width = 100.0
-        gap = 8.0
-        start = 24.0 if compact else 300.0
-        nav_y = 78.0 if compact else 22.0
+        small = width < 1200
+        margin = 18.0 if small else 30.0
+        x, y = viewport.x + margin, viewport.y + (14 if small else 18)
         self.active.visible = False
+        self.logo._set_layout_bounds(Rect(x - 4, y - 4, 48, 48))
+        self.brand._set_layout_bounds(Rect(x + 48, y, 136, 40))
+        right = viewport.right - margin
+        for action, span in ((self.command_button, 90), (self.theme_button, 128),
+                             (self.panels_button, 96)):
+            right -= span
+            action._set_layout_bounds(Rect(right, y, span, 40))
+            right -= 8
+        widths = (92, 82, 65, 73, 85) if small else (112, 104, 84, 90, 105)
+        start = x + 190
+        start += max(0, (right - start - sum(widths) - 16) * .46)
+        buttons = (self.dashboard_button, self.preview_button, self.code_button,
+                   self.assets_button, self.settings_button)
+        for button, span in zip(buttons, widths, strict=True):
+            button._set_layout_bounds(Rect(start, y, span, 40))
+            start += span + 4
+        top = y + (54 if small else 58)
+        inset = 0 if self.workspace.center_only else margin
         self.workspace._set_layout_bounds(Rect(
-            viewport.x + 18, viewport.y + (138 if compact else 100),
-            max(0, width - 36), max(0, viewport.height - (158 if compact else 120)),
+            viewport.x + inset, top, max(0, width - 2 * inset),
+            max(0, viewport.bottom - top - inset),
         ))
-        buttons = (
-            self.dashboard_button,
-            self.preview_button,
-            self.code_button,
-            self.assets_button,
-            self.settings_button,
-        )
-        for index, button in enumerate(buttons):
-            button._set_layout_bounds(
-                Rect(viewport.x + start + index * (button_width + gap),
-                     viewport.y + nav_y, button_width, 40)
-            )
-        self.theme_button._set_layout_bounds(Rect(width - 314, 22, 118, 40))
-        self.command_button._set_layout_bounds(Rect(width - 186, 22, 162, 40))
-        self.toast._set_layout_bounds(Rect(max(18.0, width - 390), 92, 360, 94))
+        self.toast._set_layout_bounds(Rect(viewport.right - margin - 360, top + 12, 360, 94))
+
+    def _sync_panels(self) -> None:
+        hidden = self.workspace.center_only
+        self.panels_button.variant = ButtonVariant.SECONDARY if hidden else ButtonVariant.PRIMARY
+        self.panels_button.accessible_name = ("Show" if hidden else "Hide") + " panels (F9)"
+
+    def _pane_changed(self, event: Event) -> None:
+        key = str(self.workspace.active_center_key)
+        if event.data["key"] == key:
+            self.workspace.center_only = key in self._center_only
+        else:
+            self._center_only.discard(key)
+        self._sync_panels()
+        self._focus.pane_changed()
+
+    def toggle_panels(self) -> None:
+        """Keep a separate panel preference for each tool during this session."""
+        key = str(self.workspace.active_center_key)
+        if self.workspace.center_only:
+            self._center_only.discard(key)
+        else:
+            self._center_only.add(key)
+        self.workspace.center_only = key in self._center_only
+        self._sync_panels()
+        self._focus.pane_changed()
+
+    def open_commands(self) -> None:
+        self._focus.open_commands()
+
+    def _commands_dismissed(self, event: Event) -> None:
+        if event.source is self.command_dialog:
+            self._focus.restore()
+
+    def _choose_accent(self, event: Event) -> None:
+        self.settings.set_accent(str(event.data["color"]))
+
+    def _edit_accent(self, _event: Event) -> None:
+        self.activate("settings")
+        if self.mounted_window:
+            self.mounted_window.focus_component(self.settings.accent_input)
 
     def activate(self, key: str) -> None:
         if not hasattr(self, "dashboard_button"):
@@ -205,6 +278,7 @@ class StudioSuite(Studio):
 
     def toggle_theme(self) -> None:
         super().toggle_theme()
+        self.theme_button.glyph = "\ue708" if self.light else "\ue706"
         if hasattr(self, "settings"):
             reduced = self.settings.reduced_motion.checked
             assert self.theme is not None and self.preview.theme is not None
@@ -222,6 +296,11 @@ class StudioSuite(Studio):
             self.activate("preview")
             if self.mounted_window is not None:
                 self.mounted_window.focus_component(self.preview.project)
+
+    def _sync_material(self, _event: Event) -> None:
+        for button in self.dashboard.material_buttons:
+            current = button.text.lower() == self.preview.material
+            button.variant = ButtonVariant.PRIMARY if current else ButtonVariant.SECONDARY
 
     def _accent_changed(self, _event: Event) -> None:
         self._apply_accent()
@@ -241,6 +320,8 @@ class StudioSuite(Studio):
     def execute_command(self, key: str) -> None:
         if key in {"dashboard", "settings"}:
             self.activate(key)
+        elif key == "panels":
+            self.toggle_panels()
         elif key == "pulse":
             if self.settings.live_metrics.checked:
                 self.dashboard.pulse()
@@ -332,7 +413,14 @@ class StudioSuite(Studio):
         native = event.data.get("event")
         if not isinstance(native, PlatformEvent) or native.kind is not PlatformEventKind.KEY_DOWN:
             return
-        if native.key_code is None or not native.ctrl or native.alt or native.meta:
+        if native.key_code is None or native.alt or native.meta:
+            return
+        if not native.ctrl:
+            if native.key_code == 0x78 and not native.shift and not self.command_dialog.is_open:
+                self.toggle_panels()
+                event.prevent_default()
+            return
+        if self.command_dialog.is_open and native.key_code != 0x4B:
             return
         if native.key_code == 0x4B:
             if self.command_dialog.is_open:
