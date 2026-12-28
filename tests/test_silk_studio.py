@@ -520,3 +520,29 @@ def test_visibility_observer_can_reverse_lens_toggle(monkeypatch, show):
             assert demo[name].visible is not show, name
         assert label.visible is show and demo["fold"].visible is show
         assert demo["sweep"].bounds.width == (264 if show else 126)
+
+
+@pytest.mark.parametrize("first, second", [("position", "blur"), ("blur", "position")])
+def test_reduced_motion_reversal_does_not_finish_the_other_sweep(monkeypatch, first, second):
+    demo = load_studio(monkeypatch, "--lens")
+    reduced, clock = demo["reduced"], demo["clock"]
+    buttons = {"position": demo["sweep"], "blur": demo["blur_sweep"]}
+    with demo["app"]:
+        buttons[first].emit("click")
+        buttons[second].emit("click")
+        clock.tick(.4)
+        value = demo[second].value
+
+        def resume(_event):
+            if reduced.checked:
+                reduced.checked = False
+                buttons[second].emit("click")
+
+        demo[first].on("changed", resume)
+        reduced.checked = True
+        assert not reduced.checked and not demo["root"].theme.reduced_motion
+        assert demo[second].value == value
+        assert clock.active_count == 1
+        clock.tick(2)
+        assert demo[second].value == demo[second].minimum
+        assert not clock.active_count

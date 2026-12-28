@@ -153,6 +153,10 @@ def apply_theme(_event: Event | None = None) -> None:
         color_code.text = accent
         if reduced.checked:
             for slider in tuple(motions):
+                # Finishing a sweep emits a synchronous value change. A listener
+                # may resume motion and start another sweep before we return.
+                if not reduced.checked:
+                    break
                 stop_sweep(slider, finish=True)
 
 
