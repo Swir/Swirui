@@ -54,8 +54,12 @@ blur_sweep = ui.Button(
     "Sweep blur", bounds=Rect(732, 490, 126, 48), text_align="center",
     accessible_description="Press Space or Enter to change blur; press again to reverse.",
 )
-color_code = ui.Label("", bounds=Rect(710, 399, 148, 28), text_align="right", font_size=16)
+color_code = ui.Label(
+    "", bounds=Rect(710, 399, 148, 28), text_align="right", font_size=16,
+    accessible_description="Current accent color",
+)
 accent = initial.palette.accent
+swatches: list[tuple[ui.Button, str]] = []
 motions: dict[ui.Slider, ui.Tween] = {}
 
 
@@ -155,6 +159,11 @@ def apply_theme(_event: Event | None = None) -> None:
             theme, control_radius=38, palette=replace(theme.palette, border="#B5D9FF"),
         )
         color_code.text = accent
+        for button, color in swatches:
+            button.accessible_description = (
+                "Current accent. Press Space or Enter to apply." if color == accent
+                else "Press Space or Enter to apply this accent."
+            )
         if reduced.checked:
             for slider in tuple(motions):
                 # Finishing a sweep emits a synchronous value change. A listener
@@ -208,6 +217,7 @@ for i, (name, color) in enumerate(((base_name, accent), ("Iris", "#A496FF"), ("R
         accessible_name=f"{name} accent {color}",
     )
     swatch.on("click", lambda _, hex_color=color: change_color(hex_color))
+    swatches.append((swatch, color))
     controls.add(swatch)
 controls.add(sweep, blur_sweep)
 root.add(

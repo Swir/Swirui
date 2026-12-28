@@ -595,3 +595,60 @@ def test_theme_observer_can_reverse_reduced_motion_before_material_update(monkey
         assert not root.theme.reduced_motion and not lens.theme.reduced_motion
         assert (demo["position"].value, demo["blur"].value) == values
         assert demo["clock"].active_count == 2
+
+
+@pytest.mark.parametrize("key_code", [0x20, 0x0D])
+def test_silk_accent_buttons_expose_current_color_and_keyboard_action(monkeypatch, key_code):
+    demo = load_studio(monkeypatch, "--lens", "--accent", "23a477")
+    root, window = demo["root"], demo["window"]
+
+    def check(active):
+        tree = ui.build_accessibility_tree(root, focused=window.focused_component)
+        assert tree is not None
+        for key in ("Base", "Iris", "Rose"):
+            node = tree.find(key)
+            assert node is not None and node.role is ui.AccessibilityRole.BUTTON
+            assert node.description == (
+                "Current accent. Press Space or Enter to apply."
+                if key == active else "Press Space or Enter to apply this accent."
+            )
+        label = tree.find(demo["color_code"].key)
+        assert label.description == "Current accent color"
+        assert label.name == root.theme.palette.accent == demo["lens"].theme.palette.accent
+
+    with demo["app"]:
+        check("Base")
+        demo["sweep"].emit("click")
+        demo["clock"].tick(.3)
+        value = demo["position"].value
+        for key in ("Iris", "Rose", "Base"):
+            button = root.find(key)
+            window.focus_component(button)
+            for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+                window._apply_platform_event(PlatformEvent(kind, window.native_handle,
+                                                           key_code=key_code))
+            check(key)
+            assert window.focused_component is button
+            assert demo["position"].value == value
+            assert demo["clock"].active_count == 1
+        demo["light"].checked = True
+        demo["reduced"].checked = True
+        check("Base")
+
+
+def test_silk_accent_status_follows_reentrant_theme_change(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    root = demo["root"]
+    with demo["app"]:
+        def select_rose(_event):
+            if root.theme.palette.accent == "#A496FF":
+                root.find("Rose").emit("click")
+
+        demo["lens"].on("theme_changed", select_rose)
+        root.find("Iris").emit("click")
+        tree = ui.build_accessibility_tree(root)
+        assert tree is not None
+        assert root.theme.palette.accent == "#FF789A"
+        assert tree.find("Rose").description.startswith("Current accent.")
+        for key in ("Ice", "Iris"):
+            assert tree.find(key).description == "Press Space or Enter to apply this accent."
