@@ -670,3 +670,35 @@ def test_hiding_lens_settles_focus_redirected_by_a_listener(monkeypatch, redirec
                 window._apply_platform_event(PlatformEvent(kind, window.native_handle,
                                                            key_code=0x20))
             assert toggle.checked and demo["blur"].visible
+
+
+@pytest.mark.parametrize("color, preset", [("A496FF", "Iris"), ("FF789A", "Rose")])
+def test_matching_custom_accent_has_one_current_swatch(monkeypatch, color, preset):
+    demo = load_studio(monkeypatch, "--lens", "--accent", color)
+    root, window, clock = demo["root"], demo["window"], demo["clock"]
+
+    def check(active):
+        tree = ui.build_accessibility_tree(root, focused=window.focused_component)
+        assert tree is not None
+        current = [key for key in ("Base", "Iris", "Rose")
+                   if tree.find(key).description.startswith("Current accent.")]
+        assert current == [active]
+        assert root.theme.palette.accent == demo["lens"].theme.palette.accent == f"#{color}"
+        assert demo["color_code"].text == f"#{color}"
+
+    with demo["app"]:
+        check("Base")
+        demo["sweep"].emit("click")
+        clock.tick(.3)
+        position = demo["position"].value
+        for key, code in ((preset, 0x20), ("Base", 0x0D)):
+            button = root.find(key)
+            window.focus_component(button)
+            for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+                window._apply_platform_event(PlatformEvent(kind, window.native_handle,
+                                                           key_code=code))
+            check(key)
+            assert window.focused_component is button
+            assert demo["position"].value == position and clock.active_count == 1
+            demo["light"].checked = not demo["light"].checked
+            check(key)

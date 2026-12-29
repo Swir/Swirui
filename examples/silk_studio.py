@@ -59,7 +59,9 @@ color_code = ui.Label(
     accessible_description="Current accent color",
 )
 accent = initial.palette.accent
-swatches: list[tuple[ui.Button, str]] = []
+base_name = "Ice" if accent == "#3CC9EE" else "Base"
+active_swatch = base_name
+swatches: list[ui.Button] = []
 motions: dict[ui.Slider, ui.Tween] = {}
 
 
@@ -164,9 +166,9 @@ def apply_theme(_event: Event | None = None) -> None:
             theme, control_radius=38, palette=replace(theme.palette, border="#B5D9FF"),
         )
         color_code.text = accent
-        for button, color in swatches:
+        for button in swatches:
             button.accessible_description = (
-                "Current accent. Press Space or Enter to apply." if color == accent
+                "Current accent. Press Space or Enter to apply." if button.key == active_swatch
                 else "Press Space or Enter to apply this accent."
             )
         if reduced.checked:
@@ -178,9 +180,12 @@ def apply_theme(_event: Event | None = None) -> None:
                 stop_sweep(slider, finish=True)
 
 
-def change_color(color: str) -> None:
-    global accent
+def change_color(color: str, swatch_key: str) -> None:
+    global accent, active_swatch
+    # A custom base can have the same RGB value as a named preset. Keep
+    # exactly one selected control, even when applying it leaves the theme unchanged.
     accent = color
+    active_swatch = swatch_key
     apply_theme()
 
 
@@ -214,15 +219,14 @@ controls.add(
     position, upper_edge, fold, blur_label, blur, radius, acrylic,
     ui.Label("Accent", bounds=Rect(594, 395, 110, 34), font_size=22), color_code,
 )
-base_name = "Ice" if accent == "#3CC9EE" else "Base"
 for i, (name, color) in enumerate(((base_name, accent), ("Iris", "#A496FF"), ("Rose", "#FF789A"))):
     swatch = ui.Button(
         name, key=name, bounds=Rect(594 + 92 * i, 439, 80, 38),
         theme=ui.NEON_BLUE.with_accent(color), text_align="center", font_size=15,
         accessible_name=f"{name} accent {color}",
     )
-    swatch.on("click", lambda _, hex_color=color: change_color(hex_color))
-    swatches.append((swatch, color))
+    swatch.on("click", lambda _, hex_color=color, key=name: change_color(hex_color, key))
+    swatches.append(swatch)
     controls.add(swatch)
 controls.add(sweep, blur_sweep)
 root.add(
