@@ -132,6 +132,11 @@ def toggle_lens(_event: Event | None = None) -> None:
                 if show_lens.checked != shown:
                     return
         sweep.bounds = Rect(594, 490, 126 if shown else 264, 48)
+        # Focus/visibility listeners may redirect focus to another lens control
+        # while it is still visible. Reconcile after all controls have settled,
+        # without stealing focus from an unrelated control or a reopened lens.
+        if not show_lens.checked and window.focused_component in (blur, acrylic, blur_sweep):
+            window.focus_component(show_lens)
 
 
 def update_lens(_event: Event | None = None) -> None:

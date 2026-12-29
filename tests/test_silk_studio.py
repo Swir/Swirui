@@ -652,3 +652,21 @@ def test_silk_accent_status_follows_reentrant_theme_change(monkeypatch):
         assert tree.find("Rose").description.startswith("Current accent.")
         for key in ("Ice", "Iris"):
             assert tree.find(key).description == "Press Space or Enter to apply this accent."
+
+
+@pytest.mark.parametrize("redirect", ["acrylic", "blur_sweep", "position"])
+def test_hiding_lens_settles_focus_redirected_by_a_listener(monkeypatch, redirect):
+    demo = load_studio(monkeypatch, "--lens")
+    window, toggle = demo["window"], demo["show_lens"]
+    with demo["app"]:
+        window.focus_component(demo["blur"])
+        demo["blur"].on("focus_lost", lambda _: window.focus_component(demo[redirect]))
+        toggle.checked = False
+        expected = demo["position"] if redirect == "position" else toggle
+        assert window.focused_component is expected
+        assert window.can_focus(expected)
+        if expected is toggle:
+            for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+                window._apply_platform_event(PlatformEvent(kind, window.native_handle,
+                                                           key_code=0x20))
+            assert toggle.checked and demo["blur"].visible
