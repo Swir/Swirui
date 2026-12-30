@@ -7,6 +7,14 @@ import swirui as ui
 from swirui.core import Event
 from swirui.rendering import Rect
 
+class _SweepSlider(ui.Slider):
+    def _finish_keyboard_adjustment(self, event: Event) -> None:
+        # Only a key actually handled by Slider takes ownership of the sweep.
+        # An intercepted key can also be default-prevented without adjusting it.
+        super()._finish_keyboard_adjustment(event)
+        stop_sweep(self)
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--accent", default="3CC9EE", help="Initial opaque color in RRGGBB hex.")
 parser.add_argument("--lens", action="store_true", help="Show the adjustable material preview.")
@@ -30,7 +38,7 @@ controls = ui.ThemeSurface(
     bounds=Rect(32, 370, 856, 198),
     style=ui.SurfaceStyle(kind="glass", tint_opacity=.72, elevation=6, blur_radius=14),
 )
-position = ui.Slider(
+position = _SweepSlider(
     key="highlight", bounds=Rect(62, 436, 474, 48), accessible_name="Highlight position",
     value=100 * ribbon.glint_position, step=.1,
     accessible_description="Arrow keys adjust the highlight; Home and End select the endpoints.",
@@ -38,7 +46,7 @@ position = ui.Slider(
 percent = ui.Label("27%", bounds=Rect(386, 395, 150, 34), font_size=22, text_align="right")
 upper_edge = ui.Label("Upper edge", bounds=Rect(62, 493, 155, 30), font_size=16)
 fold = ui.Label("Fold", bounds=Rect(416, 493, 120, 30), font_size=16, text_align="right")
-blur = ui.Slider(
+blur = _SweepSlider(
     key="blur", bounds=Rect(122, 486, 192, 48), minimum=1, maximum=64, value=28,
     step=.1, accessible_name="Lens blur radius",
     accessible_description="Arrow keys adjust blur; Home and End select the minimum and maximum.",
@@ -199,9 +207,7 @@ def move_highlight(_event: Event | None = None) -> None:
 
 
 def take_control(event: Event) -> None:
-    # Both a grab and a handled Home/End key can leave the value unchanged.
-    if event.type == "key_down" and not event.default_prevented:
-        return
+    # Grabbing the current thumb can leave the value unchanged.
     if isinstance(event.source, ui.Slider):
         stop_sweep(event.source)
 
@@ -211,7 +217,6 @@ reduced.on("changed", apply_theme)
 show_lens.on("changed", toggle_lens)
 for control in (position, blur):
     control.on("pointer_capture_gained", take_control)
-    control.on("key_down", take_control)
 blur.on("changed", update_lens)
 acrylic.on("changed", update_lens)
 position.on("changed", move_highlight)

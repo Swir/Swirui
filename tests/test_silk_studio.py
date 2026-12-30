@@ -735,3 +735,33 @@ def test_accent_checked_state_is_independent_of_focus_and_pointer_selection(monk
         check("Rose", "Rose")
         window.focus_component(iris)
         check("Rose", "Iris")
+
+
+@pytest.mark.parametrize("slider, button", [("position", "sweep"), ("blur", "blur_sweep")])
+@pytest.mark.parametrize("interceptor", ["root", "slider"])
+def test_intercepted_slider_key_does_not_cancel_sweep(monkeypatch, slider, button, interceptor):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock, control = demo["window"], demo["clock"], demo[slider]
+    target = demo["root"] if interceptor == "root" else control
+
+    def key(code):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=code,
+        ))
+
+    with demo["app"]:
+        demo[button].emit("click")
+        clock.tick(.3)
+        window.focus_component(control)
+        previous = control.value
+        remove = target.on("key_down", lambda event: event.prevent_default(), capture=True)
+        key(0x24)  # Home was intercepted; the slider never handled it.
+        assert control.value == previous and clock.active_count == 1
+        clock.tick(.3)
+        assert control.value != previous
+        remove()
+        key(0x24)
+        assert control.value == control.minimum and clock.active_count == 0
+        demo[button].emit("click")
+        key(0x24)  # A handled key at an unchanged endpoint still takes control.
+        assert control.value == control.minimum and clock.active_count == 0
