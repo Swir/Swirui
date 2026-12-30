@@ -167,8 +167,11 @@ def apply_theme(_event: Event | None = None) -> None:
         )
         color_code.text = accent
         for button in swatches:
+            # Match ColorSwatch semantics without changing the button appearance.
+            selected = button.key == active_swatch
+            button.accessible_checked = selected
             button.accessible_description = (
-                "Current accent. Press Space or Enter to apply." if button.key == active_swatch
+                "Current accent. Press Space or Enter to apply." if selected
                 else "Press Space or Enter to apply this accent."
             )
         if reduced.checked:

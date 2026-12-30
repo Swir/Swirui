@@ -608,6 +608,7 @@ def test_silk_accent_buttons_expose_current_color_and_keyboard_action(monkeypatc
         for key in ("Base", "Iris", "Rose"):
             node = tree.find(key)
             assert node is not None and node.role is ui.AccessibilityRole.BUTTON
+            assert node.checked is (key == active)
             assert node.description == (
                 "Current accent. Press Space or Enter to apply."
                 if key == active else "Press Space or Enter to apply this accent."
@@ -650,7 +651,9 @@ def test_silk_accent_status_follows_reentrant_theme_change(monkeypatch):
         assert tree is not None
         assert root.theme.palette.accent == "#FF789A"
         assert tree.find("Rose").description.startswith("Current accent.")
+        assert tree.find("Rose").checked is True
         for key in ("Ice", "Iris"):
+            assert tree.find(key).checked is False
             assert tree.find(key).description == "Press Space or Enter to apply this accent."
 
 
@@ -683,6 +686,8 @@ def test_matching_custom_accent_has_one_current_swatch(monkeypatch, color, prese
         current = [key for key in ("Base", "Iris", "Rose")
                    if tree.find(key).description.startswith("Current accent.")]
         assert current == [active]
+        for key in ("Base", "Iris", "Rose"):
+            assert tree.find(key).checked is (key == active)
         assert root.theme.palette.accent == demo["lens"].theme.palette.accent == f"#{color}"
         assert demo["color_code"].text == f"#{color}"
 
@@ -702,3 +707,31 @@ def test_matching_custom_accent_has_one_current_swatch(monkeypatch, color, prese
             assert demo["position"].value == position and clock.active_count == 1
             demo["light"].checked = not demo["light"].checked
             check(key)
+
+
+def test_accent_checked_state_is_independent_of_focus_and_pointer_selection(monkeypatch):
+    demo = load_studio(monkeypatch)
+    root, window = demo["root"], demo["window"]
+    iris, rose = root.find("Iris"), root.find("Rose")
+
+    def check(active, focused):
+        tree = ui.build_accessibility_tree(root, focused=window.focused_component)
+        assert tree is not None
+        for key in ("Ice", "Iris", "Rose"):
+            node = tree.find(key)
+            assert node.checked is (key == active)
+            assert node.focused is (key == focused)
+
+    with demo["app"]:
+        window.focus_component(iris)
+        check("Ice", "Iris")
+        for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+            window._apply_platform_event(PlatformEvent(
+                kind, window.native_handle, button=PointerButton.LEFT,
+                x=(rose.bounds.x + rose.bounds.width / 2) * window.scale,
+                y=(rose.bounds.y + rose.bounds.height / 2) * window.scale,
+            ))
+        assert root.theme.palette.accent == "#FF789A"
+        check("Rose", "Rose")
+        window.focus_component(iris)
+        check("Rose", "Iris")
