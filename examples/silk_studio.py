@@ -7,6 +7,7 @@ import swirui as ui
 from swirui.core import Event
 from swirui.rendering import Rect
 
+
 class _SweepSlider(ui.Slider):
     def _finish_keyboard_adjustment(self, event: Event) -> None:
         # Only a key actually handled by Slider takes ownership of the sweep.
