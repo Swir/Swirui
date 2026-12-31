@@ -55,13 +55,15 @@ blur = _SweepSlider(
 radius = ui.Label("", bounds=Rect(316, 494, 58, 32), text_align="right")
 acrylic = ui.Switch("Acrylic", bounds=Rect(404, 489, 132, 42))
 blur_label = ui.Label("Blur", bounds=Rect(62, 494, 60, 32))
+LIGHT_SWEEP_HELP = "Press Space or Enter to move the highlight; press again to reverse."
+BLUR_SWEEP_HELP = "Press Space or Enter to change blur; press again to reverse."
 sweep = ui.Button(
     "Sweep light", bounds=Rect(594, 490, 264, 48), text_align="center",
-    accessible_description="Press Space or Enter to move the highlight; press again to reverse.",
+    accessible_description=LIGHT_SWEEP_HELP,
 )
 blur_sweep = ui.Button(
     "Sweep blur", bounds=Rect(732, 490, 126, 48), text_align="center",
-    accessible_description="Press Space or Enter to change blur; press again to reverse.",
+    accessible_description=BLUR_SWEEP_HELP,
 )
 color_code = ui.Label(
     "", bounds=Rect(710, 399, 148, 28), text_align="right", font_size=16,
@@ -183,6 +185,15 @@ def apply_theme(_event: Event | None = None) -> None:
                 "Current accent. Press Space or Enter to apply." if selected
                 else "Press Space or Enter to apply this accent."
             )
+        # Report the actual keyboard action, including when animation is disabled.
+        sweep.accessible_description = (
+            "Press Space or Enter to instantly move the highlight to an endpoint."
+            if reduced.checked else LIGHT_SWEEP_HELP
+        )
+        blur_sweep.accessible_description = (
+            "Press Space or Enter to instantly set blur to an endpoint."
+            if reduced.checked else BLUR_SWEEP_HELP
+        )
         if reduced.checked:
             for slider in tuple(motions):
                 # Finishing a sweep emits a synchronous value change. A listener

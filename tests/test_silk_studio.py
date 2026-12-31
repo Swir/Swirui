@@ -765,3 +765,36 @@ def test_intercepted_slider_key_does_not_cancel_sweep(monkeypatch, slider, butto
         demo[button].emit("click")
         key(0x24)  # A handled key at an unchanged endpoint still takes control.
         assert control.value == control.minimum and clock.active_count == 0
+
+
+def test_sweep_accessibility_describes_instant_motion_when_reduced(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    root, window, clock = demo["root"], demo["window"], demo["clock"]
+    reduced = demo["reduced"]
+
+    def descriptions():
+        tree = ui.build_accessibility_tree(root, focused=window.focused_component)
+        assert tree is not None
+        return tuple(tree.find(demo[name].key).description for name in ("sweep", "blur_sweep"))
+
+    with demo["app"]:
+        original = descriptions()
+        assert all("reverse" in description for description in original)
+        window.focus_component(demo["blur_sweep"])
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.3)
+        reduced.checked = True
+        assert not clock.active_count
+        assert all("instantly" in description for description in descriptions())
+        assert window.focused_component is demo["blur_sweep"]
+        blur = demo["blur"]
+        assert blur.value == blur.maximum
+        for kind in (PlatformEventKind.KEY_DOWN, PlatformEventKind.KEY_UP):
+            window._apply_platform_event(PlatformEvent(kind, window.native_handle, key_code=0x20))
+        assert blur.value == blur.minimum and not clock.active_count
+        demo["show_lens"].checked = False
+        demo["show_lens"].checked = True
+        assert all("instantly" in description for description in descriptions())
+        reduced.checked = False
+        assert descriptions() == original
