@@ -798,3 +798,38 @@ def test_sweep_accessibility_describes_instant_motion_when_reduced(monkeypatch):
         assert all("instantly" in description for description in descriptions())
         reduced.checked = False
         assert descriptions() == original
+
+
+@pytest.mark.parametrize("slider, button, other", [
+    ("position", "sweep", "blur_sweep"),
+    ("blur", "blur_sweep", "sweep"),
+])
+def test_silk_slider_help_includes_coarse_keyboard_adjustment(monkeypatch, slider, button, other):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock, control = demo["window"], demo["clock"], demo[slider]
+
+    def key(code):
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.KEY_DOWN, window.native_handle, key_code=code,
+        ))
+
+    with demo["app"]:
+        window.focus_component(control)
+        demo[button].emit("click")
+        demo[other].emit("click")
+        clock.tick(.3)
+        before = control.value
+        tree = ui.build_accessibility_tree(demo["root"], focused=window.focused_component)
+        node = tree.find(control.key)
+        assert "Page Up" in node.description and "Page Down" in node.description
+        key(0x21)
+        assert control.value == pytest.approx(before + 10 * control.step)
+        assert clock.active_count == 1
+        key(0x22)
+        assert control.value == pytest.approx(before)
+        key(0x24)
+        assert control.value == control.minimum
+        key(0x23)
+        assert control.value == control.maximum
+        assert window.focused_component is control
+        assert clock.active_count == 1

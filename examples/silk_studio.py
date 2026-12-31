@@ -42,7 +42,10 @@ controls = ui.ThemeSurface(
 position = _SweepSlider(
     key="highlight", bounds=Rect(62, 436, 474, 48), accessible_name="Highlight position",
     value=100 * ribbon.glint_position, step=.1,
-    accessible_description="Arrow keys adjust the highlight; Home and End select the endpoints.",
+    accessible_description=(
+        "Arrow keys adjust the highlight by 0.1 percentage point; Page Up and Page Down "
+        "by 1 percentage point; Home and End select the endpoints."
+    ),
 )
 percent = ui.Label("27%", bounds=Rect(386, 395, 150, 34), font_size=22, text_align="right")
 upper_edge = ui.Label("Upper edge", bounds=Rect(62, 493, 155, 30), font_size=16)
@@ -50,7 +53,10 @@ fold = ui.Label("Fold", bounds=Rect(416, 493, 120, 30), font_size=16, text_align
 blur = _SweepSlider(
     key="blur", bounds=Rect(122, 486, 192, 48), minimum=1, maximum=64, value=28,
     step=.1, accessible_name="Lens blur radius",
-    accessible_description="Arrow keys adjust blur; Home and End select the minimum and maximum.",
+    accessible_description=(
+        "Arrow keys adjust blur by 0.1 logical pixel; Page Up and Page Down "
+        "by 1 logical pixel; Home and End select the minimum and maximum."
+    ),
 )
 radius = ui.Label("", bounds=Rect(316, 494, 58, 32), text_align="right")
 acrylic = ui.Switch("Acrylic", bounds=Rect(404, 489, 132, 42))
