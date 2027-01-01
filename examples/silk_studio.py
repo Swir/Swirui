@@ -184,6 +184,9 @@ def apply_theme(_event: Event | None = None) -> None:
         )
         color_code.text = accent
         for button in swatches:
+            # Keep each preview palette, but honor the shared motion preference.
+            if button.theme is not None:
+                button.theme = replace(button.theme, reduced_motion=reduced.checked)
             # Match ColorSwatch semantics without changing the button appearance.
             selected = button.key == active_swatch
             button.accessible_checked = selected

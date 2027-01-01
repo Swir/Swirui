@@ -833,3 +833,49 @@ def test_silk_slider_help_includes_coarse_keyboard_adjustment(monkeypatch, slide
         assert control.value == control.maximum
         assert window.focused_component is control
         assert clock.active_count == 1
+
+
+@pytest.mark.parametrize("light_theme", [False, True])
+def test_silk_swatch_themes_follow_reduced_motion_without_changing_colors(monkeypatch, light_theme):
+    demo = load_studio(monkeypatch, "--lens", "--accent", "23a477")
+    root, window, reduced = demo["root"], demo["window"], demo["reduced"]
+    swatches = [root.find(key) for key in ("Base", "Iris", "Rose")]
+    with demo["app"]:
+        demo["light"].checked = light_theme
+        window.focus_component(swatches[1])
+        swatches[1].emit("click")
+        colors = [button.effective_theme.palette for button in swatches]
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        for enabled in (True, False):
+            reduced.checked = enabled
+            assert all(button.effective_theme.reduced_motion is enabled for button in swatches)
+            assert [button.effective_theme.palette for button in swatches] == colors
+            assert window.focused_component is swatches[1]
+            assert [button.accessible_checked for button in swatches] == [False, True, False]
+            assert root.theme.reduced_motion is enabled
+            assert demo["lens"].theme.reduced_motion is enabled
+            assert demo["clock"].active_count == 0
+
+
+def test_silk_swatch_motion_observer_can_resume_motion(monkeypatch):
+    demo = load_studio(monkeypatch, "--lens")
+    root, reduced = demo["root"], demo["reduced"]
+    swatches = [root.find(key) for key in ("Ice", "Iris", "Rose")]
+    with demo["app"]:
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        demo["clock"].tick(.3)
+        values = demo["position"].value, demo["blur"].value
+
+        def resume(_event):
+            if reduced.checked:
+                reduced.checked = False
+
+        swatches[0].on("theme_changed", resume)
+        reduced.checked = True
+        assert not reduced.checked
+        assert not root.theme.reduced_motion and not demo["lens"].theme.reduced_motion
+        assert all(not button.effective_theme.reduced_motion for button in swatches)
+        assert (demo["position"].value, demo["blur"].value) == values
+        assert demo["clock"].active_count == 2
