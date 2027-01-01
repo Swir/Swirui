@@ -879,3 +879,96 @@ def test_silk_swatch_motion_observer_can_resume_motion(monkeypatch):
         assert all(not button.effective_theme.reduced_motion for button in swatches)
         assert (demo["position"].value, demo["blur"].value) == values
         assert demo["clock"].active_count == 2
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5, 2.0])
+def test_silk_resize_keeps_the_preview_and_controls_reachable(monkeypatch, scale):
+    demo = load_studio(monkeypatch, "--lens")
+    window, root, clock = demo["window"], demo["root"], demo["clock"]
+    with demo["app"]:
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.DPI_CHANGED, window.native_handle, scale=scale,
+        ))
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.3)
+        values = demo["position"].value, demo["blur"].value
+        window.focus_component(demo["blur"])
+        window._apply_platform_event(PlatformEvent(
+            PlatformEventKind.RESIZE, window.native_handle,
+            width=round(1280 * scale), height=round(800 * scale),
+        ))
+        assert root.bounds.width == 1280 and root.bounds.height == 800
+        assert demo["ribbon"].bounds.width == 1200
+        assert demo["ribbon"].bounds.height == 570
+        assert demo["controls"].bounds.bottom == 768
+        lens_bounds = demo["lens"].bounds
+        assert lens_bounds.x + lens_bounds.width / 2 == 640
+        assert window.focused_component is demo["blur"]
+        assert (demo["position"].value, demo["blur"].value) == values
+        assert clock.active_count == 2
+
+        rose = root.find("Rose")
+        for kind in (PlatformEventKind.POINTER_DOWN, PlatformEventKind.POINTER_UP):
+            window._apply_platform_event(PlatformEvent(
+                kind, window.native_handle, button=PointerButton.LEFT,
+                x=(rose.bounds.x + rose.bounds.width / 2) * scale,
+                y=(rose.bounds.y + rose.bounds.height / 2) * scale,
+            ))
+        assert root.theme.palette.accent == "#FF789A"
+        assert window.focused_component is rose and clock.active_count == 2
+        demo["show_lens"].checked = False
+        assert demo["sweep"].bounds.x == 774
+        assert demo["sweep"].bounds.width == 264
+        assert clock.active_count == 1
+        demo["show_lens"].checked = True
+        assert demo["sweep"].bounds.width == 126
+        window.resize(920, 600)
+        assert root.bounds.width == 920 and root.bounds.height == 600
+        assert demo["ribbon"].bounds.width == 840
+        assert demo["controls"].bounds.bottom == 568
+        assert demo["sweep"].bounds.x == 594
+        assert window.focused_component is rose and clock.active_count == 1
+        clock.tick(2)
+        assert demo["position"].value == 100 and not clock.active_count
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows/wgpu frame readback required")
+def test_silk_resize_draws_the_expanded_ribbon_on_native_surface(monkeypatch):
+    from swirui.platforms.windows import Win32PlatformBackend
+    from swirui.rendering import WgpuRenderer
+
+    backend = Win32PlatformBackend()
+    backend._class_name = f"SwirUI.SilkResize.{id(backend):x}"
+    monkeypatch.setattr(backend, "show_window", lambda _: None)
+    renderer = WgpuRenderer()
+    example = Path(__file__).parents[1] / "examples" / "silk_studio.py"
+    monkeypatch.setattr(sys, "argv", [str(example)])
+    monkeypatch.setattr("swirui.app.create_platform_backend", lambda: backend)
+    monkeypatch.setattr("swirui.app.create_renderer", lambda _: renderer)
+    demo = run_path(str(example))
+    window, root, ribbon = demo["window"], demo["root"], demo["ribbon"]
+
+    def rgb(rgba, width, x, y):
+        offset = (int(y * window.scale) * width + int(x * window.scale)) * 4
+        return tuple(rgba[offset:offset + 3])
+
+    with demo["app"]:
+        for size in ((920, 600), (1280, 800), (920, 600)):
+            window.resize(*size)
+            renderer.render(window, root)
+            context = renderer._contexts[window.native_handle.value]
+            width, height, rgba = context.read_scene_rgba()
+            assert (width, height) == window.pixel_size
+            assert len(rgba) == width * height * 4
+
+            # Sample the interior of the right-hand satin fold, away from the
+            # lens, buttons and anti-aliased edges. Readback has no system cursor.
+            x = 40 + .8 * (size[0] - 80)
+            y = 72 + .28 * (size[1] - 230)
+            assert ribbon.bounds.x + ribbon.bounds.width * .8 == pytest.approx(x)
+            if size[0] > 920:
+                assert x > 920
+            background = rgb(rgba, width, size[0] - 10, y)
+            satin = rgb(rgba, width, x, y)
+            assert sum(abs(a - b) for a, b in zip(satin, background, strict=True)) > 30

@@ -129,6 +129,26 @@ def sweep_slider(slider: ui.Slider, duration: float) -> None:
     clock.play(motion)
 
 
+def layout_sweep() -> None:
+    dx, dy = window.width - 920, window.height - 600
+    sweep.bounds = Rect(594 + dx / 2, 490 + dy, 126 if show_lens.checked else 264, 48)
+
+
+def layout_studio(_event: Event | None = None) -> None:
+    # Expand the material preview, but keep text and hit targets in logical DIPs.
+    dx, dy = window.width - 920, window.height - 600
+    with ui.state_transaction():
+        root.bounds = Rect(0, 0, window.width, window.height)
+        ribbon.bounds = Rect(40, 72, 840 + dx, 370 + dy)
+        lens.bounds = Rect(345 + dx / 2, 104 + dy / 2, 230, 230)
+        controls.bounds = Rect(32, 370 + dy, 856 + dx, 198)
+        for widget, bounds in header_bounds.items():
+            widget.bounds = Rect(bounds.x + dx, bounds.y, bounds.width, bounds.height)
+        for widget, bounds in control_bounds.items():
+            widget.bounds = Rect(bounds.x + dx / 2, bounds.y + dy, bounds.width, bounds.height)
+        layout_sweep()
+
+
 def toggle_lens(_event: Event | None = None) -> None:
     shown = show_lens.checked
     with ui.state_transaction():
@@ -150,7 +170,7 @@ def toggle_lens(_event: Event | None = None) -> None:
                 # The nested update owns the remaining visibility and geometry.
                 if show_lens.checked != shown:
                     return
-        sweep.bounds = Rect(594, 490, 126 if shown else 264, 48)
+        layout_sweep()
         # Focus/visibility listeners may redirect focus to another lens control
         # while it is still visible. Reconcile after all controls have settled,
         # without stealing focus from an unrelated control or a reopened lens.
@@ -262,6 +282,9 @@ root.add(
     ribbon, lens, ui.Label("Silk studio", bounds=Rect(40, 21, 300, 58), font_size=38),
     show_lens, light, reduced, controls,
 )
+header_bounds = {widget: widget.bounds for widget in (show_lens, light, reduced)}
+control_bounds = {widget: widget.bounds for widget in controls.children if widget is not sweep}
+window.on("resized", layout_studio)
 apply_theme()
 toggle_lens()
 update_lens()
