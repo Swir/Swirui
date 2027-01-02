@@ -9,6 +9,7 @@ import pytest
 import swirui as ui
 from swirui import App
 from swirui.platforms import NullPlatformBackend, PlatformEvent, PlatformEventKind, PointerButton
+from swirui.rendering import Rect
 
 
 def load_studio(monkeypatch, *args):
@@ -972,3 +973,42 @@ def test_silk_resize_draws_the_expanded_ribbon_on_native_surface(monkeypatch):
             background = rgb(rgba, width, size[0] - 10, y)
             satin = rgb(rgba, width, x, y)
             assert sum(abs(a - b) for a, b in zip(satin, background, strict=True)) > 30
+
+
+@pytest.mark.parametrize("source", ["root", "position", "sweep"])
+def test_silk_nested_resize_uses_latest_size(monkeypatch, source):
+    demo = load_studio(monkeypatch, "--lens")
+    window, clock = demo["window"], demo["clock"]
+    final_size = (1440, 900)
+    fired = False
+
+    def resize_again(_event):
+        nonlocal fired
+        if not fired:
+            fired = True
+            window.resize(*final_size)
+
+    with demo["app"]:
+        demo["sweep"].emit("click")
+        demo["blur_sweep"].emit("click")
+        clock.tick(.3)
+        values = demo["position"].value, demo["blur"].value
+        window.focus_component(demo["blur"])
+        demo[source].on("invalidated", resize_again)
+        window.resize(1280, 800)
+        assert fired and (window.width, window.height) == final_size
+        dx, dy = final_size[0] - 920, final_size[1] - 600
+        assert demo["root"].bounds == Rect(0, 0, *final_size)
+        assert demo["ribbon"].bounds == Rect(40, 72, 840 + dx, 370 + dy)
+        assert demo["lens"].bounds == Rect(345 + dx / 2, 104 + dy / 2, 230, 230)
+        assert demo["controls"].bounds == Rect(32, 370 + dy, 856 + dx, 198)
+        for widget, bounds in demo["header_bounds"].items():
+            assert widget.bounds == Rect(bounds.x + dx, bounds.y, bounds.width, bounds.height)
+        for widget, bounds in demo["control_bounds"].items():
+            assert widget.bounds == Rect(
+                bounds.x + dx / 2, bounds.y + dy, bounds.width, bounds.height,
+            )
+        assert demo["sweep"].bounds == Rect(594 + dx / 2, 490 + dy, 126, 48)
+        assert window.focused_component is demo["blur"]
+        assert (demo["position"].value, demo["blur"].value) == values
+        assert clock.active_count == 2

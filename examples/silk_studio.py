@@ -134,19 +134,36 @@ def layout_sweep() -> None:
     sweep.bounds = Rect(594 + dx / 2, 490 + dy, 126 if show_lens.checked else 264, 48)
 
 
+layout_in_progress = False
+
+
 def layout_studio(_event: Event | None = None) -> None:
-    # Expand the material preview, but keep text and hit targets in logical DIPs.
-    dx, dy = window.width - 920, window.height - 600
-    with ui.state_transaction():
-        root.bounds = Rect(0, 0, window.width, window.height)
-        ribbon.bounds = Rect(40, 72, 840 + dx, 370 + dy)
-        lens.bounds = Rect(345 + dx / 2, 104 + dy / 2, 230, 230)
-        controls.bounds = Rect(32, 370 + dy, 856 + dx, 198)
-        for widget, bounds in header_bounds.items():
-            widget.bounds = Rect(bounds.x + dx, bounds.y, bounds.width, bounds.height)
-        for widget, bounds in control_bounds.items():
-            widget.bounds = Rect(bounds.x + dx / 2, bounds.y + dy, bounds.width, bounds.height)
-        layout_sweep()
+    global layout_in_progress
+    # Invalidation listeners may resize the window synchronously. Finish one
+    # pass at a time, then reconcile against the latest logical dimensions.
+    if layout_in_progress:
+        return
+    layout_in_progress = True
+    try:
+        while True:
+            width, height = window.width, window.height
+            dx, dy = width - 920, height - 600
+            with ui.state_transaction():
+                root.bounds = Rect(0, 0, width, height)
+                ribbon.bounds = Rect(40, 72, 840 + dx, 370 + dy)
+                lens.bounds = Rect(345 + dx / 2, 104 + dy / 2, 230, 230)
+                controls.bounds = Rect(32, 370 + dy, 856 + dx, 198)
+                for widget, bounds in header_bounds.items():
+                    widget.bounds = Rect(bounds.x + dx, bounds.y, bounds.width, bounds.height)
+                for widget, bounds in control_bounds.items():
+                    widget.bounds = Rect(
+                        bounds.x + dx / 2, bounds.y + dy, bounds.width, bounds.height,
+                    )
+                layout_sweep()
+            if (width, height) == (window.width, window.height):
+                break
+    finally:
+        layout_in_progress = False
 
 
 def toggle_lens(_event: Event | None = None) -> None:
