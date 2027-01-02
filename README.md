@@ -902,6 +902,7 @@ and measures CPU time during a sweep across 100 tint values.
 Run [`python examples/silk_studio.py --accent 3CC9EE`](https://github.com/Swir/Swirui/blob/v0.2.0b8/examples/silk_studio.py)
 from this checkout. Drag **Highlight position** or press **Sweep light**.
 The color buttons and **Light theme** leave the highlight in place.
+Enlarge the window to expand the preview while the material controls keep their logical size.
 
 Turn on **Show lens** or start with `python examples/silk_studio.py --lens`.
 Press **Sweep blur** to change the focus over two seconds. You can run both
